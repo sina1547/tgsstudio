@@ -45,7 +45,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sqrt
 
-private enum class Mode { NONE, PAN, MOVE, SCALE, ROTATE, NODE_VERTEX, NODE_HANDLE_IN, NODE_HANDLE_OUT, SHAPE, PEN, DRAW, ERASE, PINCH }
+private enum class Mode { NONE, PAN, MOVE, SCALE, ROTATE, GRADIENT_START, GRADIENT_END, NODE_VERTEX, NODE_HANDLE_IN, NODE_HANDLE_OUT, SHAPE, PEN, DRAW, ERASE, PINCH }
 
 private fun checkerTile(): ImageBitmap {
     val bmp = ImageBitmap(32, 32)
@@ -155,6 +155,27 @@ private fun DrawScope.drawOverlay(state: EditorState, box: Box?, density: Float)
         val top = Offset((tl.x + br.x) / 2, tl.y); val rot = Offset(top.x, top.y - 28f * density)
         drawLine(accent, top, rot, 1.5f * density)
         drawCircle(accent, 9f * density, rot); drawCircle(Color.White, 3f * density, rot)
+    }
+    if (state.tool == Tool.SELECT) {
+        val target = state.session.selection.singleOrNull()
+        val gradient = target?.let { state.session.gradientOf(it) }
+        if (target != null && gradient != null) {
+            val aDoc = state.session.gradientPointToDoc(target, gradient.startX, gradient.startY)
+            val bDoc = state.session.gradientPointToDoc(target, gradient.endX, gradient.endY)
+            val a = state.toScreen(aDoc.first, aDoc.second)
+            val b = state.toScreen(bDoc.first, bDoc.second)
+            drawLine(accent, a, b, 2f * density)
+            drawCircle(Color.White, 8f * density, a)
+            drawCircle(accent, 8f * density, a, style = Stroke(2f * density))
+            drawCircle(Color.White, 8f * density, b)
+            drawCircle(accent, 8f * density, b, style = Stroke(2f * density))
+            gradient.stops.forEach { stop ->
+                val x = gradient.startX + (gradient.endX - gradient.startX) * stop.position
+                val y = gradient.startY + (gradient.endY - gradient.startY) * stop.position
+                val point = state.session.gradientPointToDoc(target, x, y)
+                drawCircle(stop.color.toColor(), 5f * density, state.toScreen(point.first, point.second))
+            }
+        }
     }
     if (state.tool == Tool.NODE) drawNodes(state, density)
     state.penPath?.let { b -> drawPenPreview(state, b, density) }
@@ -288,8 +309,22 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
         when (tool) {
             Tool.HAND -> mode = Mode.PAN
             Tool.SELECT -> {
+                val selectedGradientTarget = session.selection.singleOrNull()
+                val selectedGradient = selectedGradientTarget?.let { session.gradientOf(it) }
+                if (selectedGradientTarget != null && selectedGradient != null) {
+                    val startDocPoint = session.gradientPointToDoc(selectedGradientTarget, selectedGradient.startX, selectedGradient.startY)
+                    val endDocPoint = session.gradientPointToDoc(selectedGradientTarget, selectedGradient.endX, selectedGradient.endY)
+                    val startScreen = state.toScreen(startDocPoint.first, startDocPoint.second)
+                    val endScreen = state.toScreen(endDocPoint.first, endDocPoint.second)
+                    val startDistance = hypot((startScreen.x - down.position.x).toDouble(), (startScreen.y - down.position.y).toDouble())
+                    val endDistance = hypot((endScreen.x - down.position.x).toDouble(), (endScreen.y - down.position.y).toDouble())
+                    when {
+                        startDistance <= hitRadius && startDistance <= endDistance -> { mode = Mode.GRADIENT_START; session.beginGesture("Move gradient start") }
+                        endDistance <= hitRadius -> { mode = Mode.GRADIENT_END; session.beginGesture("Move gradient end") }
+                    }
+                }
                 val box = session.selectionBox()
-                if (box != null) {
+                if (mode == Mode.NONE && box != null) {
                     val tl = state.toScreen(box.minX, box.minY); val br = state.toScreen(box.maxX, box.maxY)
                     val rot = Offset((tl.x + br.x) / 2, tl.y - 28f * density)
                     val cs = corners(tl, br)
@@ -382,7 +417,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
                     Mode.NONE, Mode.PAN -> if (travelled < slop && tool == Tool.SELECT) {
                         session.tap(startDoc.x.toDouble(), startDoc.y.toDouble(), (hitRadius / state.viewScale).toDouble(), state.multiSelect); state.changed()
                     } else if (travelled < slop && tool == Tool.NODE) { state.nodeIndex = -1; state.changed() }
-                    Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.NODE_VERTEX, Mode.NODE_HANDLE_IN, Mode.NODE_HANDLE_OUT -> { session.endGesture(); state.changed() }
+                    Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.GRADIENT_START, Mode.GRADIENT_END, Mode.NODE_VERTEX, Mode.NODE_HANDLE_IN, Mode.NODE_HANDLE_OUT -> { session.endGesture(); state.changed() }
                     Mode.SHAPE -> finishShape(state, tool, startDoc, doc)
                     Mode.DRAW -> finishDraw(state)
                     Mode.ERASE -> { session.endGesture(); state.changed() }
@@ -418,6 +453,17 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
                 Mode.ROTATE -> {
                     val ang = atan2(doc.y - pivotY, doc.x - pivotX)
                     session.rotateBy(pivotX, pivotY, Math.toDegrees(ang - prevAngle)); prevAngle = ang; state.changed()
+                }
+                Mode.GRADIENT_START, Mode.GRADIENT_END -> {
+                    val target = session.selection.singleOrNull()
+                    val local = target?.let { session.gradientPointFromDoc(it, doc.x.toDouble(), doc.y.toDouble()) }
+                    val gradient = target?.let { session.gradientOf(it) }
+                    if (target != null && local != null && gradient != null) {
+                        val updated = if (mode == Mode.GRADIENT_START) gradient.copy(startX = local.first, startY = local.second)
+                            else gradient.copy(endX = local.first, endY = local.second)
+                        session.setGradient(target, updated)
+                        state.changed()
+                    }
                 }
                 Mode.NODE_VERTEX, Mode.NODE_HANDLE_IN, Mode.NODE_HANDLE_OUT -> {
                     val ref = nodeRef; val inv = nodeToLocal
