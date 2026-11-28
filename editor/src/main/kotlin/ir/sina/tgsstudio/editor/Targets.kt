@@ -190,6 +190,7 @@ object TransformOps {
 }
 
 data class GradientColorStop(val position: Double, val color: Rgba)
+data class GradientOpacityStop(val position: Double, val opacity: Double)
 
 data class GradientValues(
     val radial: Boolean,
@@ -198,6 +199,7 @@ data class GradientValues(
     val endX: Double,
     val endY: Double,
     val stops: List<GradientColorStop>,
+    val opacityStops: List<GradientOpacityStop> = emptyList(),
 ) {
     val startColor: Rgba get() = stops.firstOrNull()?.color ?: Rgba(0.12, 0.48, 1.0, 1.0)
     val endColor: Rgba get() = stops.lastOrNull()?.color ?: Rgba(0.55, 0.25, 0.95, 1.0)
@@ -240,7 +242,8 @@ object StyleOps {
             val position = values[offset]
             GradientColorStop(position, Rgba(values[offset + 1], values[offset + 2], values[offset + 3], alphaAt(position)))
         }
-        return GradientValues((item.int("t") ?: 1) == 2, start[0], start[1], end[0], end[1], colorStops)
+        val opacityColorStops = alphaStops.map { (position, opacity) -> GradientOpacityStop(position, opacity) }
+        return GradientValues((item.int("t") ?: 1) == 2, start[0], start[1], end[0], end[1], colorStops, opacityColorStops)
     }
 
     fun ensureGradient(group: JsonObj): JsonObj? = ensure(group, "gf") { Creator.gradientFill() }
@@ -261,9 +264,12 @@ object StyleOps {
             packed += stop.color.g.coerceIn(0.0, 1.0)
             packed += stop.color.b.coerceIn(0.0, 1.0)
         }
-        colors.forEach { stop ->
+        val opacityStops = value.opacityStops.sortedBy { it.position }.ifEmpty {
+            colors.map { GradientOpacityStop(it.position, it.color.a) }
+        }
+        opacityStops.forEach { stop ->
             packed += stop.position.coerceIn(0.0, 1.0)
-            packed += stop.color.a.coerceIn(0.0, 1.0)
+            packed += stop.opacity.coerceIn(0.0, 1.0)
         }
         PropWrite.setValues(property, frame, packed.toDoubleArray())
         item.obj("s")?.let { PropWrite.setValues(it, frame, doubleArrayOf(value.startX, value.startY)) }

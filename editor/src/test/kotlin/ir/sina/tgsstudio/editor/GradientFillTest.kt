@@ -37,4 +37,26 @@ class GradientFillTest {
         session.undo()
         assertEquals(false, assertNotNull(session.gradientOf(target)).radial)
     }
+    @Test fun keepsColorAndOpacityStopsIndependent() {
+        val doc = docOf("[${layerJson(1, "Shape", ks(), groupJson(rectJson(), fillJson))}]")
+        val session = EditorSession(doc)
+        val target = LayerTarget(LayerRef(null, 0))
+        assertTrue(session.addGradientFill(target))
+        val initial = assertNotNull(session.gradientOf(target))
+        val edited = initial.copy(
+            stops = listOf(
+                GradientColorStop(0.0, ir.sina.tgsstudio.renderer.Rgba(1.0, 0.0, 0.0, 1.0)),
+                GradientColorStop(0.5, ir.sina.tgsstudio.renderer.Rgba(0.0, 1.0, 0.0, 1.0)),
+                GradientColorStop(1.0, ir.sina.tgsstudio.renderer.Rgba(0.0, 0.0, 1.0, 1.0)),
+            ),
+            opacityStops = listOf(GradientOpacityStop(0.0, 1.0), GradientOpacityStop(0.35, 0.25), GradientOpacityStop(1.0, 0.8)),
+        )
+        session.setGradient(target, edited)
+        val restored = assertNotNull(session.gradientOf(target))
+        assertEquals(3, restored.stops.size)
+        assertEquals(3, restored.opacityStops.size)
+        near(0.35, restored.opacityStops[1].position)
+        near(0.25, restored.opacityStops[1].opacity)
+    }
+
 }

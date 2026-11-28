@@ -131,16 +131,16 @@ fun StepperField(
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(
-            Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(StudioColors.PanelHigh)
-                .clickable { onCommit((value - step).coerceIn(min, max)) },
+            Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)).background(StudioColors.PanelHigh)
+                .clickable(onClick = { onCommit((value - step).coerceIn(min, max)) }),
             contentAlignment = Alignment.Center,
-        ) { Text("−", color = StudioColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Medium) }
+        ) { Text("−", color = StudioColors.TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.SemiBold) }
         NumberField(value, { onCommit(it.coerceIn(min, max)) }, Modifier.weight(1f), decimals, label, suffix)
         Box(
-            Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(StudioColors.PanelHigh)
-                .clickable { onCommit((value + step).coerceIn(min, max)) },
+            Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)).background(StudioColors.PanelHigh)
+                .clickable(onClick = { onCommit((value + step).coerceIn(min, max)) }),
             contentAlignment = Alignment.Center,
-        ) { Text("+", color = StudioColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Medium) }
+        ) { Text("+", color = StudioColors.TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.SemiBold) }
     }
 }
 
