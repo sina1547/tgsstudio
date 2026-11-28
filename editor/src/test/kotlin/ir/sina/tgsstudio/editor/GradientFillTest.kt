@@ -38,7 +38,7 @@ class GradientFillTest {
         assertEquals(false, assertNotNull(session.gradientOf(target)).radial)
     }
     @Test fun keepsColorAndOpacityStopsIndependent() {
-        val doc = docOf("[${layerJson(1, \"Shape\", ks(), groupJson(rectJson(), fillJson))}]")
+        val doc = docOf("[${layerJson(1, "Shape", ks(), groupJson(rectJson(), fillJson))}]")
         val session = EditorSession(doc)
         val target = LayerTarget(LayerRef(null, 0))
         assertTrue(session.addGradientFill(target))
