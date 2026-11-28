@@ -189,6 +189,18 @@ class EditorSession(val doc: LottieDocument) {
         StyleOps.firstOf(index, t, ShapeKind.GRADIENT_FILL)?.let { StyleOps.setGradient(it, lf(t), value) }
     }
 
+    /** Converts gradient-local coordinates to document coordinates for the on-canvas annotator. */
+    fun gradientPointToDoc(t: Target, x: Double, y: Double): Pair<Double, Double> {
+        val matrix = Spaces.selfToDoc(index, t, frame)
+        return matrix.mapX(x, y) to matrix.mapY(x, y)
+    }
+
+    /** Converts document coordinates back to gradient-local coordinates. */
+    fun gradientPointFromDoc(t: Target, x: Double, y: Double): Pair<Double, Double>? {
+        val inverse = Spaces.selfToDoc(index, t, frame).inverse() ?: return null
+        return inverse.mapX(x, y) to inverse.mapY(x, y)
+    }
+
     fun removeGradientFill(t: Target) = edit("Remove gradient fill") {
         group(t)?.let { StyleOps.remove(it, "gf") }
     }
