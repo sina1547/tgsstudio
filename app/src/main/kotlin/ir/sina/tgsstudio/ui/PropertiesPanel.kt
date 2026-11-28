@@ -439,7 +439,7 @@ private fun ShapeSection(state: EditorState, t: Target?) {
     }
     Section(tr("Shape", "شکل")) {
         // Creation default: available before drawing a rectangle.
-        if (state.tool == Tool.RECT) {
+        if (state.tool == Tool.RECT && t == null) {
             Text(tr("Corner radius (0 = square)", "گردی گوشه‌ها (صفر = مستطیل معمولی)"), color = StudioColors.TextMuted, fontSize = 12.sp)
             StepperField(state.rectRoundness.toDouble(), { state.rectRoundness = it.toFloat().coerceIn(0f, 120f) }, Modifier.fillMaxWidth(), decimals = 0, suffix = "px", step = 1.0, min = 0.0, max = 120.0)
         }
