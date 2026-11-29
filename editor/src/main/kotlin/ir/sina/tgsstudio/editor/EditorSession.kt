@@ -213,7 +213,12 @@ class EditorSession(val doc: LottieDocument) {
     }
 
     private fun group(t: Target): JsonObjOrNull = when (t) {
-        is ShapeTarget -> index.shapeRaw(t.ref)?.takeIf { it.string("ty") == "gr" }
+        is ShapeTarget -> {
+            val raw = index.shapeRaw(t.ref) ?: return null
+            if (raw.string("ty") == "gr") raw
+            else if (t.ref.path.size > 1) index.shapeRaw(ShapeRef(t.ref.layer, t.ref.path.dropLast(1)))?.takeIf { it.string("ty") == "gr" }
+            else null
+        }
         is LayerTarget -> index.layerRaw(t.layer)?.arr("shapes")?.items?.firstOrNull { it is ir.sina.tgsstudio.document.json.JsonObj && it.string("ty") == "gr" } as? ir.sina.tgsstudio.document.json.JsonObj
     }
 
