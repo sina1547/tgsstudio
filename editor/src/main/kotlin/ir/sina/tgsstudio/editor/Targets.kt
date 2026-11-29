@@ -116,8 +116,10 @@ object Targets {
         when (val r = raw(idx, t)) {
             null -> Unit
             else -> if (t is LayerTarget) walk(r.arr("shapes")?.items) else {
-                val owner = if (r.string("ty") == "gr") r else if (t.ref.path.size > 1) {
-                    idx.shapeRaw(ShapeRef(t.ref.layer, t.ref.path.dropLast(1)))?.takeIf { it.string("ty") == "gr" }
+                val owner = if (t is ShapeTarget) {
+                    if (r.string("ty") == "gr") r else if (t.ref.path.size > 1) {
+                        idx.shapeRaw(ShapeRef(t.ref.layer, t.ref.path.dropLast(1)))?.takeIf { it.string("ty") == "gr" }
+                    } else null
                 } else null
                 walk(owner?.arr("it")?.items ?: listOf(r))
             }
