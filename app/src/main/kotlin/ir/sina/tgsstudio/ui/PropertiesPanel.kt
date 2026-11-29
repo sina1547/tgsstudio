@@ -225,7 +225,7 @@ private fun AppearanceSection(state: EditorState, t: Target) {
     val v = state.session.transformOf(t) ?: return
     var picking by remember { mutableStateOf<String?>(null) }
     var pendingColor by remember { mutableStateOf<Rgba?>(null) }
-    var selectedOpacityIndex by remember { mutableStateOf(0) }
+    var selectedOpacityStop by remember { mutableStateOf<GradientOpacityStop?>(null) }
     val fill = state.session.fillColor(t)
     val stroke = state.session.strokeColor(t)
     val gradient = state.session.gradientOf(t)
@@ -272,22 +272,22 @@ private fun AppearanceSection(state: EditorState, t: Target) {
                     opacityPositions = opacityStops.map { it.position },
                     opacityValues = opacityStops.map { it.opacity },
                     brush = Brush.horizontalGradient(*orderedColors.map { it.position.toFloat() to it.color.toColor() }.toTypedArray()),
-                    onMoveColor = { index, position ->
-                        val original = orderedColors.getOrNull(index) ?: return@GradientEditorTrack
+                    onMoveColor = { fromPosition, position ->
                         val updated = gradient.stops.toMutableList()
-                        val at = updated.indexOfFirst { kotlin.math.abs(it.position - original.position) < 1e-8 }
+                        val at = updated.indexOfFirst { kotlin.math.abs(it.position - fromPosition) < 1e-8 }
                         if (at >= 0) {
                             updated[at] = updated[at].copy(position = position)
                             state.session.setGradient(t, gradient.copy(stops = updated.sortedBy { it.position }))
                             state.changed()
                         }
                     },
-                    onMoveOpacity = { index, position ->
-                        val original = opacityStops.getOrNull(index) ?: return@GradientEditorTrack
+                    onMoveOpacity = { fromPosition, opacity, position ->
                         val updated = opacityStops.toMutableList()
-                        val at = updated.indexOfFirst { kotlin.math.abs(it.position - original.position) < 1e-8 && kotlin.math.abs(it.opacity - original.opacity) < 1e-8 }
+                        val at = updated.indexOfFirst { kotlin.math.abs(it.position - fromPosition) < 1e-8 && kotlin.math.abs(it.opacity - opacity) < 1e-8 }
                         if (at >= 0) {
-                            updated[at] = updated[at].copy(position = position)
+                            val moved = updated[at].copy(position = position)
+                            updated[at] = moved
+                            if (selectedOpacityStop == opacityStops[at]) selectedOpacityStop = moved
                             state.session.setGradient(t, gradient.copy(opacityStops = updated.sortedBy { it.position }))
                             state.changed()
                         }
@@ -295,7 +295,7 @@ private fun AppearanceSection(state: EditorState, t: Target) {
                     onDragStart = { state.session.beginGesture("Move gradient stop") },
                     onDragEnd = { state.session.endGesture(); state.changed() },
                     onSelectColor = { index -> picking = "gradientStop:$index" },
-                    onSelectOpacity = { index -> selectedOpacityIndex = index },
+                    onSelectOpacity = { index -> selectedOpacityStop = opacityStops.getOrNull(index) },
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SmallButton(tr("Add color", "افزودن رنگ"), {
@@ -320,19 +320,21 @@ private fun AppearanceSection(state: EditorState, t: Target) {
                     SmallButton(tr("Radial", "شعاعی"), { state.act { setGradient(t, gradient.copy(radial = true)) } }, primary = gradient.radial)
                 }
                 if (opacityStops.isNotEmpty()) {
-                    val index = selectedOpacityIndex.coerceIn(0, opacityStops.lastIndex)
-                    val selected = opacityStops[index]
+                    val selected = selectedOpacityStop?.let { chosen -> opacityStops.firstOrNull { it == chosen } } ?: opacityStops.first()
+                    val index = opacityStops.indexOf(selected).coerceAtLeast(0)
                     Row(Modifier.fillMaxWidth().padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text(tr("Opacity", "شفافیت"), color = StudioColors.TextMuted, fontSize = 11.sp)
                         NumberField(selected.opacity * 100.0, { value ->
                             val updated = opacityStops.toMutableList()
-                            updated[index] = selected.copy(opacity = (value / 100.0).coerceIn(0.0, 1.0))
+                            val changedStop = selected.copy(opacity = (value / 100.0).coerceIn(0.0, 1.0))
+                            updated[index] = changedStop
+                            selectedOpacityStop = changedStop
                             state.act { setGradient(t, gradient.copy(opacityStops = updated)) }
                         }, Modifier.weight(1f), decimals = 0, suffix = "%")
                         if (opacityStops.size > 2) IconBtn(Ic.Trash, {
                             val updated = opacityStops.toMutableList().also { it.removeAt(index) }
                             state.act { setGradient(t, gradient.copy(opacityStops = updated)) }
-                            selectedOpacityIndex = (index - 1).coerceAtLeast(0)
+                            selectedOpacityStop = updated.getOrNull((index - 1).coerceAtLeast(0))
                         }, size = 32.dp, iconSize = 16.dp)
                     }
                 }
@@ -432,8 +434,8 @@ private fun GradientEditorTrack(
     opacityPositions: List<Double>,
     opacityValues: List<Double>,
     brush: Brush,
-    onMoveColor: (Int, Double) -> Unit,
-    onMoveOpacity: (Int, Double) -> Unit,
+    onMoveColor: (Double, Double) -> Unit,
+    onMoveOpacity: (Double, Double, Double) -> Unit,
     onDragStart: () -> Unit,
     onDragEnd: () -> Unit,
     onSelectColor: (Int) -> Unit,
@@ -458,8 +460,9 @@ private fun GradientEditorTrack(
                         var currentPosition = position
                         detectDragGestures(onDragStart = { startLatest() }, onDragEnd = endLatest, onDragCancel = endLatest) { change, dragAmount ->
                             change.consume()
-                            currentPosition = (currentPosition + dragAmount.x / widthPx).coerceIn(0.0, 1.0)
-                            moveColorLatest(index, currentPosition)
+                            val nextPosition = (currentPosition + dragAmount.x / widthPx).coerceIn(0.0, 1.0)
+                            moveColorLatest(currentPosition, nextPosition)
+                            currentPosition = nextPosition
                         }
                     }.clickable { selectColorLatest(index) },
             )
@@ -474,8 +477,9 @@ private fun GradientEditorTrack(
                         var currentPosition = position
                         detectDragGestures(onDragStart = { startLatest() }, onDragEnd = endLatest, onDragCancel = endLatest) { change, dragAmount ->
                             change.consume()
-                            currentPosition = (currentPosition + dragAmount.x / widthPx).coerceIn(0.0, 1.0)
-                            moveOpacityLatest(index, currentPosition)
+                            val nextPosition = (currentPosition + dragAmount.x / widthPx).coerceIn(0.0, 1.0)
+                            moveOpacityLatest(currentPosition, alpha.toDouble(), nextPosition)
+                            currentPosition = nextPosition
                         }
                     }.clickable { selectOpacityLatest(index) },
             )
