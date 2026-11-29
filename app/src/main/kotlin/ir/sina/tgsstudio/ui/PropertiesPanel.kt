@@ -220,6 +220,7 @@ private fun TransformSection(state: EditorState, t: Target) {
 private fun AppearanceSection(state: EditorState, t: Target) {
     val v = state.session.transformOf(t) ?: return
     var picking by remember { mutableStateOf<String?>(null) }
+    var pendingColor by remember { mutableStateOf<Rgba?>(null) }
     var selectedOpacityIndex by remember { mutableStateOf(0) }
     val fill = state.session.fillColor(t)
     val stroke = state.session.strokeColor(t)
@@ -368,55 +369,47 @@ private fun AppearanceSection(state: EditorState, t: Target) {
         }
     }
     picking?.let { which ->
+        val orderedStops = gradient?.stops?.sortedBy { it.position }.orEmpty()
+        val selectedStopIndex = which.substringAfter("gradientStop:", "").toIntOrNull() ?: -1
         val initial = when (which) {
             "fill" -> fill
             "stroke" -> stroke
             "gradientStart" -> gradient?.startColor
             "gradientEnd" -> gradient?.endColor
-            else -> if (which.startsWith("gradientStop:")) gradient?.stops?.sortedBy { it.position }?.getOrNull(which.substringAfter(":").toIntOrNull() ?: -1)?.color else null
+            else -> orderedStops.getOrNull(selectedStopIndex)?.color
         } ?: Rgba(0.12, 0.48, 1.0, 1.0)
-        ColorPickerDialog(
-            initial,
-            onPick = { c ->
-                if (!state.session.history.isGestureOpen) state.session.beginGesture("Color")
-                when (which) {
-                    "fill" -> state.session.setFillColor(t, c)
-                    "stroke" -> state.session.setStrokeColor(t, c)
-                    "gradientStart" -> gradient?.let { state.session.setGradient(t, it.copy(stops = it.stops.mapIndexed { i, stop -> if (i == 0) stop.copy(color = c) else stop })) }
-                    "gradientEnd" -> gradient?.let { state.session.setGradient(t, it.copy(stops = it.stops.mapIndexed { i, stop -> if (i == it.stops.lastIndex) stop.copy(color = c) else stop })) }
-                    else -> if (which.startsWith("gradientStop:")) {
-                        val stopIndex = which.substringAfter(":").toIntOrNull() ?: -1
-                        gradient?.let { g ->
-                            val ordered = g.stops.sortedBy { it.position }
-                            val selected = ordered.getOrNull(stopIndex)
-                            if (selected != null) state.session.setGradient(t, g.copy(stops = g.stops.map { stop ->
-                                if (kotlin.math.abs(stop.position - selected.position) < 1e-8) stop.copy(color = c) else stop
-                            }))
-                        }
+
+        fun applyPickedColor(color: Rgba) {
+            when (which) {
+                "fill" -> state.session.setFillColor(t, color)
+                "stroke" -> state.session.setStrokeColor(t, color)
+                "gradientStart" -> gradient?.let { g -> state.session.setGradient(t, g.copy(stops = g.stops.mapIndexed { i, stop -> if (i == 0) stop.copy(color = color) else stop })) }
+                "gradientEnd" -> gradient?.let { g -> state.session.setGradient(t, g.copy(stops = g.stops.mapIndexed { i, stop -> if (i == g.stops.lastIndex) stop.copy(color = color) else stop })) }
+                else -> if (selectedStopIndex in orderedStops.indices) {
+                    val selected = orderedStops[selectedStopIndex]
+                    gradient?.let { g ->
+                        state.session.setGradient(t, g.copy(stops = g.stops.map { stop ->
+                            if (kotlin.math.abs(stop.position - selected.position) < 1e-8) stop.copy(color = color) else stop
+                        }))
                     }
                 }
+            }
+        }
+
+        ColorPickerDialog(
+            initial,
+            onPick = { color -> pendingColor = color },
+            onDone = {
+                pendingColor?.let(::applyPickedColor)
+                pendingColor = null
+                picking = null
                 state.changed()
             },
-            onDone = { state.session.endGesture(); picking = null; state.changed() },
             onEyedropper = {
                 state.eyedropperCallback = { sampled ->
-                    if (!state.session.history.isGestureOpen) state.session.beginGesture("Eyedropper color")
-                    when (which) {
-                        "fill" -> state.session.setFillColor(t, sampled)
-                        "stroke" -> state.session.setStrokeColor(t, sampled)
-                        "gradientStart" -> gradient?.let { state.session.setGradient(t, it.copy(stops = it.stops.mapIndexed { i, stop -> if (i == 0) stop.copy(color = sampled) else stop })) }
-                        "gradientEnd" -> gradient?.let { state.session.setGradient(t, it.copy(stops = it.stops.mapIndexed { i, stop -> if (i == it.stops.lastIndex) stop.copy(color = sampled) else stop })) }
-                        else -> if (which.startsWith("gradientStop:")) {
-                            val stopIndex = which.substringAfter(":").toIntOrNull() ?: -1
-                            gradient?.let { g ->
-                                val selected = g.stops.sortedBy { it.position }.getOrNull(stopIndex)
-                                if (selected != null) state.session.setGradient(t, g.copy(stops = g.stops.map { stop ->
-                                    if (kotlin.math.abs(stop.position - selected.position) < 1e-8) stop.copy(color = sampled) else stop
-                                }))
-                            }
-                        }
-                    }
-                    state.session.endGesture(); state.changed()
+                    applyPickedColor(sampled)
+                    pendingColor = null
+                    state.changed()
                 }
                 state.eyedropperActive = true
                 picking = null
