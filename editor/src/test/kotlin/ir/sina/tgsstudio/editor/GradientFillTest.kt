@@ -39,7 +39,7 @@ class GradientFillTest {
         assertEquals(false, assertNotNull(session.gradientOf(target)).radial)
     }
     @Test fun shapePrimitiveResolvesParentGroupTransformAndStyles() {
-        val doc = docOf("[${layerJson(1, \"Shape\", ks(), groupJson(rectJson(), fillJson, strokeJson))}]")
+        val doc = docOf("[${layerJson(1, "Shape", ks(), groupJson(rectJson(), fillJson, strokeJson))}]")
         val session = EditorSession(doc)
         val target = ShapeTarget(ShapeRef(LayerRef(null, 0), listOf(0, 0)))
 
@@ -52,7 +52,7 @@ class GradientFillTest {
     }
 
     @Test fun strokeCapJoinMiterAndDashControlsPersist() {
-        val doc = docOf("[${layerJson(1, \"Shape\", ks(), groupJson(rectJson(), strokeJson))}]")
+        val doc = docOf("[${layerJson(1, "Shape", ks(), groupJson(rectJson(), strokeJson))}]")
         val session = EditorSession(doc)
         val target = LayerTarget(LayerRef(null, 0))
 
