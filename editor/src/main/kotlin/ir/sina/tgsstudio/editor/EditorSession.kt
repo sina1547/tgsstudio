@@ -205,6 +205,8 @@ class EditorSession(val doc: LottieDocument) {
         val inverse = Spaces.selfToDoc(index, t, frame).inverse() ?: return null
         return inverse.mapX(x, y) to inverse.mapY(x, y)
     }
+    /** Cached inverse transform for a single gradient drag gesture. */
+    fun gradientDocToLocalMatrix(t: Target): Affine? = Spaces.selfToDoc(index, t, frame).inverse()
 
     fun removeGradientFill(t: Target) = edit("Remove gradient fill") {
         group(t)?.let { StyleOps.remove(it, "gf") }
