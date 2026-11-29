@@ -212,14 +212,17 @@ class EditorSession(val doc: LottieDocument) {
         group(t)?.let { StyleOps.remove(it, "gf") }
     }
 
-    private fun group(t: Target): JsonObjOrNull = when (t) {
-        is ShapeTarget -> {
-            val raw = index.shapeRaw(t.ref) ?: return null
-            if (raw.string("ty") == "gr") raw
-            else if (t.ref.path.size > 1) index.shapeRaw(ShapeRef(t.ref.layer, t.ref.path.dropLast(1)))?.takeIf { it.string("ty") == "gr" }
-            else null
+    private fun group(t: Target): JsonObjOrNull {
+        return when (t) {
+            is ShapeTarget -> {
+                val raw = index.shapeRaw(t.ref)
+                if (raw == null) null
+                else if (raw.string("ty") == "gr") raw
+                else if (t.ref.path.size > 1) index.shapeRaw(ShapeRef(t.ref.layer, t.ref.path.dropLast(1)))?.takeIf { it.string("ty") == "gr" }
+                else null
+            }
+            is LayerTarget -> index.layerRaw(t.layer)?.arr("shapes")?.items?.firstOrNull { it is ir.sina.tgsstudio.document.json.JsonObj && it.string("ty") == "gr" } as? ir.sina.tgsstudio.document.json.JsonObj
         }
-        is LayerTarget -> index.layerRaw(t.layer)?.arr("shapes")?.items?.firstOrNull { it is ir.sina.tgsstudio.document.json.JsonObj && it.string("ty") == "gr" } as? ir.sina.tgsstudio.document.json.JsonObj
     }
 
     fun setFillColor(t: Target, c: Rgba) = edit("Fill color") {
