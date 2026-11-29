@@ -57,14 +57,18 @@ import ir.sina.tgsstudio.renderer.PropEval
 import ir.sina.tgsstudio.renderer.Rgba
 
 @Composable
-fun propLabel(key: String): String = when (key) {
-    "a" -> tr("Anchor", "نقطهٔ لنگر"); "p", "position" -> tr("Position", "موقعیت"); "s" -> tr("Scale", "مقیاس"); "r" -> tr("Rotation", "چرخش")
-    "o" -> tr("Opacity", "شفافیت"); "c" -> tr("Color", "رنگ"); "w" -> tr("Stroke width", "ضخامت خط"); "path" -> tr("Path", "مسیر")
-    "gradient" -> tr("Gradient stops", "ایستگاه‌های گرادیان"); "start" -> tr("Gradient start", "شروع گرادیان"); "end" -> tr("Gradient end", "پایان گرادیان")
-    "size" -> tr("Size", "اندازه"); "roundness" -> tr("Roundness", "گردی گوشه"); "points" -> tr("Points", "تعداد نقاط")
-    "outer" -> tr("Outer radius", "شعاع بیرونی"); "inner" -> tr("Inner radius", "شعاع درونی")
-    "start" -> tr("Trim start %", "شروع برش ٪"); "end" -> tr("Trim end %", "پایان برش ٪"); "offset" -> tr("Trim offset °", "جابه‌جایی برش °")
-    else -> key
+fun propLabel(key: String, owner: String? = null): String = when {
+    key == "start" && owner?.contains("trim", ignoreCase = true) == true -> tr("Trim start %", "شروع برش ٪")
+    key == "end" && owner?.contains("trim", ignoreCase = true) == true -> tr("Trim end %", "پایان برش ٪")
+    key == "offset" && owner?.contains("trim", ignoreCase = true) == true -> tr("Trim offset °", "جابه‌جایی برش °")
+    else -> when (key) {
+        "a" -> tr("Anchor", "نقطهٔ لنگر"); "p", "position" -> tr("Position", "موقعیت"); "s" -> tr("Scale", "مقیاس"); "r" -> tr("Rotation", "چرخش")
+        "o" -> tr("Opacity", "شفافیت"); "c" -> tr("Color", "رنگ"); "w" -> tr("Stroke width", "ضخامت خط"); "path" -> tr("Path", "مسیر")
+        "gradient" -> tr("Gradient stops", "ایستگاه‌های گرادیان"); "start" -> tr("Gradient start", "شروع گرادیان"); "end" -> tr("Gradient end", "پایان گرادیان")
+        "size" -> tr("Size", "اندازه"); "roundness" -> tr("Roundness", "گردی گوشه"); "points" -> tr("Points", "تعداد نقاط")
+        "outer" -> tr("Outer radius", "شعاع بیرونی"); "inner" -> tr("Inner radius", "شعاع درونی")
+        else -> key
+    }
 }
 
 @Composable
@@ -365,7 +369,10 @@ private fun AppearanceSection(state: EditorState, t: Target) {
                 NumberField(dashOff, { value -> state.act { setStrokeDashPattern(t, dashOn, value, strokeDashOffset(t)) } }, Modifier.weight(1f), decimals = 1, label = tr("Gap", "فاصله"))
                 NumberField(state.session.strokeDashOffset(t), { value -> state.act { setStrokeDashPattern(t, dashOn, dashOff, value) } }, Modifier.weight(1f), decimals = 1, label = tr("Offset", "آفست"))
             }
-            SmallButton(tr("Solid line", "خط پیوسته"), { state.act { setStrokeDashPattern(t, 0.0, 0.0, 0.0) } }, enabled = dashOn > 0.0 || dashOff > 0.0)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SmallButton(tr("Dashed line", "خط‌چین"), { state.act { setStrokeDashPattern(t, 12.0, 8.0, 0.0) } }, enabled = dashOn <= 0.0 || dashOff <= 0.0)
+                SmallButton(tr("Solid line", "خط پیوسته"), { state.act { setStrokeDashPattern(t, 0.0, 0.0, 0.0) } }, enabled = dashOn > 0.0 || dashOff > 0.0)
+            }
         }
     }
     picking?.let { which ->
