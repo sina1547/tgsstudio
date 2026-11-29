@@ -213,6 +213,35 @@ object StyleOps {
     fun strokeColor(idx: DocIndex, t: Target, frame: Double): Rgba? = colorOf(firstOf(idx, t, ShapeKind.STROKE), frame)
     fun strokeWidth(idx: DocIndex, t: Target, frame: Double): Double? = firstOf(idx, t, ShapeKind.STROKE)?.obj("w")?.let { PropEval.number(it, frame, 1.0) }
 
+    fun strokeCap(idx: DocIndex, t: Target): Int = firstOf(idx, t, ShapeKind.STROKE)?.int("lc") ?: 2
+    fun strokeJoin(idx: DocIndex, t: Target): Int = firstOf(idx, t, ShapeKind.STROKE)?.int("lj") ?: 2
+    fun strokeMiterLimit(idx: DocIndex, t: Target): Double = firstOf(idx, t, ShapeKind.STROKE)?.double("ml") ?: 4.0
+    fun strokeDashPattern(idx: DocIndex, t: Target, frame: Double): List<Double> =
+        firstOf(idx, t, ShapeKind.STROKE)?.arr("d")?.items.orEmpty()
+            .filterIsInstance<JsonObj>()
+            .filter { it.string("n") == "d" || it.string("n") == "g" }
+            .map { PropEval.number(it.obj("v"), frame, 0.0) }
+    fun strokeDashOffset(idx: DocIndex, t: Target, frame: Double): Double =
+        firstOf(idx, t, ShapeKind.STROKE)?.arr("d")?.items.orEmpty()
+            .filterIsInstance<JsonObj>()
+            .firstOrNull { it.string("n") == "o" }?.let { PropEval.number(it.obj("v"), frame, 0.0) } ?: 0.0
+
+    fun setStrokeCap(item: JsonObj, cap: Int) { item.putInt("lc", cap.coerceIn(1, 3)) }
+    fun setStrokeJoin(item: JsonObj, join: Int) { item.putInt("lj", join.coerceIn(1, 3)) }
+    fun setStrokeMiterLimit(item: JsonObj, limit: Double) { item.putDouble("ml", limit.coerceIn(1.0, 100.0)) }
+    fun setStrokeDashPattern(item: JsonObj, on: Double, off: Double, offset: Double) {
+        if (!on.isFinite() || !off.isFinite() || on <= 0.0 || off <= 0.0) {
+            item.remove("d")
+            return
+        }
+        val entries = mutableListOf<JsonValue>(
+            obj("n" to str("d"), "v" to staticProp(on.coerceIn(0.1, 10000.0))),
+            obj("n" to str("g"), "v" to staticProp(off.coerceIn(0.1, 10000.0))),
+            obj("n" to str("o"), "v" to staticProp(offset.coerceIn(-10000.0, 10000.0))),
+        )
+        item["d"] = JsonArr(entries)
+    }
+
     fun gradient(idx: DocIndex, t: Target, frame: Double): GradientValues? {
         val item = firstOf(idx, t, ShapeKind.GRADIENT_FILL) ?: return null
         val g = item.obj("g") ?: return null
