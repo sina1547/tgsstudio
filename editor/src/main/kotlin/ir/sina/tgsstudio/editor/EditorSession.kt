@@ -8,6 +8,7 @@ import ir.sina.tgsstudio.document.json.JsonArr
 import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.document.ShapeRef
+import ir.sina.tgsstudio.renderer.Affine
 import ir.sina.tgsstudio.renderer.Bezier
 import ir.sina.tgsstudio.renderer.PropEval
 import ir.sina.tgsstudio.renderer.Rgba
