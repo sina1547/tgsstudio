@@ -304,6 +304,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
         // gesture-specific state
         var pivotX = 0.0; var pivotY = 0.0; var prevDist = 1.0; var prevAngle = 0.0
         var nodeRef: ShapeRef? = null; var nodeToLocal: Affine? = null; var dragNode = -1
+        var gradientInverse: Affine? = null
+        var dragGradient: ir.sina.tgsstudio.editor.GradientValues? = null
 
         fun docDist(a: Offset, b: Offset) = hypot((a.x - b.x).toDouble(), (a.y - b.y).toDouble())
 
@@ -315,6 +317,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
                     ?.takeIf { it == state.gradientEditTarget }
                     ?.let { session.gradientOf(it) }
                 if (selectedGradientTarget != null && selectedGradient != null) {
+                    dragGradient = selectedGradient
+                    gradientInverse = session.gradientDocToLocalMatrix(selectedGradientTarget)
                     val startDocPoint = session.gradientPointToDoc(selectedGradientTarget, selectedGradient.startX, selectedGradient.startY)
                     val endDocPoint = session.gradientPointToDoc(selectedGradientTarget, selectedGradient.endX, selectedGradient.endY)
                     val startScreen = state.toScreen(startDocPoint.first, startDocPoint.second)
@@ -464,12 +468,15 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
                     session.rotateBy(pivotX, pivotY, Math.toDegrees(ang - prevAngle)); prevAngle = ang; state.changed()
                 }
                 Mode.GRADIENT_START, Mode.GRADIENT_END -> {
-                    val target = session.selection.singleOrNull()
-                    val local = target?.let { session.gradientPointFromDoc(it, doc.x.toDouble(), doc.y.toDouble()) }
-                    val gradient = target?.let { session.gradientOf(it) }
-                    if (target != null && local != null && gradient != null) {
-                        val updated = if (mode == Mode.GRADIENT_START) gradient.copy(startX = local.first, startY = local.second)
-                            else gradient.copy(endX = local.first, endY = local.second)
+                    val target = state.gradientEditTarget?.takeIf { it == session.selection.singleOrNull() }
+                    val inverse = gradientInverse
+                    val gradient = dragGradient
+                    if (target != null && inverse != null && gradient != null) {
+                        val localX = inverse.mapX(doc.x.toDouble(), doc.y.toDouble())
+                        val localY = inverse.mapY(doc.x.toDouble(), doc.y.toDouble())
+                        val updated = if (mode == Mode.GRADIENT_START) gradient.copy(startX = localX, startY = localY)
+                            else gradient.copy(endX = localX, endY = localY)
+                        dragGradient = updated
                         session.setGradient(target, updated)
                         state.changed()
                     }
