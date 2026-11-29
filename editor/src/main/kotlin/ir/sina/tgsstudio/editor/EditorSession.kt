@@ -177,6 +177,11 @@ class EditorSession(val doc: LottieDocument) {
     fun fillColor(t: Target) = StyleOps.fillColor(index, t, lf(t))
     fun strokeColor(t: Target) = StyleOps.strokeColor(index, t, lf(t))
     fun strokeWidth(t: Target) = StyleOps.strokeWidth(index, t, lf(t))
+    fun strokeCap(t: Target) = StyleOps.strokeCap(index, t)
+    fun strokeJoin(t: Target) = StyleOps.strokeJoin(index, t)
+    fun strokeMiterLimit(t: Target) = StyleOps.strokeMiterLimit(index, t)
+    fun strokeDashPattern(t: Target) = StyleOps.strokeDashPattern(index, t, lf(t))
+    fun strokeDashOffset(t: Target) = StyleOps.strokeDashOffset(index, t, lf(t))
     fun gradientOf(t: Target): GradientValues? = StyleOps.gradient(index, t, lf(t))
 
     fun addGradientFill(t: Target): Boolean {
@@ -221,6 +226,22 @@ class EditorSession(val doc: LottieDocument) {
     fun setStrokeWidth(t: Target, w: Double) = edit("Stroke width") {
         val item = StyleOps.firstOf(index, t, ShapeKind.STROKE) ?: group(t)?.let { StyleOps.ensureStroke(it) }
         item?.let { StyleOps.setWidth(it, lf(t), w) }
+    }
+    fun setStrokeCap(t: Target, cap: Int) = edit("Stroke cap") {
+        val item = StyleOps.firstOf(index, t, ShapeKind.STROKE) ?: group(t)?.let { StyleOps.ensureStroke(it) }
+        item?.let { StyleOps.setStrokeCap(it, cap) }
+    }
+    fun setStrokeJoin(t: Target, join: Int) = edit("Stroke join") {
+        val item = StyleOps.firstOf(index, t, ShapeKind.STROKE) ?: group(t)?.let { StyleOps.ensureStroke(it) }
+        item?.let { StyleOps.setStrokeJoin(it, join) }
+    }
+    fun setStrokeMiterLimit(t: Target, limit: Double) = edit("Stroke miter limit") {
+        val item = StyleOps.firstOf(index, t, ShapeKind.STROKE) ?: group(t)?.let { StyleOps.ensureStroke(it) }
+        item?.let { StyleOps.setStrokeMiterLimit(it, limit) }
+    }
+    fun setStrokeDashPattern(t: Target, on: Double, off: Double, offset: Double = 0.0) = edit("Stroke dash pattern") {
+        val item = StyleOps.firstOf(index, t, ShapeKind.STROKE) ?: group(t)?.let { StyleOps.ensureStroke(it) }
+        item?.let { StyleOps.setStrokeDashPattern(it, on, off, offset) }
     }
     fun removeStroke(t: Target) = edit("Remove stroke") { group(t)?.let { StyleOps.remove(it, "st") } }
     fun removeFill(t: Target) = edit("Remove fill") { group(t)?.let { StyleOps.remove(it, "fl") } }
