@@ -26,7 +26,7 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     /** Bumped on every document/selection change so composables re-read the session. */
     var tick by mutableIntStateOf(0)
         private set
-    fun changed() { tick++ }
+    fun changed() { syncGradientEditingSelection(); tick++ }
     inline fun <T> act(block: EditorSession.() -> T): T { val r = session.block(); changed(); return r }
 
     private var currentTool by mutableStateOf(Tool.SELECT)
