@@ -1,6 +1,7 @@
 package ir.sina.tgsstudio.editor
 
 import ir.sina.tgsstudio.document.LayerRef
+import ir.sina.tgsstudio.document.ShapeRef
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -48,6 +49,25 @@ class GradientFillTest {
         near(10.0, session.strokeWidth(target)!!)
         session.setStrokeWidth(target, 14.0)
         near(14.0, session.strokeWidth(target)!!)
+    }
+
+    @Test fun strokeCapJoinMiterAndDashControlsPersist() {
+        val doc = docOf("[${layerJson(1, \"Shape\", ks(), groupJson(rectJson(), strokeJson))}]")
+        val session = EditorSession(doc)
+        val target = LayerTarget(LayerRef(null, 0))
+
+        session.setStrokeCap(target, 3)
+        session.setStrokeJoin(target, 1)
+        session.setStrokeMiterLimit(target, 7.5)
+        session.setStrokeDashPattern(target, 12.0, 5.0, 2.5)
+
+        assertEquals(3, session.strokeCap(target))
+        assertEquals(1, session.strokeJoin(target))
+        near(7.5, session.strokeMiterLimit(target))
+        assertEquals(listOf(12.0, 5.0), session.strokeDashPattern(target))
+        near(2.5, session.strokeDashOffset(target))
+        session.setStrokeDashPattern(target, 0.0, 0.0, 0.0)
+        assertTrue(session.strokeDashPattern(target).isEmpty())
     }
 
     @Test fun keepsColorAndOpacityStopsIndependent() {
