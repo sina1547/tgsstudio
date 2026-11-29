@@ -26,10 +26,22 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     /** Bumped on every document/selection change so composables re-read the session. */
     var tick by mutableIntStateOf(0)
         private set
-    fun changed() { tick++ }
+    fun changed() { syncGradientEditingSelection(); tick++ }
     inline fun <T> act(block: EditorSession.() -> T): T { val r = session.block(); changed(); return r }
 
-    var tool by mutableStateOf(Tool.SELECT)
+    private var currentTool by mutableStateOf(Tool.SELECT)
+    var tool: Tool
+        get() = currentTool
+        set(value) {
+            currentTool = value
+            if (value != Tool.SELECT) gradientEditTarget = null
+        }
+    var gradientEditTarget by mutableStateOf<Target?>(null)
+    fun syncGradientEditingSelection() {
+        if (gradientEditTarget != null && session.selection.singleOrNull() != gradientEditTarget) {
+            gradientEditTarget = null
+        }
+    }
     var toolsDrawerOpen by mutableStateOf(false)
     var constrainShape by mutableStateOf(false)
     var drawFromCenter by mutableStateOf(false)

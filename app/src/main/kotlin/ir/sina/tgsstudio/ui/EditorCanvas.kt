@@ -158,7 +158,8 @@ private fun DrawScope.drawOverlay(state: EditorState, box: Box?, density: Float)
     }
     if (state.tool == Tool.SELECT) {
         val target = state.session.selection.singleOrNull()
-        val gradient = target?.let { state.session.gradientOf(it) }
+        val editingTarget = state.gradientEditTarget
+        val gradient = target?.takeIf { it == editingTarget }?.let { state.session.gradientOf(it) }
         if (target != null && gradient != null) {
             val aDoc = state.session.gradientPointToDoc(target, gradient.startX, gradient.startY)
             val bDoc = state.session.gradientPointToDoc(target, gradient.endX, gradient.endY)
@@ -303,6 +304,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
         // gesture-specific state
         var pivotX = 0.0; var pivotY = 0.0; var prevDist = 1.0; var prevAngle = 0.0
         var nodeRef: ShapeRef? = null; var nodeToLocal: Affine? = null; var dragNode = -1
+        var gradientInverse: Affine? = null
+        var dragGradient: ir.sina.tgsstudio.editor.GradientValues? = null
 
         fun docDist(a: Offset, b: Offset) = hypot((a.x - b.x).toDouble(), (a.y - b.y).toDouble())
 
@@ -310,8 +313,12 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
             Tool.HAND -> mode = Mode.PAN
             Tool.SELECT -> {
                 val selectedGradientTarget = session.selection.singleOrNull()
-                val selectedGradient = selectedGradientTarget?.let { session.gradientOf(it) }
+                val selectedGradient = selectedGradientTarget
+                    ?.takeIf { it == state.gradientEditTarget }
+                    ?.let { session.gradientOf(it) }
                 if (selectedGradientTarget != null && selectedGradient != null) {
+                    dragGradient = selectedGradient
+                    gradientInverse = session.gradientDocToLocalMatrix(selectedGradientTarget)
                     val startDocPoint = session.gradientPointToDoc(selectedGradientTarget, selectedGradient.startX, selectedGradient.startY)
                     val endDocPoint = session.gradientPointToDoc(selectedGradientTarget, selectedGradient.endX, selectedGradient.endY)
                     val startScreen = state.toScreen(startDocPoint.first, startDocPoint.second)
@@ -345,7 +352,11 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
                     val before = session.selection
                     val tolDoc = hitRadius / state.viewScale
                     val inBox = box != null && startDoc.x >= box.minX && startDoc.x <= box.maxX && startDoc.y >= box.minY && startDoc.y <= box.maxY
-                    if (!inBox) { session.tap(startDoc.x.toDouble(), startDoc.y.toDouble(), tolDoc.toDouble(), state.multiSelect); state.changed() }
+                    if (!inBox) {
+                        session.tap(startDoc.x.toDouble(), startDoc.y.toDouble(), tolDoc.toDouble(), state.multiSelect)
+                        state.syncGradientEditingSelection()
+                        state.changed()
+                    }
                     val box2 = session.selectionBox()
                     val onSel = box2 != null && startDoc.x >= box2.minX && startDoc.x <= box2.maxX && startDoc.y >= box2.minY && startDoc.y <= box2.maxY
                     mode = if (onSel && session.selection.isNotEmpty() && (before != session.selection || inBox)) Mode.MOVE else Mode.PAN
@@ -415,7 +426,9 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
             if (ch.changedToUp()) {
                 when (mode) {
                     Mode.NONE, Mode.PAN -> if (travelled < slop && tool == Tool.SELECT) {
-                        session.tap(startDoc.x.toDouble(), startDoc.y.toDouble(), (hitRadius / state.viewScale).toDouble(), state.multiSelect); state.changed()
+                        session.tap(startDoc.x.toDouble(), startDoc.y.toDouble(), (hitRadius / state.viewScale).toDouble(), state.multiSelect)
+                        state.syncGradientEditingSelection()
+                        state.changed()
                     } else if (travelled < slop && tool == Tool.NODE) { state.nodeIndex = -1; state.changed() }
                     Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.GRADIENT_START, Mode.GRADIENT_END, Mode.NODE_VERTEX, Mode.NODE_HANDLE_IN, Mode.NODE_HANDLE_OUT -> { session.endGesture(); state.changed() }
                     Mode.SHAPE -> finishShape(state, tool, startDoc, doc)
@@ -455,12 +468,15 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
                     session.rotateBy(pivotX, pivotY, Math.toDegrees(ang - prevAngle)); prevAngle = ang; state.changed()
                 }
                 Mode.GRADIENT_START, Mode.GRADIENT_END -> {
-                    val target = session.selection.singleOrNull()
-                    val local = target?.let { session.gradientPointFromDoc(it, doc.x.toDouble(), doc.y.toDouble()) }
-                    val gradient = target?.let { session.gradientOf(it) }
-                    if (target != null && local != null && gradient != null) {
-                        val updated = if (mode == Mode.GRADIENT_START) gradient.copy(startX = local.first, startY = local.second)
-                            else gradient.copy(endX = local.first, endY = local.second)
+                    val target = state.gradientEditTarget?.takeIf { it == session.selection.singleOrNull() }
+                    val inverse = gradientInverse
+                    val gradient = dragGradient
+                    if (target != null && inverse != null && gradient != null) {
+                        val localX = inverse.mapX(doc.x.toDouble(), doc.y.toDouble())
+                        val localY = inverse.mapY(doc.x.toDouble(), doc.y.toDouble())
+                        val updated = if (mode == Mode.GRADIENT_START) gradient.copy(startX = localX, startY = localY)
+                            else gradient.copy(endX = localX, endY = localY)
+                        dragGradient = updated
                         session.setGradient(target, updated)
                         state.changed()
                     }

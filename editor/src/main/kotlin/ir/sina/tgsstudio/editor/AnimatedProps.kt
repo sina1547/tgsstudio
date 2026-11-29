@@ -23,7 +23,12 @@ object AnimatedProps {
                 raw.obj("ks")?.let { ks -> transformProps(ks, raw.string("nm") ?: "", 0, out) }
                 walk(raw.arr("shapes")?.items.orEmpty(), 1, out)
             }
-            is ShapeTarget -> walk(listOf(raw), 0, out)
+            is ShapeTarget -> {
+                val owner = if (raw.string("ty") == "gr") raw else if (t.ref.path.size > 1) {
+                    idx.shapeRaw(ir.sina.tgsstudio.document.ShapeRef(t.ref.layer, t.ref.path.dropLast(1)))?.takeIf { it.string("ty") == "gr" }
+                } else null
+                walk(listOf(owner ?: raw), 0, out)
+            }
         }
         return out
     }

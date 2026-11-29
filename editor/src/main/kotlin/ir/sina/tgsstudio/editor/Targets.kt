@@ -69,8 +69,12 @@ object Spaces {
     /** Matrix of the target's own space (parent space plus its own transform) to document space. */
     fun selfToDoc(idx: DocIndex, t: Target, docFrame: Double): Affine {
         val lf = localFrame(idx, t.layer.scope, docFrame)
-        val block = Targets.transformBlock(idx, t) ?: return parentToDoc(idx, t, docFrame)
-        return parentToDoc(idx, t, docFrame) * Transforms.of(block, lf)
+        // Primitive targets inherit their containing group's transform in parentToDoc;
+        // only a selected group owns an additional transform of its own.
+        val ownsTransform = t !is ShapeTarget || Targets.raw(idx, t)?.string("ty") == "gr"
+        val block = if (ownsTransform) Targets.transformBlock(idx, t) else null
+        return if (block == null) parentToDoc(idx, t, docFrame)
+        else parentToDoc(idx, t, docFrame) * Transforms.of(block, lf)
     }
 }
 
@@ -88,8 +92,10 @@ object Targets {
         return when (t) {
             is LayerTarget -> r.obj("ks") ?: if (create) Creator.defaultKs().also { r["ks"] = it } else null
             is ShapeTarget -> {
-                if (r.string("ty") != "gr") return null
-                val items = r.arr("it") ?: return null
+                val group = if (r.string("ty") == "gr") r else if (t.ref.path.size > 1) {
+                    idx.shapeRaw(ShapeRef(t.ref.layer, t.ref.path.dropLast(1)))?.takeIf { it.string("ty") == "gr" }
+                } else null
+                val items = group?.arr("it") ?: return null
                 (items.items.firstOrNull { it is JsonObj && it.string("ty") == "tr" } as? JsonObj)
                     ?: if (create) Creator.groupTransform().also { items.items.add(it) } else null
             }
@@ -113,7 +119,14 @@ object Targets {
         }
         when (val r = raw(idx, t)) {
             null -> Unit
-            else -> if (t is LayerTarget) walk(r.arr("shapes")?.items) else walk(listOf(r))
+            else -> if (t is LayerTarget) walk(r.arr("shapes")?.items) else {
+                val owner = if (t is ShapeTarget) {
+                    if (r.string("ty") == "gr") r else if (t.ref.path.size > 1) {
+                        idx.shapeRaw(ShapeRef(t.ref.layer, t.ref.path.dropLast(1)))?.takeIf { it.string("ty") == "gr" }
+                    } else null
+                } else null
+                walk(owner?.arr("it")?.items ?: listOf(r))
+            }
         }
         return out
     }
@@ -212,6 +225,35 @@ object StyleOps {
     fun fillColor(idx: DocIndex, t: Target, frame: Double): Rgba? = colorOf(firstOf(idx, t, ShapeKind.FILL), frame)
     fun strokeColor(idx: DocIndex, t: Target, frame: Double): Rgba? = colorOf(firstOf(idx, t, ShapeKind.STROKE), frame)
     fun strokeWidth(idx: DocIndex, t: Target, frame: Double): Double? = firstOf(idx, t, ShapeKind.STROKE)?.obj("w")?.let { PropEval.number(it, frame, 1.0) }
+
+    fun strokeCap(idx: DocIndex, t: Target): Int = firstOf(idx, t, ShapeKind.STROKE)?.int("lc") ?: 2
+    fun strokeJoin(idx: DocIndex, t: Target): Int = firstOf(idx, t, ShapeKind.STROKE)?.int("lj") ?: 2
+    fun strokeMiterLimit(idx: DocIndex, t: Target): Double = firstOf(idx, t, ShapeKind.STROKE)?.double("ml") ?: 4.0
+    fun strokeDashPattern(idx: DocIndex, t: Target, frame: Double): List<Double> =
+        firstOf(idx, t, ShapeKind.STROKE)?.arr("d")?.items.orEmpty()
+            .filterIsInstance<JsonObj>()
+            .filter { it.string("n") == "d" || it.string("n") == "g" }
+            .map { PropEval.number(it.obj("v"), frame, 0.0) }
+    fun strokeDashOffset(idx: DocIndex, t: Target, frame: Double): Double =
+        firstOf(idx, t, ShapeKind.STROKE)?.arr("d")?.items.orEmpty()
+            .filterIsInstance<JsonObj>()
+            .firstOrNull { it.string("n") == "o" }?.let { PropEval.number(it.obj("v"), frame, 0.0) } ?: 0.0
+
+    fun setStrokeCap(item: JsonObj, cap: Int) { item.putInt("lc", cap.coerceIn(1, 3)) }
+    fun setStrokeJoin(item: JsonObj, join: Int) { item.putInt("lj", join.coerceIn(1, 3)) }
+    fun setStrokeMiterLimit(item: JsonObj, limit: Double) { item.putDouble("ml", limit.coerceIn(1.0, 100.0)) }
+    fun setStrokeDashPattern(item: JsonObj, on: Double, off: Double, offset: Double) {
+        if (!on.isFinite() || !off.isFinite() || on <= 0.0 || off <= 0.0) {
+            item.remove("d")
+            return
+        }
+        val entries = mutableListOf<JsonValue>(
+            obj("n" to str("d"), "v" to staticProp(on.coerceIn(0.1, 10000.0))),
+            obj("n" to str("g"), "v" to staticProp(off.coerceIn(0.1, 10000.0))),
+            obj("n" to str("o"), "v" to staticProp(offset.coerceIn(-10000.0, 10000.0))),
+        )
+        item["d"] = JsonArr(entries)
+    }
 
     fun gradient(idx: DocIndex, t: Target, frame: Double): GradientValues? {
         val item = firstOf(idx, t, ShapeKind.GRADIENT_FILL) ?: return null

@@ -8,6 +8,7 @@ import ir.sina.tgsstudio.document.json.JsonArr
 import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.document.ShapeRef
+import ir.sina.tgsstudio.renderer.Affine
 import ir.sina.tgsstudio.renderer.Bezier
 import ir.sina.tgsstudio.renderer.PropEval
 import ir.sina.tgsstudio.renderer.Rgba
@@ -177,6 +178,11 @@ class EditorSession(val doc: LottieDocument) {
     fun fillColor(t: Target) = StyleOps.fillColor(index, t, lf(t))
     fun strokeColor(t: Target) = StyleOps.strokeColor(index, t, lf(t))
     fun strokeWidth(t: Target) = StyleOps.strokeWidth(index, t, lf(t))
+    fun strokeCap(t: Target) = StyleOps.strokeCap(index, t)
+    fun strokeJoin(t: Target) = StyleOps.strokeJoin(index, t)
+    fun strokeMiterLimit(t: Target) = StyleOps.strokeMiterLimit(index, t)
+    fun strokeDashPattern(t: Target) = StyleOps.strokeDashPattern(index, t, lf(t))
+    fun strokeDashOffset(t: Target) = StyleOps.strokeDashOffset(index, t, lf(t))
     fun gradientOf(t: Target): GradientValues? = StyleOps.gradient(index, t, lf(t))
 
     fun addGradientFill(t: Target): Boolean {
@@ -200,14 +206,24 @@ class EditorSession(val doc: LottieDocument) {
         val inverse = Spaces.selfToDoc(index, t, frame).inverse() ?: return null
         return inverse.mapX(x, y) to inverse.mapY(x, y)
     }
+    /** Cached inverse transform for a single gradient drag gesture. */
+    fun gradientDocToLocalMatrix(t: Target): Affine? = Spaces.selfToDoc(index, t, frame).inverse()
 
     fun removeGradientFill(t: Target) = edit("Remove gradient fill") {
         group(t)?.let { StyleOps.remove(it, "gf") }
     }
 
-    private fun group(t: Target): JsonObjOrNull = when (t) {
-        is ShapeTarget -> index.shapeRaw(t.ref)?.takeIf { it.string("ty") == "gr" }
-        is LayerTarget -> index.layerRaw(t.layer)?.arr("shapes")?.items?.firstOrNull { it is ir.sina.tgsstudio.document.json.JsonObj && it.string("ty") == "gr" } as? ir.sina.tgsstudio.document.json.JsonObj
+    private fun group(t: Target): JsonObjOrNull {
+        return when (t) {
+            is ShapeTarget -> {
+                val raw = index.shapeRaw(t.ref)
+                if (raw == null) null
+                else if (raw.string("ty") == "gr") raw
+                else if (t.ref.path.size > 1) index.shapeRaw(ShapeRef(t.ref.layer, t.ref.path.dropLast(1)))?.takeIf { it.string("ty") == "gr" }
+                else null
+            }
+            is LayerTarget -> index.layerRaw(t.layer)?.arr("shapes")?.items?.firstOrNull { it is ir.sina.tgsstudio.document.json.JsonObj && it.string("ty") == "gr" } as? ir.sina.tgsstudio.document.json.JsonObj
+        }
     }
 
     fun setFillColor(t: Target, c: Rgba) = edit("Fill color") {
@@ -221,6 +237,22 @@ class EditorSession(val doc: LottieDocument) {
     fun setStrokeWidth(t: Target, w: Double) = edit("Stroke width") {
         val item = StyleOps.firstOf(index, t, ShapeKind.STROKE) ?: group(t)?.let { StyleOps.ensureStroke(it) }
         item?.let { StyleOps.setWidth(it, lf(t), w) }
+    }
+    fun setStrokeCap(t: Target, cap: Int) = edit("Stroke cap") {
+        val item = StyleOps.firstOf(index, t, ShapeKind.STROKE) ?: group(t)?.let { StyleOps.ensureStroke(it) }
+        item?.let { StyleOps.setStrokeCap(it, cap) }
+    }
+    fun setStrokeJoin(t: Target, join: Int) = edit("Stroke join") {
+        val item = StyleOps.firstOf(index, t, ShapeKind.STROKE) ?: group(t)?.let { StyleOps.ensureStroke(it) }
+        item?.let { StyleOps.setStrokeJoin(it, join) }
+    }
+    fun setStrokeMiterLimit(t: Target, limit: Double) = edit("Stroke miter limit") {
+        val item = StyleOps.firstOf(index, t, ShapeKind.STROKE) ?: group(t)?.let { StyleOps.ensureStroke(it) }
+        item?.let { StyleOps.setStrokeMiterLimit(it, limit) }
+    }
+    fun setStrokeDashPattern(t: Target, on: Double, off: Double, offset: Double = 0.0) = edit("Stroke dash pattern") {
+        val item = StyleOps.firstOf(index, t, ShapeKind.STROKE) ?: group(t)?.let { StyleOps.ensureStroke(it) }
+        item?.let { StyleOps.setStrokeDashPattern(it, on, off, offset) }
     }
     fun removeStroke(t: Target) = edit("Remove stroke") { group(t)?.let { StyleOps.remove(it, "st") } }
     fun removeFill(t: Target) = edit("Remove fill") { group(t)?.let { StyleOps.remove(it, "fl") } }

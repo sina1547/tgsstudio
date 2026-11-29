@@ -165,7 +165,7 @@ fun TimelinePanel(state: EditorState) {
                         Text(tr("Properties", "ویژگی‌ها"), color = StudioColors.TextMuted, fontSize = 10.sp, modifier = Modifier.padding(start = 8.dp))
                     }
                     rows.forEach { r -> Row(Modifier.height(ROW_H).padding(start = (4 + r.depth * 8).dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${propLabel(r.key)}", color = StudioColors.TextPrimary, fontSize = 12.sp, maxLines = 1)
+                        Text("${propLabel(r.key, r.owner)}", color = StudioColors.TextPrimary, fontSize = 12.sp, maxLines = 1)
                     } }
                 }
                 Box(Modifier.weight(1f).horizontalScroll(hScroll)) {

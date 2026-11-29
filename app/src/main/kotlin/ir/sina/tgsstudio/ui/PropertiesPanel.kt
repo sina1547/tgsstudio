@@ -57,14 +57,18 @@ import ir.sina.tgsstudio.renderer.PropEval
 import ir.sina.tgsstudio.renderer.Rgba
 
 @Composable
-fun propLabel(key: String): String = when (key) {
-    "a" -> tr("Anchor", "نقطهٔ لنگر"); "p", "position" -> tr("Position", "موقعیت"); "s" -> tr("Scale", "مقیاس"); "r" -> tr("Rotation", "چرخش")
-    "o" -> tr("Opacity", "شفافیت"); "c" -> tr("Color", "رنگ"); "w" -> tr("Stroke width", "ضخامت خط"); "path" -> tr("Path", "مسیر")
-    "gradient" -> tr("Gradient stops", "ایستگاه‌های گرادیان"); "start" -> tr("Gradient start", "شروع گرادیان"); "end" -> tr("Gradient end", "پایان گرادیان")
-    "size" -> tr("Size", "اندازه"); "roundness" -> tr("Roundness", "گردی گوشه"); "points" -> tr("Points", "تعداد نقاط")
-    "outer" -> tr("Outer radius", "شعاع بیرونی"); "inner" -> tr("Inner radius", "شعاع درونی")
-    "start" -> tr("Trim start %", "شروع برش ٪"); "end" -> tr("Trim end %", "پایان برش ٪"); "offset" -> tr("Trim offset °", "جابه‌جایی برش °")
-    else -> key
+fun propLabel(key: String, owner: String? = null): String = when {
+    key == "start" && owner?.contains("trim", ignoreCase = true) == true -> tr("Trim start %", "شروع برش ٪")
+    key == "end" && owner?.contains("trim", ignoreCase = true) == true -> tr("Trim end %", "پایان برش ٪")
+    key == "offset" && owner?.contains("trim", ignoreCase = true) == true -> tr("Trim offset °", "جابه‌جایی برش °")
+    else -> when (key) {
+        "a" -> tr("Anchor", "نقطهٔ لنگر"); "p", "position" -> tr("Position", "موقعیت"); "s" -> tr("Scale", "مقیاس"); "r" -> tr("Rotation", "چرخش")
+        "o" -> tr("Opacity", "شفافیت"); "c" -> tr("Color", "رنگ"); "w" -> tr("Stroke width", "ضخامت خط"); "path" -> tr("Path", "مسیر")
+        "gradient" -> tr("Gradient stops", "ایستگاه‌های گرادیان"); "start" -> tr("Gradient start", "شروع گرادیان"); "end" -> tr("Gradient end", "پایان گرادیان")
+        "size" -> tr("Size", "اندازه"); "roundness" -> tr("Roundness", "گردی گوشه"); "points" -> tr("Points", "تعداد نقاط")
+        "outer" -> tr("Outer radius", "شعاع بیرونی"); "inner" -> tr("Inner radius", "شعاع درونی")
+        else -> key
+    }
 }
 
 @Composable
@@ -220,6 +224,8 @@ private fun TransformSection(state: EditorState, t: Target) {
 private fun AppearanceSection(state: EditorState, t: Target) {
     val v = state.session.transformOf(t) ?: return
     var picking by remember { mutableStateOf<String?>(null) }
+    var pendingColor by remember { mutableStateOf<Rgba?>(null) }
+    var selectedOpacityStop by remember { mutableStateOf<GradientOpacityStop?>(null) }
     val fill = state.session.fillColor(t)
     val stroke = state.session.strokeColor(t)
     val gradient = state.session.gradientOf(t)
@@ -240,147 +246,179 @@ private fun AppearanceSection(state: EditorState, t: Target) {
         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tr("Gradient", "گرادیان"), color = StudioColors.TextMuted, fontSize = 13.sp, modifier = Modifier.weight(1f))
             if (gradient == null) SmallButton(tr("Add", "افزودن"), { state.act { addGradientFill(t) } }, ic = Ic.Add)
-            else IconBtn(Ic.Trash, { state.act { removeGradientFill(t) } }, size = 36.dp, iconSize = 18.dp)
+            else {
+                SmallButton(
+                    if (state.gradientEditTarget == t) tr("Done", "پایان") else tr("Edit", "ویرایش"),
+                    {
+                        state.gradientEditTarget = if (state.gradientEditTarget == t) null else t
+                        state.tool = Tool.SELECT
+                        state.changed()
+                    },
+                    primary = state.gradientEditTarget == t,
+                )
+                IconBtn(Ic.Trash, { state.act { removeGradientFill(t) }; state.gradientEditTarget = null }, size = 36.dp, iconSize = 18.dp)
+            }
         }
         if (gradient != null) {
             val orderedColors = gradient.stops.sortedBy { it.position }
-            val opacityStops = (gradient.opacityStops.ifEmpty { gradient.stops.map { GradientOpacityStop(it.position, it.color.a) } }).sortedBy { it.position }
-            Text(tr("Color stops", "توقف‌های رنگ"), color = StudioColors.TextMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp, bottom = 3.dp))
-            GradientStopTrack(
-                positions = orderedColors.map { it.position },
-                colors = orderedColors.map { it.color.toColor() },
-                brush = Brush.horizontalGradient(*orderedColors.map { it.position.toFloat() to it.color.toColor() }.toTypedArray()),
-                onMove = { index, position ->
-                    val updated = gradient.stops.toMutableList()
-                    val original = orderedColors[index]
-                    val sourceIndex = updated.indexOfFirst { kotlin.math.abs(it.position - original.position) < 1e-8 }
-                    if (sourceIndex >= 0) { updated[sourceIndex] = updated[sourceIndex].copy(position = position); state.session.setGradient(t, gradient.copy(stops = updated)); state.changed() }
-                },
-                onDragStart = { state.session.beginGesture("Move color stop") },
-                onDragEnd = { state.session.endGesture(); state.changed() },
-                onSelect = { index -> picking = "gradientStop:$index" },
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SmallButton(tr("Add color stop", "افزودن توقف رنگ"), {
-                    val sorted = gradient.stops.sortedBy { it.position }
-                    val gap = sorted.zipWithNext().maxByOrNull { (a, b) -> b.position - a.position }
-                    if (gap != null) {
-                        val pos = (gap.first.position + gap.second.position) / 2.0
-                        val a = gap.first.color; val b = gap.second.color
-                        val mixed = Rgba((a.r+b.r)/2, (a.g+b.g)/2, (a.b+b.b)/2, 1.0)
-                        state.act { setGradient(t, gradient.copy(stops = (sorted + ir.sina.tgsstudio.editor.GradientColorStop(pos, mixed)).sortedBy { it.position })) }
-                    }
-                }, ic = Ic.Add)
-                SmallButton(tr("Add opacity stop", "افزودن توقف شفافیت"), {
-                    val gap = opacityStops.zipWithNext().maxByOrNull { (a, b) -> b.position - a.position }
-                    if (gap != null) {
-                        val pos = (gap.first.position + gap.second.position) / 2.0
-                        val alpha = (gap.first.opacity + gap.second.opacity) / 2.0
-                        state.act { setGradient(t, gradient.copy(opacityStops = (opacityStops + GradientOpacityStop(pos, alpha)).sortedBy { it.position })) }
-                    }
-                }, ic = Ic.Add)
-            }
-            Text(tr("Opacity stops", "توقف‌های شفافیت"), color = StudioColors.TextMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp, bottom = 3.dp))
-            GradientStopTrack(
-                positions = opacityStops.map { it.position },
-                colors = opacityStops.map { Color.Black.copy(alpha = it.opacity.toFloat().coerceIn(0f, 1f)) },
-                brush = Brush.horizontalGradient(*opacityStops.map { it.position.toFloat() to Color.Black.copy(alpha = it.opacity.toFloat().coerceIn(0f, 1f)) }.toTypedArray()),
-                onMove = { index, position ->
-                    val updated = opacityStops.toMutableList(); updated[index] = updated[index].copy(position = position)
-                    state.session.setGradient(t, gradient.copy(opacityStops = updated)); state.changed()
-                },
-                onDragStart = { state.session.beginGesture("Move opacity stop") },
-                onDragEnd = { state.session.endGesture(); state.changed() },
-                onSelect = { },
-            )
-            Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SmallButton(tr("Linear", "خطی"), { state.act { setGradient(t, gradient.copy(radial = false)) } }, primary = !gradient.radial)
-                SmallButton(tr("Radial", "شعاعی"), { state.act { setGradient(t, gradient.copy(radial = true)) } }, primary = gradient.radial)
-            }
-            orderedColors.forEachIndexed { index, stop ->
-                Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Swatch(stop.color.toColor(), { picking = "gradientStop:$index" }, size = 32.dp)
-                    NumberField(stop.position * 100.0, { percent ->
+            val opacityStops = (gradient.opacityStops.ifEmpty {
+                gradient.stops.map { GradientOpacityStop(it.position, it.color.a) }
+            }).sortedBy { it.position }
+            val editingGradient = state.gradientEditTarget == t
+            if (editingGradient) {
+                GradientEditorTrack(
+                    colorPositions = orderedColors.map { it.position },
+                    colorColors = orderedColors.map { it.color.toColor() },
+                    opacityPositions = opacityStops.map { it.position },
+                    opacityValues = opacityStops.map { it.opacity },
+                    brush = Brush.horizontalGradient(*orderedColors.map { it.position.toFloat() to it.color.toColor() }.toTypedArray()),
+                    onMoveColor = { fromPosition, position ->
                         val updated = gradient.stops.toMutableList()
-                        val at = updated.indexOfFirst { kotlin.math.abs(it.position - stop.position) < 1e-8 }
-                        if (at >= 0) { updated[at] = updated[at].copy(position = (percent/100.0).coerceIn(0.0,1.0)); state.act { setGradient(t, gradient.copy(stops = updated.sortedBy { it.position })) } }
-                    }, Modifier.weight(1f), decimals = 1, suffix = "%")
-                    if (gradient.stops.size > 2) IconBtn(Ic.Trash, {
-                        val updated = gradient.stops.toMutableList()
-                        val at = updated.indexOfFirst { kotlin.math.abs(it.position - stop.position) < 1e-8 }
-                        if (at >= 0) updated.removeAt(at)
-                        state.act { setGradient(t, gradient.copy(stops = updated)) }
-                    }, size = 32.dp, iconSize = 16.dp)
+                        val at = updated.indexOfFirst { kotlin.math.abs(it.position - fromPosition) < 1e-8 }
+                        if (at >= 0) {
+                            updated[at] = updated[at].copy(position = position)
+                            state.session.setGradient(t, gradient.copy(stops = updated.sortedBy { it.position }))
+                            state.changed()
+                        }
+                    },
+                    onMoveOpacity = { fromPosition, opacity, position ->
+                        val updated = opacityStops.toMutableList()
+                        val at = updated.indexOfFirst { kotlin.math.abs(it.position - fromPosition) < 1e-8 && kotlin.math.abs(it.opacity - opacity) < 1e-8 }
+                        if (at >= 0) {
+                            val moved = updated[at].copy(position = position)
+                            updated[at] = moved
+                            if (selectedOpacityStop == opacityStops[at]) selectedOpacityStop = moved
+                            state.session.setGradient(t, gradient.copy(opacityStops = updated.sortedBy { it.position }))
+                            state.changed()
+                        }
+                    },
+                    onDragStart = { state.session.beginGesture("Move gradient stop") },
+                    onDragEnd = { state.session.endGesture(); state.changed() },
+                    onSelectColor = { index -> picking = "gradientStop:$index" },
+                    onSelectOpacity = { index -> selectedOpacityStop = opacityStops.getOrNull(index) },
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SmallButton(tr("Add color", "افزودن رنگ"), {
+                        val sorted = gradient.stops.sortedBy { it.position }
+                        val gap = sorted.zipWithNext().maxByOrNull { (a, b) -> b.position - a.position }
+                        if (gap != null) {
+                            val pos = (gap.first.position + gap.second.position) / 2.0
+                            val a = gap.first.color; val b = gap.second.color
+                            val mixed = Rgba((a.r+b.r)/2, (a.g+b.g)/2, (a.b+b.b)/2, 1.0)
+                            state.act { setGradient(t, gradient.copy(stops = (sorted + ir.sina.tgsstudio.editor.GradientColorStop(pos, mixed)).sortedBy { it.position })) }
+                        }
+                    }, ic = Ic.Add)
+                    SmallButton(tr("Add opacity", "افزودن شفافیت"), {
+                        val gap = opacityStops.zipWithNext().maxByOrNull { (a, b) -> b.position - a.position }
+                        if (gap != null) {
+                            val pos = (gap.first.position + gap.second.position) / 2.0
+                            val alpha = (gap.first.opacity + gap.second.opacity) / 2.0
+                            state.act { setGradient(t, gradient.copy(opacityStops = (opacityStops + GradientOpacityStop(pos, alpha)).sortedBy { it.position })) }
+                        }
+                    }, ic = Ic.Add)
+                    SmallButton(tr("Linear", "خطی"), { state.act { setGradient(t, gradient.copy(radial = false)) } }, primary = !gradient.radial)
+                    SmallButton(tr("Radial", "شعاعی"), { state.act { setGradient(t, gradient.copy(radial = true)) } }, primary = gradient.radial)
                 }
-            }
-            opacityStops.forEachIndexed { index, stop ->
-                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text(tr("Alpha", "شفافیت"), color = StudioColors.TextMuted, fontSize = 11.sp, modifier = Modifier.width(48.dp))
-                    NumberField(stop.position * 100.0, { percent ->
-                        val updated = opacityStops.toMutableList(); updated[index] = updated[index].copy(position = (percent/100.0).coerceIn(0.0,1.0))
-                        state.act { setGradient(t, gradient.copy(opacityStops = updated.sortedBy { it.position })) }
-                    }, Modifier.weight(1f), decimals = 1, suffix = "%")
-                    NumberField(stop.opacity * 100.0, { percent ->
-                        val updated = opacityStops.toMutableList(); updated[index] = updated[index].copy(opacity = (percent/100.0).coerceIn(0.0,1.0))
-                        state.act { setGradient(t, gradient.copy(opacityStops = updated)) }
-                    }, Modifier.weight(1f), decimals = 0, suffix = "%")
-                    if (opacityStops.size > 2) IconBtn(Ic.Trash, { state.act { setGradient(t, gradient.copy(opacityStops = opacityStops.toMutableList().also { it.removeAt(index) })) } }, size = 32.dp, iconSize = 16.dp)
+                if (opacityStops.isNotEmpty()) {
+                    val selected = selectedOpacityStop?.let { chosen -> opacityStops.firstOrNull { it == chosen } } ?: opacityStops.first()
+                    val index = opacityStops.indexOf(selected).coerceAtLeast(0)
+                    Row(Modifier.fillMaxWidth().padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text(tr("Opacity", "شفافیت"), color = StudioColors.TextMuted, fontSize = 11.sp)
+                        NumberField(selected.opacity * 100.0, { value ->
+                            val updated = opacityStops.toMutableList()
+                            val changedStop = selected.copy(opacity = (value / 100.0).coerceIn(0.0, 1.0))
+                            updated[index] = changedStop
+                            selectedOpacityStop = changedStop
+                            state.act { setGradient(t, gradient.copy(opacityStops = updated)) }
+                        }, Modifier.weight(1f), decimals = 0, suffix = "%")
+                        if (opacityStops.size > 2) IconBtn(Ic.Trash, {
+                            val updated = opacityStops.toMutableList().also { it.removeAt(index) }
+                            state.act { setGradient(t, gradient.copy(opacityStops = updated)) }
+                            selectedOpacityStop = updated.getOrNull((index - 1).coerceAtLeast(0))
+                        }, size = 32.dp, iconSize = 16.dp)
+                    }
                 }
-            }
-            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumberField(gradient.startX, { state.act { setGradient(t, gradient.copy(startX = it)) } }, Modifier.weight(1f), label = "X1")
-                NumberField(gradient.startY, { state.act { setGradient(t, gradient.copy(startY = it)) } }, Modifier.weight(1f), label = "Y1")
-            }
-            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumberField(gradient.endX, { state.act { setGradient(t, gradient.copy(endX = it)) } }, Modifier.weight(1f), label = "X2")
-                NumberField(gradient.endY, { state.act { setGradient(t, gradient.copy(endY = it)) } }, Modifier.weight(1f), label = "Y2")
             }
         }
         state.session.strokeWidth(t)?.let { width ->
             Labeled(tr("Stroke width", "ضخامت خط")) {
                 StepperField(width, { state.act { setStrokeWidth(t, it) } }, Modifier.fillMaxWidth(), decimals = 1, step = 0.5, min = 0.0, max = 60.0)
             }
+            val cap = state.session.strokeCap(t)
+            Labeled(tr("Line cap", "انتهای خط")) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    SmallButton(tr("Butt", "صاف"), { state.act { setStrokeCap(t, 1) } }, primary = cap == 1)
+                    SmallButton(tr("Round", "گرد"), { state.act { setStrokeCap(t, 2) } }, primary = cap == 2)
+                    SmallButton(tr("Square", "مربع"), { state.act { setStrokeCap(t, 3) } }, primary = cap == 3)
+                }
+            }
+            val join = state.session.strokeJoin(t)
+            Labeled(tr("Line join", "اتصال خط")) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    SmallButton(tr("Miter", "گوشه‌دار"), { state.act { setStrokeJoin(t, 1) } }, primary = join == 1)
+                    SmallButton(tr("Round", "گرد"), { state.act { setStrokeJoin(t, 2) } }, primary = join == 2)
+                    SmallButton(tr("Bevel", "پخ"), { state.act { setStrokeJoin(t, 3) } }, primary = join == 3)
+                }
+            }
+            Labeled(tr("Miter limit", "حد اتصال"),) {
+                StepperField(state.session.strokeMiterLimit(t), { state.act { setStrokeMiterLimit(t, it) } }, Modifier.fillMaxWidth(), decimals = 1, step = 0.5, min = 1.0, max = 100.0)
+            }
+            val dash = state.session.strokeDashPattern(t)
+            val dashOn = dash.getOrNull(0) ?: 0.0
+            val dashOff = dash.getOrNull(1) ?: 0.0
+            Row(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                NumberField(dashOn, { value -> state.act { setStrokeDashPattern(t, value, dashOff, strokeDashOffset(t)) } }, Modifier.weight(1f), decimals = 1, label = tr("Dash", "خط"))
+                NumberField(dashOff, { value -> state.act { setStrokeDashPattern(t, dashOn, value, strokeDashOffset(t)) } }, Modifier.weight(1f), decimals = 1, label = tr("Gap", "فاصله"))
+                NumberField(state.session.strokeDashOffset(t), { value -> state.act { setStrokeDashPattern(t, dashOn, dashOff, value) } }, Modifier.weight(1f), decimals = 1, label = tr("Offset", "آفست"))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SmallButton(tr("Dashed line", "خط‌چین"), { state.act { setStrokeDashPattern(t, 12.0, 8.0, 0.0) } }, enabled = dashOn <= 0.0 || dashOff <= 0.0)
+                SmallButton(tr("Solid line", "خط پیوسته"), { state.act { setStrokeDashPattern(t, 0.0, 0.0, 0.0) } }, enabled = dashOn > 0.0 || dashOff > 0.0)
+            }
         }
     }
     picking?.let { which ->
+        val orderedStops = gradient?.stops?.sortedBy { it.position }.orEmpty()
+        val selectedStopIndex = which.substringAfter("gradientStop:", "").toIntOrNull() ?: -1
         val initial = when (which) {
             "fill" -> fill
             "stroke" -> stroke
             "gradientStart" -> gradient?.startColor
             "gradientEnd" -> gradient?.endColor
-            else -> if (which.startsWith("gradientStop:")) gradient?.stops?.getOrNull(which.substringAfter(":").toIntOrNull() ?: -1)?.color else null
+            else -> orderedStops.getOrNull(selectedStopIndex)?.color
         } ?: Rgba(0.12, 0.48, 1.0, 1.0)
-        ColorPickerDialog(
-            initial,
-            onPick = { c ->
-                if (!state.session.history.isGestureOpen) state.session.beginGesture("Color")
-                when (which) {
-                    "fill" -> state.session.setFillColor(t, c)
-                    "stroke" -> state.session.setStrokeColor(t, c)
-                    "gradientStart" -> gradient?.let { state.session.setGradient(t, it.copy(stops = it.stops.mapIndexed { i, stop -> if (i == 0) stop.copy(color = c) else stop })) }
-                    "gradientEnd" -> gradient?.let { state.session.setGradient(t, it.copy(stops = it.stops.mapIndexed { i, stop -> if (i == it.stops.lastIndex) stop.copy(color = c) else stop })) }
-                    else -> if (which.startsWith("gradientStop:")) {
-                        val stopIndex = which.substringAfter(":").toIntOrNull() ?: -1
-                        gradient?.let { g -> if (stopIndex in g.stops.indices) state.session.setGradient(t, g.copy(stops = g.stops.mapIndexed { i, stop -> if (i == stopIndex) stop.copy(color = c) else stop })) }
+
+        fun applyPickedColor(color: Rgba) {
+            when (which) {
+                "fill" -> state.session.setFillColor(t, color)
+                "stroke" -> state.session.setStrokeColor(t, color)
+                "gradientStart" -> gradient?.let { g -> state.session.setGradient(t, g.copy(stops = g.stops.mapIndexed { i, stop -> if (i == 0) stop.copy(color = color) else stop })) }
+                "gradientEnd" -> gradient?.let { g -> state.session.setGradient(t, g.copy(stops = g.stops.mapIndexed { i, stop -> if (i == g.stops.lastIndex) stop.copy(color = color) else stop })) }
+                else -> if (selectedStopIndex in orderedStops.indices) {
+                    val selected = orderedStops[selectedStopIndex]
+                    gradient?.let { g ->
+                        state.session.setGradient(t, g.copy(stops = g.stops.map { stop ->
+                            if (kotlin.math.abs(stop.position - selected.position) < 1e-8) stop.copy(color = color) else stop
+                        }))
                     }
                 }
+            }
+        }
+
+        ColorPickerDialog(
+            initial,
+            onPick = { color -> pendingColor = color },
+            onDone = {
+                pendingColor?.let(::applyPickedColor)
+                pendingColor = null
+                picking = null
                 state.changed()
             },
-            onDone = { state.session.endGesture(); picking = null; state.changed() },
             onEyedropper = {
                 state.eyedropperCallback = { sampled ->
-                    if (!state.session.history.isGestureOpen) state.session.beginGesture("Eyedropper color")
-                    when (which) {
-                        "fill" -> state.session.setFillColor(t, sampled)
-                        "stroke" -> state.session.setStrokeColor(t, sampled)
-                        "gradientStart" -> gradient?.let { state.session.setGradient(t, it.copy(stops = it.stops.mapIndexed { i, stop -> if (i == 0) stop.copy(color = sampled) else stop })) }
-                        "gradientEnd" -> gradient?.let { state.session.setGradient(t, it.copy(stops = it.stops.mapIndexed { i, stop -> if (i == it.stops.lastIndex) stop.copy(color = sampled) else stop })) }
-                        else -> if (which.startsWith("gradientStop:")) {
-                            val stopIndex = which.substringAfter(":").toIntOrNull() ?: -1
-                            gradient?.let { g -> if (stopIndex in g.stops.indices) state.session.setGradient(t, g.copy(stops = g.stops.mapIndexed { i, stop -> if (i == stopIndex) stop.copy(color = sampled) else stop })) }
-                        }
-                    }
-                    state.session.endGesture(); state.changed()
+                    applyPickedColor(sampled)
+                    pendingColor = null
+                    state.changed()
                 }
                 state.eyedropperActive = true
                 picking = null
@@ -390,36 +428,60 @@ private fun AppearanceSection(state: EditorState, t: Target) {
 }
 
 @Composable
-private fun GradientStopTrack(
-    positions: List<Double>,
-    colors: List<Color>,
+private fun GradientEditorTrack(
+    colorPositions: List<Double>,
+    colorColors: List<Color>,
+    opacityPositions: List<Double>,
+    opacityValues: List<Double>,
     brush: Brush,
-    onMove: (Int, Double) -> Unit,
+    onMoveColor: (Double, Double) -> Unit,
+    onMoveOpacity: (Double, Double, Double) -> Unit,
     onDragStart: () -> Unit,
     onDragEnd: () -> Unit,
-    onSelect: (Int) -> Unit,
+    onSelectColor: (Int) -> Unit,
+    onSelectOpacity: (Int) -> Unit,
 ) {
     val density = LocalDensity.current
-    val moveLatest by rememberUpdatedState(onMove)
+    val moveColorLatest by rememberUpdatedState(onMoveColor)
+    val moveOpacityLatest by rememberUpdatedState(onMoveOpacity)
     val startLatest by rememberUpdatedState(onDragStart)
     val endLatest by rememberUpdatedState(onDragEnd)
-    val selectLatest by rememberUpdatedState(onSelect)
-    BoxWithConstraints(Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 9.dp)) {
+    val selectColorLatest by rememberUpdatedState(onSelectColor)
+    val selectOpacityLatest by rememberUpdatedState(onSelectOpacity)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 9.dp)) {
         val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         Box(Modifier.fillMaxWidth().height(16.dp).align(Alignment.TopCenter).clip(RoundedCornerShape(5.dp)).background(brush))
-        positions.forEachIndexed { index, position ->
-            val color = colors.getOrElse(index) { Color.White }
+        colorPositions.forEachIndexed { index, position ->
+            val color = colorColors.getOrElse(index) { Color.White }
             Box(
-                Modifier.offset(x = maxWidth * position.coerceIn(0.0, 1.0).toFloat() - 9.dp, y = 18.dp)
-                    .size(18.dp).clip(CircleShape).background(color).border(2.dp, StudioColors.TextPrimary, CircleShape)
+                Modifier.offset(x = maxWidth * position.coerceIn(0.0, 1.0).toFloat() - 8.dp, y = 18.dp)
+                    .size(16.dp).clip(CircleShape).background(color).border(2.dp, StudioColors.TextPrimary, CircleShape)
                     .pointerInput(index, widthPx) {
                         var currentPosition = position
-                        detectDragGestures(onDragStart = { selectLatest(index); startLatest() }, onDragEnd = endLatest, onDragCancel = endLatest) { change, dragAmount ->
+                        detectDragGestures(onDragStart = { startLatest() }, onDragEnd = endLatest, onDragCancel = endLatest) { change, dragAmount ->
                             change.consume()
-                            currentPosition = (currentPosition + dragAmount.x / widthPx).coerceIn(0.0, 1.0)
-                            moveLatest(index, currentPosition)
+                            val nextPosition = (currentPosition + dragAmount.x / widthPx).coerceIn(0.0, 1.0)
+                            moveColorLatest(currentPosition, nextPosition)
+                            currentPosition = nextPosition
                         }
-                    }.clickable { selectLatest(index) },
+                    }.clickable { selectColorLatest(index) },
+            )
+        }
+        opacityPositions.forEachIndexed { index, position ->
+            val alpha = opacityValues.getOrElse(index) { 1.0 }.toFloat().coerceIn(0f, 1f)
+            Box(
+                Modifier.offset(x = maxWidth * position.coerceIn(0.0, 1.0).toFloat() - 6.dp, y = 40.dp)
+                    .size(12.dp).clip(RoundedCornerShape(3.dp)).background(Color.Black.copy(alpha = alpha))
+                    .border(1.5.dp, StudioColors.Accent, RoundedCornerShape(3.dp))
+                    .pointerInput(index, widthPx) {
+                        var currentPosition = position
+                        detectDragGestures(onDragStart = { startLatest() }, onDragEnd = endLatest, onDragCancel = endLatest) { change, dragAmount ->
+                            change.consume()
+                            val nextPosition = (currentPosition + dragAmount.x / widthPx).coerceIn(0.0, 1.0)
+                            moveOpacityLatest(currentPosition, alpha.toDouble(), nextPosition)
+                            currentPosition = nextPosition
+                        }
+                    }.clickable { selectOpacityLatest(index) },
             )
         }
     }
