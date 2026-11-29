@@ -69,8 +69,12 @@ object Spaces {
     /** Matrix of the target's own space (parent space plus its own transform) to document space. */
     fun selfToDoc(idx: DocIndex, t: Target, docFrame: Double): Affine {
         val lf = localFrame(idx, t.layer.scope, docFrame)
-        val block = Targets.transformBlock(idx, t) ?: return parentToDoc(idx, t, docFrame)
-        return parentToDoc(idx, t, docFrame) * Transforms.of(block, lf)
+        // Primitive targets inherit their containing group's transform in parentToDoc;
+        // only a selected group owns an additional transform of its own.
+        val ownsTransform = t !is ShapeTarget || Targets.raw(idx, t)?.string("ty") == "gr"
+        val block = if (ownsTransform) Targets.transformBlock(idx, t) else null
+        return if (block == null) parentToDoc(idx, t, docFrame)
+        else parentToDoc(idx, t, docFrame) * Transforms.of(block, lf)
     }
 }
 
