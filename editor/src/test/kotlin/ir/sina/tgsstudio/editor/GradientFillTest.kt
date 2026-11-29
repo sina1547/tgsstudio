@@ -37,6 +37,19 @@ class GradientFillTest {
         session.undo()
         assertEquals(false, assertNotNull(session.gradientOf(target)).radial)
     }
+    @Test fun shapePrimitiveResolvesParentGroupTransformAndStyles() {
+        val doc = docOf("[${layerJson(1, \"Shape\", ks(), groupJson(rectJson(), fillJson, strokeJson))}]")
+        val session = EditorSession(doc)
+        val target = ShapeTarget(ShapeRef(LayerRef(null, 0), listOf(0, 0)))
+
+        assertNotNull(session.transformOf(target))
+        assertNotNull(session.fillColor(target))
+        assertNotNull(session.strokeColor(target))
+        near(10.0, session.strokeWidth(target)!!)
+        session.setStrokeWidth(target, 14.0)
+        near(14.0, session.strokeWidth(target)!!)
+    }
+
     @Test fun keepsColorAndOpacityStopsIndependent() {
         val doc = docOf("[${layerJson(1, "Shape", ks(), groupJson(rectJson(), fillJson))}]")
         val session = EditorSession(doc)
