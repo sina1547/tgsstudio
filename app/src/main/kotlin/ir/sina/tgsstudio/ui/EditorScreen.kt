@@ -343,9 +343,9 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                 }.onFailure { failed++; failureDetails += describeMediaFailure(it) }
             } else {
             uris.forEach { uri ->
+                val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+                val name = mediaDisplayName(context, uri, mime)
                 runCatching {
-                    val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
-                    val name = mediaDisplayName(context, uri, mime)
                     when {
                         name.endsWith(".svg", true) || mime.contains("svg") -> {
                             val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream") }
