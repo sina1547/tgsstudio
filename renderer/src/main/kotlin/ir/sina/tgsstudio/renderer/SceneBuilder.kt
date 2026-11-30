@@ -105,11 +105,10 @@ class SceneBuilder(private val doc: LottieDocument) {
             val mode = m.string("mode") ?: "a"
             when (mode) {
                 "n" -> continue
-                "a", "s", "i" -> {
+                "a", "s", "i", "f" -> {
                     val b = PropEval.path(m.obj("pt"), frame) ?: continue
                     out += SceneMask(listOf(b.toContour()), m.bool("inv") ?: false, mode)
                 }
-                "f" -> unsupported += "difference mask mode"
                 else -> unsupported += "unknown mask mode"
             }
         }
