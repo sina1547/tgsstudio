@@ -93,7 +93,7 @@ private fun buildRows(state: EditorState, expanded: Set<String>): List<LayerRow>
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun LayersPanel(state: EditorState) {
+fun LayersPanel(state: EditorState, onReplacePathFromSvg: (ShapeRef) -> Unit = {}) {
     val tick = state.tick
     val expanded = remember { mutableStateListOf<String>() }
     val rows = remember(tick, expanded.toList()) { buildRows(state, expanded.toSet()) }
@@ -168,6 +168,7 @@ fun LayersPanel(state: EditorState) {
                             item(tr("Move down", "پایین بردن")) { state.act { move(row.target, 1) } }
                             if (row.target is ShapeTarget && state.session.index.shapeRaw(row.target.ref)?.string("ty") == "sh") {
                                 item(tr("Replace Path…", "جایگزینی Path…")) { pathPickingFor = row.target.ref }
+                                item(tr("Replace Path from SVG…", "جایگزینی Path از فایل SVG…")) { onReplacePathFromSvg(row.target.ref) }
                             }
                             if (row.target is ShapeTarget) {
                                 if (row.icon == Ic.Folder) item(tr("Ungroup", "خارج کردن از گروه")) { state.act { select(listOf(row.target)); handleResult(state, ungroupSelection()) } }
