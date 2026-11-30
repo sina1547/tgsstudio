@@ -108,11 +108,21 @@ class SessionTest {
         s.undo(); assertEquals(2, s.index.layerRaw(ref)!!.arr("shapes")!!.items.size)
     }
 
-    @Test fun importsTgsAsEditablePrecompositionWithNamespacedAssets() {
+    @Test fun importsTgsAsEditablePrecomposition() {
         val imported = Creator.blankDocument("Sticker")
-        imported.root.arr("layers")!!.items.add(Creator.shapeLayer(imported, imported.root.arr("layers"), "Sticker artwork", 256.0, 256.0, Creator.group("Artwork", Creator.pathItem(
-            ir.sina.tgsstudio.renderer.Bezier(true, doubleArrayOf(0.0, 0.0, 20.0, 0.0, 20.0, 20.0), DoubleArray(6), DoubleArray(6))
-        )))
+        val artwork = Creator.group(
+            "Artwork",
+            Creator.pathItem(
+                ir.sina.tgsstudio.renderer.Bezier(
+                    true,
+                    doubleArrayOf(0.0, 0.0, 20.0, 0.0, 20.0, 20.0),
+                    DoubleArray(6),
+                    DoubleArray(6),
+                ),
+            ),
+        )
+        val stickerLayer = Creator.shapeLayer(imported, imported.root.arr("layers"), "Sticker artwork", 256.0, 256.0, artwork)
+        imported.root.arr("layers")!!.items.add(stickerLayer)
 
         val host = session()
         val layer = host.addTgsComposition(imported)!!
