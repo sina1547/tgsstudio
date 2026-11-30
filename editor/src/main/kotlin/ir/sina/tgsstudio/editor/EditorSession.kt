@@ -552,7 +552,7 @@ class EditorSession(val doc: LottieDocument) {
             putInt("st", 0)
             putInt("bm", 0)
         }
-        val result = edit("Import TGS composition") {
+        edit("Import TGS composition") {
             copiedAssets.forEach { assets.items.add(it) }
             assets.items.add(JsonObj().apply {
                 putString("id", compId)
