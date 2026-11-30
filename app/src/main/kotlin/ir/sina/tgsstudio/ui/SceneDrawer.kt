@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.util.Base64
 import android.util.LruCache
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -120,13 +121,35 @@ private object EmbeddedImageCache {
     }
 }
 
+private object VideoFrameCache {
+    private val lock = Any()
+    private val frames = LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(6)
+    private val retrievers = object : LruCache<String, MediaMetadataRetriever>(3) {
+        override fun entryRemoved(evicted: Boolean, key: String, oldValue: MediaMetadataRetriever, newValue: MediaMetadataRetriever?) {
+            runCatching { oldValue.release() }
+        }
+    }
+
+    fun get(path: String, timeUs: Long): androidx.compose.ui.graphics.ImageBitmap? = synchronized(lock) {
+        val key = "$path#\${timeUs.coerceAtLeast(0L)}"
+        frames.get(key)?.let { return@synchronized it }
+        val retriever = retrievers.get(path) ?: runCatching {
+            MediaMetadataRetriever().apply { setDataSource(path) }.also { retrievers.put(path, it) }
+        }.getOrNull() ?: return@synchronized null
+        val bitmap = runCatching { retriever.getFrameAtTime(timeUs.coerceAtLeast(0L), MediaMetadataRetriever.OPTION_CLOSEST) }.getOrNull()
+            ?: return@synchronized null
+        val image = bitmap.asImageBitmap()
+        frames.put(key, image)
+        image
+    }
+}
+
 private fun DrawScope.drawLayerBody(l: SceneLayer) {
     withTransform({ transform(l.matrix.toMatrix()) }) {
         val body: DrawScope.() -> Unit = {
-            l.imageData?.let { data ->
-                val bitmap = EmbeddedImageCache.get(data)
-                if (bitmap != null) drawImage(bitmap, dstOffset = IntOffset.Zero, dstSize = IntSize(l.imageWidth.coerceAtLeast(1), l.imageHeight.coerceAtLeast(1)))
-            }
+            val mediaFrame = l.videoPath?.let { VideoFrameCache.get(it, l.videoTimeUs) }
+            val image = mediaFrame ?: l.imageData?.let { EmbeddedImageCache.get(it) }
+            if (image != null) drawImage(image, dstOffset = IntOffset.Zero, dstSize = IntSize(l.imageWidth.coerceAtLeast(1), l.imageHeight.coerceAtLeast(1)))
             for (item in l.items) drawItem(item)
             for (child in l.children) drawSceneLayer(child)
         }
