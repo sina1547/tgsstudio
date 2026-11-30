@@ -51,6 +51,17 @@ class MaskOpsTest {
         assertEquals(emptyList(), session.maskInversions(ref))
     }
 
+    @Test fun maskOperationModeIsUndoable() {
+        val masks = """ ,"masksProperties":[{"mode":"a","inv":false}] """
+        val session = EditorSession(docOf("[${layerJson(1, "Masked", ks(), extra = masks)}]"))
+        val ref = LayerRef(null, 0)
+        assertEquals(listOf("a"), session.maskModes(ref))
+        session.setMaskMode(ref, 0, "s")
+        assertEquals(listOf("s"), session.maskModes(ref))
+        session.undo()
+        assertEquals(listOf("a"), session.maskModes(ref))
+    }
+
     @Test fun maskInversionAndRemovalAreUndoable() {
         val masks = """ ,"masksProperties":[{"mode":"a","inv":false},{"mode":"a","inv":true}] """
         val doc = docOf("[${layerJson(1, "Masked", ks(), extra = masks)}]")
