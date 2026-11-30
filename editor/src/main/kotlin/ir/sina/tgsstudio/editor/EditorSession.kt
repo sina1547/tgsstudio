@@ -733,20 +733,29 @@ class EditorSession(val doc: LottieDocument) {
         val assetWidth = imported.width.coerceAtLeast(1)
         val assetHeight = imported.height.coerceAtLeast(1)
         val fit = minOf(doc.width.toDouble() / assetWidth, doc.height.toDouble() / assetHeight).coerceIn(0.01, 100.0)
+        // Lottie layer time is expressed in the host composition's frame units, while
+        // imported keyframes and layer in/out points use the source composition's FPS.
+        // Stretch the precomp so one source second remains one host second, and align
+        // a non-zero source in-point with the host layer's in-point.
+        val sourceFps = imported.frameRate.takeIf { it.isFinite() && it > 0.0 } ?: 60.0
+        val hostFps = doc.frameRate.takeIf { it.isFinite() && it > 0.0 } ?: sourceFps
+        val timeStretch = (hostFps / sourceFps).takeIf { it.isFinite() && it > 0.0 } ?: 1.0
+        val layerStart = doc.inPoint - imported.inPoint * timeStretch
+        val layerEnd = minOf(doc.outPoint, layerStart + (imported.outPoint - imported.inPoint).coerceAtLeast(0.0) * timeStretch)
         val layer = JsonObj().apply {
             putInt("ddd", 0)
             putInt("ind", Creator.nextIndex(doc.root.arr("layers")))
             putInt("ty", 0)
             putString("nm", imported.name?.takeIf { it.isNotBlank() } ?: "Imported TGS")
-            putInt("sr", 1)
+            putDouble("sr", timeStretch)
             putString("refId", compId)
             this["ks"] = Creator.defaultKs(doc.width / 2.0, doc.height / 2.0).also {
                 it["s"] = staticProp(fit * 100.0, fit * 100.0, 100.0)
             }
             putInt("ao", 0)
             putDouble("ip", doc.inPoint)
-            putDouble("op", doc.outPoint)
-            putInt("st", 0)
+            putDouble("op", layerEnd.coerceAtLeast(doc.inPoint))
+            putDouble("st", layerStart)
             putInt("bm", 0)
         }
         edit("Import TGS composition") {
