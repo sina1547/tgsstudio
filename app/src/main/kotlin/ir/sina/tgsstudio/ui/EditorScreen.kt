@@ -42,6 +42,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,14 +57,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import ir.sina.tgsstudio.data.ProjectStore
 import ir.sina.tgsstudio.document.LayerRef
+import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.document.ShapeRef
 import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.editor.PathOps
 import ir.sina.tgsstudio.editor.SvgImport
 import ir.sina.tgsstudio.editor.Creator
 import ir.sina.tgsstudio.export.Exporter
 import ir.sina.tgsstudio.parser.TgsCodec
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.max
 
 private data class SvgPathReplacementChoice(val label: String, val geometry: JsonObj)
@@ -105,6 +109,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         decorView?.systemUiVisibility = immersiveFlags
     }
     val doc = state.session.doc
+    val exportScope = rememberCoroutineScope()
     var showExport by remember { mutableStateOf(false) }
     var showText by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
@@ -127,18 +132,40 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         val selectedLayer = pendingSelectedLayer
         pendingSelectedLayer = null
         if (uri == null) return
+        if (kind.animated) {
+            val snapshot = LottieDocument(doc.root.deepCopy() as JsonObj)
+            val output = when (kind) {
+                ExportKind.MP4 -> AnimationOutput.MP4
+                ExportKind.GIF -> AnimationOutput.GIF
+                ExportKind.WEBM -> AnimationOutput.WEBM
+                ExportKind.WEBP -> AnimationOutput.WEBP
+                else -> error("Not an animation format")
+            }
+            exportScope.launch {
+                runCatching { AnimationExporter.export(context, snapshot, output, uri) }
+                    .onSuccess { result ->
+                        Toast.makeText(context, if (lang == Lang.FA) "خروجی ${kind.ext.uppercase()} ذخیره شد · ${result.frames} فریم" else "${kind.ext.uppercase()} exported · ${result.frames} frames", Toast.LENGTH_LONG).show()
+                    }
+                    .onFailure { error ->
+                        Toast.makeText(context, (if (lang == Lang.FA) "خروجی ناموفق بود: " else "Export failed: ") + (error.message ?: ""), Toast.LENGTH_LONG).show()
+                    }
+            }
+            return
+        }
         val ok = runCatching {
             val bytes = if (selectedLayer == null) {
                 when (kind) {
                     ExportKind.TGS -> Exporter.tgs(doc)
                     ExportKind.JSON -> Exporter.lottieJson(doc).toByteArray(Charsets.UTF_8)
                     ExportKind.SVG -> Exporter.svgFrame(doc, state.frame).toByteArray(Charsets.UTF_8)
+                    else -> error("Unsupported still-image export")
                 }
             } else {
                 when (kind) {
                     ExportKind.TGS -> Exporter.tgsLayer(doc, selectedLayer)
                     ExportKind.JSON -> Exporter.lottieJsonLayer(doc, selectedLayer).toByteArray(Charsets.UTF_8)
                     ExportKind.SVG -> Exporter.svgLayerFrame(doc, state.frame, selectedLayer).toByteArray(Charsets.UTF_8)
+                    else -> error("Unsupported selected-layer export")
                 }
             }
             context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("no stream")
@@ -148,6 +175,10 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     val tgsExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportKind.TGS.mime)) { writeExport(it, ExportKind.TGS) }
     val jsonExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportKind.JSON.mime)) { writeExport(it, ExportKind.JSON) }
     val svgExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportKind.SVG.mime)) { writeExport(it, ExportKind.SVG) }
+    val mp4ExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportKind.MP4.mime)) { writeExport(it, ExportKind.MP4) }
+    val gifExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportKind.GIF.mime)) { writeExport(it, ExportKind.GIF) }
+    val webmExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportKind.WEBM.mime)) { writeExport(it, ExportKind.WEBM) }
+    val webpExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportKind.WEBP.mime)) { writeExport(it, ExportKind.WEBP) }
     fun clearSvgPathReplacement() {
         svgPathReplaceTarget = null
         svgPathReplaceChoices = emptyList()
@@ -203,6 +234,10 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             ExportKind.TGS -> tgsExportLauncher.launch(name)
             ExportKind.JSON -> jsonExportLauncher.launch(name)
             ExportKind.SVG -> svgExportLauncher.launch(name)
+            ExportKind.MP4 -> mp4ExportLauncher.launch(name)
+            ExportKind.GIF -> gifExportLauncher.launch(name)
+            ExportKind.WEBM -> webmExportLauncher.launch(name)
+            ExportKind.WEBP -> webpExportLauncher.launch(name)
         }
     }
     val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
