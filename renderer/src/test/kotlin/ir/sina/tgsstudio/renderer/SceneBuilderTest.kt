@@ -110,6 +110,16 @@ class SceneBuilderTest {
         assertTrue("blend modes" !in scene.unsupported)
     }
 
+    @Test fun lumaAndInvertedLumaMattesAreRecognized() {
+        val src = shapeLayer(1, "luma source", ks(), group(rect, fill, tr), ""","td":1""")
+        val target = shapeLayer(2, "luma target", ks(), group(rect, fill, tr), ""","tt":3""")
+        val scene = SceneBuilder(doc("[$src,$target]")).build(0.0)
+        assertEquals(1, scene.layers.size)
+        assertEquals(false, scene.layers.single().matte!!.inverted)
+        assertEquals(true, scene.layers.single().matte!!.luma)
+        assertTrue("luma matte" !in scene.unsupported)
+    }
+
     @Test fun alphaMatteIsLinked() {
         val src = shapeLayer(1, "matte", ks(), group(rect, fill, tr), ""","td":1""")
         val tgt = shapeLayer(2, "target", ks(), group(rect, fill, tr), ""","tt":1""")
