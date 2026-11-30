@@ -74,7 +74,7 @@ private fun DrawScope.drawSceneLayer(l: SceneLayer) {
                     0.2126f, 0.7152f, 0.0722f, 0f, 0f,
                 )))
             })
-            drawLayerBody(m.layer)
+            drawSceneLayer(m.layer)
             canvas.restore()
         }
         canvas.restore()
