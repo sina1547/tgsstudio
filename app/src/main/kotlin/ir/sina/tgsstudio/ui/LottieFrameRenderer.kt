@@ -36,6 +36,7 @@ internal class LottieFrameRenderer(
                 bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
             }
         }
+        enableMergePathsForKitKatAndAbove(true)
         setComposition(composition)
         setBounds(0, 0, width, height)
     }
