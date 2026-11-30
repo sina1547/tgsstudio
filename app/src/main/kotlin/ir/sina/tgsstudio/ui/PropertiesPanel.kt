@@ -120,7 +120,10 @@ fun PropertiesPanel(state: EditorState) {
                 "effects" -> EffectsSection(state, target)
                 "path" -> {
                     PathSection(state, target)
-                    if (target is LayerTarget) MaskSection(state, target)
+                    if (target is LayerTarget) {
+                        MaskSection(state, target)
+                        TrackMatteSection(state, target)
+                    }
                 }
                 else -> TransformSection(state, target)
             }
@@ -159,6 +162,42 @@ private fun MaskSection(state: EditorState, target: LayerTarget) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TrackMatteSection(state: EditorState, target: LayerTarget) {
+    val selected = state.session.selection.filterIsInstance<LayerTarget>().map { it.layer }.distinct()
+    val pair = selected.sortedBy { it.index }
+    val source = pair.getOrNull(0)
+    val destination = pair.getOrNull(1)
+    Section(tr("Track Matte", "ترک مت"), defaultOpen = false) {
+        Text(
+            tr("Select two adjacent layers: the upper layer is the matte source and the lower layer is the target.",
+               "دو لایهٔ مجاور انتخاب کنید: لایهٔ بالایی منبع مت و لایهٔ پایینی مقصد است."),
+            color = StudioColors.TextMuted, fontSize = 11.sp,
+        )
+        val valid = source != null && destination != null && source.scope == destination.scope && destination.index == source.index + 1
+        if (!valid) Text(tr("Select an adjacent layer pair.", "یک جفت لایهٔ مجاور انتخاب کنید."), color = StudioColors.Warning, fontSize = 11.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            SmallButton(tr("Alpha", "آلفا"), {
+                if (valid) state.act { setTrackMatte(destination!!, source!!, 1) }
+            }, enabled = valid)
+            SmallButton(tr("Alpha Inverted", "آلفا معکوس"), {
+                if (valid) state.act { setTrackMatte(destination!!, source!!, 2) }
+            }, enabled = valid)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            SmallButton(tr("Luma", "لوما"), {
+                if (valid) state.act { setTrackMatte(destination!!, source!!, 3) }
+            }, enabled = valid)
+            SmallButton(tr("Luma Inverted", "لوما معکوس"), {
+                if (valid) state.act { setTrackMatte(destination!!, source!!, 4) }
+            }, enabled = valid)
+        }
+        SmallButton(tr("Remove Track Matte", "حذف ترک مت"), {
+            state.act { clearTrackMatte(target.layer) }
+        })
     }
 }
 
