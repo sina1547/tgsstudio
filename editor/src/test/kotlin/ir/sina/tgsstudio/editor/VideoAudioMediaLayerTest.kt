@@ -1,0 +1,32 @@
+package ir.sina.tgsstudio.editor
+
+import ir.sina.tgsstudio.document.json.JsonObj
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class VideoAudioMediaLayerTest {
+    @Test
+    fun videoStaysOneNativeMediaLayerAndAudioGetsItsOwnTimelineRow() {
+        val doc = Creator.blankDocument("Media import test", width = 320, height = 240, frameRate = 30.0)
+        val session = EditorSession(doc)
+
+        assertNotNull(session.addVideoAsset("clip.mp4", "/private/media/clip.mp4", 128, 72, "aGVsbG8=", 2_000_000L))
+        session.seek(15.0)
+        val scene = session.scene()
+        val video = scene.layers.single { it.videoPath != null }
+        assertEquals("/private/media/clip.mp4", video.videoPath)
+        assertEquals(500_000L, video.videoTimeUs)
+        assertTrue(scene.unsupported.isEmpty())
+
+        assertNotNull(session.addAudioTrack("music.mp3", "/private/media/music.mp3", 1_000_000L))
+        val audioLayer = doc.root.arr("layers")!!.items.filterIsInstance<JsonObj>()
+            .first { it.int("ty") == 6 }
+        val audioAssetId = audioLayer.string("refId")
+        val audioAsset = doc.root.arr("assets")!!.items.filterIsInstance<JsonObj>()
+            .first { it.string("id") == audioAssetId }
+        assertEquals("/private/media/music.mp3", audioAsset.string("sinaAudioPath"))
+        assertTrue(session.scene().unsupported.isEmpty())
+    }
+}
