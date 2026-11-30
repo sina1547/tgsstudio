@@ -65,6 +65,10 @@ fun kindLabel(k: EffectKind): String = when (k) {
     EffectKind.SLIDE_OUT -> tr("Slide Out", "خروج با لغزش")
     EffectKind.OPACITY -> tr("Opacity", "تغییر شفافیت")
     EffectKind.FLOAT -> tr("Float (loop)", "شناور (حلقه)")
+    EffectKind.WIGGLE -> tr("Wiggle", "لرزش نرم")
+    EffectKind.SWING -> tr("Swing", "تاب‌خوردن")
+    EffectKind.BREATHE -> tr("Breathe", "تنفس")
+    EffectKind.JELLY -> tr("Jelly", "ژله‌ای")
     EffectKind.DRAW_ON -> tr("Draw On", "رسم تدریجی")
     EffectKind.DRAW_OFF -> tr("Draw Off", "جمع شدن مسیر")
     EffectKind.GLOW -> tr("Glow", "درخشش")
@@ -81,7 +85,8 @@ private fun effectCategories() = listOf(
     EffectCategoryUi("blur", "Blur", "محو و بلور", listOf(EffectKind.BLUR)),
     EffectCategoryUi("move", "Move / Transform", "حرکت و تبدیل", listOf(EffectKind.ZOOM_IN, EffectKind.ZOOM_OUT, EffectKind.SCALE, EffectKind.ROTATE, EffectKind.SLIDE_IN, EffectKind.SLIDE_OUT)),
     EffectCategoryUi("opacity", "Opacity / Visibility", "شفافیت و نمایش", listOf(EffectKind.FADE_IN, EffectKind.FADE_OUT, EffectKind.OPACITY)),
-    EffectCategoryUi("repeat", "Procedural / Repeat", "رویه‌ای و تکرار", listOf(EffectKind.PULSE, EffectKind.FLOAT)),
+    EffectCategoryUi("repeat", "Procedural / Repeat", "رویه‌ای و تکرار", listOf(EffectKind.PULSE, EffectKind.FLOAT, EffectKind.BREATHE)),
+    EffectCategoryUi("organic", "Organic Motion", "حرکت طبیعی", listOf(EffectKind.WIGGLE, EffectKind.SWING, EffectKind.JELLY)),
 )
 
 @Composable
@@ -165,6 +170,10 @@ private fun EffectMotionPreview(effect: EffectKind) {
             EffectKind.SLIDE_OUT -> dx = phase * size.width * 0.22f
             EffectKind.OPACITY -> alpha = 0.18f + phase * 0.82f
             EffectKind.FLOAT -> dy = wave * size.height * 0.12f
+            EffectKind.WIGGLE -> angle = sin(phase * 25.13f) * 11f
+            EffectKind.SWING -> angle = sin(phase * 6.28318f) * 18f
+            EffectKind.BREATHE -> scale = 0.94f + abs(wave) * 0.12f
+            EffectKind.JELLY -> scale = 0.88f + abs(wave) * 0.2f
             EffectKind.DRAW_ON, EffectKind.DRAW_OFF, EffectKind.GLOW, EffectKind.BLUR -> Unit
         }
         val w = 30f * scale
