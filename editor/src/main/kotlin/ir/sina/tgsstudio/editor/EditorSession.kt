@@ -749,6 +749,29 @@ class EditorSession(val doc: LottieDocument) {
         return true
     }
 
+    /** Replaces one path with one or more imported SVG paths, keeping the destination's paint stack and transforms. */
+    fun replacePathGeometries(target: ShapeRef, sources: List<Pair<String, JsonObj>>): Boolean {
+        if (sources.isEmpty()) return false
+        val destination = index.shapeRaw(target)?.takeIf { it.string("ty") == "sh" } ?: return false
+        val parentArray = index.shapeArray(target) ?: return false
+        val at = target.path.lastOrNull()?.takeIf { it in parentArray.items.indices } ?: return false
+        val template = destination.deepCopy() as? JsonObj ?: return false
+        val replacements = sources.mapIndexed { position, (name, geometry) ->
+            (template.deepCopy() as JsonObj).also { path ->
+                path["ks"] = geometry.deepCopy()
+                if (position > 0 && name.isNotBlank()) path.putString("nm", name)
+            }
+        }
+        edit("Replace path with SVG paths") {
+            val current = index.shapeArray(target) ?: return@edit
+            if (at !in current.items.indices) return@edit
+            current.items.removeAt(at)
+            replacements.forEachIndexed { offset, item -> current.items.add(at + offset, item) }
+        }
+        select(listOf(ShapeTarget(ShapeRef(target.layer, target.path.dropLast(1) + at))))
+        return true
+    }
+
     fun addSvg(svg: String): SvgImportResult? {
         val r = SvgImport.parse(svg)
         if (r.groups.isEmpty()) return r
