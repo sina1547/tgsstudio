@@ -69,6 +69,13 @@ fun kindLabel(k: EffectKind): String = when (k) {
     EffectKind.SWING -> tr("Swing", "تاب‌خوردن")
     EffectKind.BREATHE -> tr("Breathe", "تنفس")
     EffectKind.JELLY -> tr("Jelly", "ژله‌ای")
+    EffectKind.HEARTBEAT -> tr("Heartbeat", "ضربان قلب")
+    EffectKind.WOBBLE -> tr("Wobble", "تلوتلو")
+    EffectKind.TADA -> tr("Tada", "تادا")
+    EffectKind.HOP -> tr("Hop", "پرش")
+    EffectKind.ORBIT -> tr("Orbit", "مدار")
+    EffectKind.FLIP -> tr("Flip", "وارونه")
+    EffectKind.ZOOM_POP -> tr("Zoom Pop", "بزرگ‌نمایی جهشی")
     EffectKind.DRAW_ON -> tr("Draw On", "رسم تدریجی")
     EffectKind.DRAW_OFF -> tr("Draw Off", "جمع شدن مسیر")
     EffectKind.GLOW -> tr("Glow", "درخشش")
@@ -86,7 +93,8 @@ private fun effectCategories() = listOf(
     EffectCategoryUi("move", "Move / Transform", "حرکت و تبدیل", listOf(EffectKind.ZOOM_IN, EffectKind.ZOOM_OUT, EffectKind.SCALE, EffectKind.ROTATE, EffectKind.SLIDE_IN, EffectKind.SLIDE_OUT)),
     EffectCategoryUi("opacity", "Opacity / Visibility", "شفافیت و نمایش", listOf(EffectKind.FADE_IN, EffectKind.FADE_OUT, EffectKind.OPACITY)),
     EffectCategoryUi("repeat", "Procedural / Repeat", "رویه‌ای و تکرار", listOf(EffectKind.PULSE, EffectKind.FLOAT, EffectKind.BREATHE)),
-    EffectCategoryUi("organic", "Organic Motion", "حرکت طبیعی", listOf(EffectKind.WIGGLE, EffectKind.SWING, EffectKind.JELLY)),
+    EffectCategoryUi("organic", "Organic Motion", "حرکت طبیعی", listOf(EffectKind.WIGGLE, EffectKind.SWING, EffectKind.JELLY, EffectKind.WOBBLE, EffectKind.HOP, EffectKind.ORBIT)),
+    EffectCategoryUi("dynamic", "Dynamic / Impact", "حرکت ضربه‌ای", listOf(EffectKind.HEARTBEAT, EffectKind.TADA, EffectKind.FLIP, EffectKind.ZOOM_POP)),
 )
 
 @Composable
@@ -174,6 +182,13 @@ private fun EffectMotionPreview(effect: EffectKind) {
             EffectKind.SWING -> angle = sin(phase * 6.28318f) * 18f
             EffectKind.BREATHE -> scale = 0.94f + abs(wave) * 0.12f
             EffectKind.JELLY -> scale = 0.88f + abs(wave) * 0.2f
+            EffectKind.HEARTBEAT -> scale = if (phase < 0.25f || phase in 0.4f..0.65f) 1.16f else 1f
+            EffectKind.WOBBLE -> { angle = sin(phase * 18.85f) * 7f; scale = 1f + sin(phase * 18.85f + 1.57f) * 0.04f }
+            EffectKind.TADA -> { angle = sin(phase * 25.13f) * 7f; scale = 1f + abs(wave) * 0.1f }
+            EffectKind.HOP -> { dy = -abs(sin(phase * 18.85f)) * size.height * 0.18f; angle = sin(phase * 18.85f) * 5f }
+            EffectKind.ORBIT -> { dx = cos(phase * 6.28318f) * size.width * 0.12f; dy = sin(phase * 6.28318f) * size.height * 0.12f }
+            EffectKind.FLIP -> scale = maxOf(0.08f, abs(cos(phase * 6.28318f)))
+            EffectKind.ZOOM_POP -> { scale = if (phase < 0.28f) 0.45f + phase * 2.2f else 1f; alpha = phase.coerceIn(0.1f, 1f) }
             EffectKind.DRAW_ON, EffectKind.DRAW_OFF, EffectKind.GLOW, EffectKind.BLUR -> Unit
         }
         val w = 30f * scale
