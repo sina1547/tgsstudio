@@ -117,9 +117,9 @@ private fun DrawScope.drawLayerBody(l: SceneLayer) {
             val clip = mask.contours.toPath()
             val op = when {
                 mask.mode == "i" && !mask.inverted -> ClipOp.Intersect
-                mask.mode == "s" && !mask.inverted -> ClipOp.Difference
+                mask.mode in setOf("s", "f") && !mask.inverted -> ClipOp.Difference
                 mask.mode == "a" && mask.inverted -> ClipOp.Difference
-                mask.mode == "s" && mask.inverted -> ClipOp.Intersect
+                mask.mode in setOf("s", "f") && mask.inverted -> ClipOp.Intersect
                 else -> ClipOp.Difference
             }
             val inner = content
