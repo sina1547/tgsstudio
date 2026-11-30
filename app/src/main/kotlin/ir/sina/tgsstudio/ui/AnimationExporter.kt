@@ -113,6 +113,7 @@ object AnimationExporter {
             } ?: error("Could not open the selected destination.")
             AnimationExportResult(encoded.length(), frameCount, width, height, fps)
         } finally {
+            fallbackRenderer?.close()
             workDir.deleteRecursively()
         }
     }

@@ -68,6 +68,9 @@ class SceneBuilder(private val doc: LottieDocument) {
 
         val items = ArrayList<PaintItem>()
         val children = ArrayList<SceneLayer>()
+        var imageData: String? = null
+        var imageWidth = 0
+        var imageHeight = 0
         when (l.type) {
             LayerType.SHAPE -> shapeContent(l.shapes, frame, Affine.IDENTITY, 1.0, items, emptyList())
             LayerType.SOLID -> solidItem(l)?.let(items::add)
@@ -81,11 +84,17 @@ class SceneBuilder(private val doc: LottieDocument) {
                 }
             }
             LayerType.NULL -> Unit
-            LayerType.IMAGE -> unsupported += "image layers"
+            LayerType.IMAGE -> {
+                val asset = doc.root.arr("assets")?.items?.filterIsInstance<JsonObj>()?.firstOrNull { it.string("id") == l.refId }
+                imageData = asset?.string("p")?.takeIf { it.startsWith("data:image/") && it.contains(";base64,") }
+                imageWidth = asset?.int("w") ?: l.raw.int("sw") ?: 0
+                imageHeight = asset?.int("h") ?: l.raw.int("sh") ?: 0
+                if (imageData == null) unsupported += "image asset ${l.refId ?: "(missing)"}"
+            }
             LayerType.TEXT -> unsupported += "text layers"
             else -> unsupported += "layer type ${l.typeCode}"
         }
-        return SceneLayer(ref, l.name, matrix, opacity, items, children, masksOf(l, frame), null, (l.raw.int("bm") ?: 0).coerceIn(0, 15))
+        return SceneLayer(ref, l.name, matrix, opacity, items, children, masksOf(l, frame), null, (l.raw.int("bm") ?: 0).coerceIn(0, 15), imageData, imageWidth, imageHeight)
     }
 
     private fun solidItem(l: Layer): PaintItem? {

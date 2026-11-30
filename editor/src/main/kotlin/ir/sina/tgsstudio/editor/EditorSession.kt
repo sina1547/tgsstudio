@@ -6,6 +6,7 @@ import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.document.ShapeKind
 import ir.sina.tgsstudio.document.json.JsonArr
 import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonParser
 import ir.sina.tgsstudio.document.json.JsonValue
 import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.document.ShapeRef
@@ -792,6 +793,32 @@ class EditorSession(val doc: LottieDocument) {
         }
         select(listOf(ShapeTarget(ShapeRef(target.layer, target.path.dropLast(1) + at))))
         return true
+    }
+
+    /** Adds a raster image as an embedded, standard Lottie image asset and editable image layer. */
+    fun addImageAsset(name: String, mime: String, width: Int, height: Int, base64: String): LayerTarget? {
+        if (width <= 0 || height <= 0 || base64.isBlank()) return null
+        require(mime in setOf("image/png", "image/jpeg", "image/webp")) { "Unsupported image type: $mime" }
+        val assets = doc.root.arr("assets") ?: JsonArr().also { doc.root["assets"] = it }
+        val id = "sina_image_" + java.util.UUID.randomUUID().toString().replace("-", "")
+        val asset = JsonObj().apply {
+            putString("id", id); putInt("w", width); putInt("h", height)
+            putString("u", ""); putString("p", "data:$mime;base64,$base64"); putInt("e", 1)
+        }
+        val fit = minOf(doc.width.toDouble() / width, doc.height.toDouble() / height, 1.0).coerceAtLeast(0.01)
+        val transform = Creator.defaultKs(doc.width / 2.0, doc.height / 2.0).also {
+            it["a"] = JsonParser.parse("""{"a":0,"k":[${width / 2.0},${height / 2.0},0]}""") as JsonObj
+            it["s"] = JsonParser.parse("""{"a":0,"k":[${fit * 100.0},${fit * 100.0},100]}""") as JsonObj
+        }
+        val layer = JsonObj().apply {
+            putInt("ddd", 0); putInt("ind", Creator.nextIndex(doc.root.arr("layers"))); putInt("ty", 2)
+            putString("nm", name.substringBeforeLast('.').ifBlank { "Image" }); putInt("sr", 1); putString("refId", id)
+            this["ks"] = transform; putInt("ao", 0); putDouble("ip", doc.inPoint); putDouble("op", doc.outPoint)
+            putInt("st", 0); putInt("bm", 0); putInt("sw", width); putInt("sh", height)
+        }
+        edit("Import image") { assets.items.add(asset); doc.root.arr("layers")?.items?.add(0, layer) }
+        val ref = LayerRef(null, 0)
+        return LayerTarget(ref).also { select(listOf(it)) }
     }
 
     fun addSvg(svg: String): SvgImportResult? {

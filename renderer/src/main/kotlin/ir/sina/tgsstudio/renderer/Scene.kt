@@ -48,6 +48,13 @@ class SceneLayer(
     val matte: Matte?,
     /** Lottie layer blend mode code (0 = Normal). */
     val blendMode: Int = 0,
+    /** Embedded Lottie image asset (data URI); decoded only by the Android drawing layer. */
+    val imageData: String? = null,
+    val imageWidth: Int = 0,
+    val imageHeight: Int = 0,
+    /** Optional app-owned video file and source timestamp for a native video media layer. */
+    val videoPath: String? = null,
+    val videoTimeUs: Long = 0L,
 )
 
 class Scene(val width: Int, val height: Int, val layers: List<SceneLayer>, val unsupported: Set<String>)

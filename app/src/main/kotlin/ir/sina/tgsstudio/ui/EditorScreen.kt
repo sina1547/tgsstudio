@@ -1,6 +1,8 @@
 package ir.sina.tgsstudio.ui
 
 import android.app.Activity
+import android.graphics.BitmapFactory
+import android.util.Base64
 import android.content.ContextWrapper
 import android.view.View
 import android.widget.Toast
@@ -263,28 +265,47 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         if (uris.isNotEmpty()) {
             var svgImported = 0
             var tgsImported = 0
+            var imageImported = 0
             var failed = 0
             uris.forEach { uri ->
                 runCatching {
                     val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream")
                     val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "Media"
-                    val isSvg = name.endsWith(".svg", true) || context.contentResolver.getType(uri)?.contains("svg", true) == true
+                    val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+                    val isSvg = name.endsWith(".svg", true) || mime.contains("svg")
+                    val imageMime = when {
+                        name.endsWith(".png", true) || mime == "image/png" -> "image/png"
+                        name.endsWith(".jpg", true) || name.endsWith(".jpeg", true) || mime == "image/jpeg" -> "image/jpeg"
+                        name.endsWith(".webp", true) || mime == "image/webp" -> "image/webp"
+                        else -> null
+                    }
                     if (isSvg) {
                         val result = state.act { addSvg(bytes.toString(Charsets.UTF_8)) }
                         if (result == null || result.groups.isEmpty()) error("No supported vector paths in SVG")
                         svgImported++
-                    } else {
+                    } else if (imageMime != null) {
+                        require(bytes.size <= 32 * 1024 * 1024) { "Image is larger than the 32 MB import limit." }
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Invalid or unsupported image." }
+                        val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                        state.act { addImageAsset(name, imageMime, bounds.outWidth, bounds.outHeight, encoded) }
+                            ?: error("Could not add image layer")
+                        imageImported++
+                    } else if (name.endsWith(".tgs", true) || name.endsWith(".json", true) || mime.contains("gzip") || mime.contains("json")) {
                         val document = TgsCodec.read(bytes)
-                        val layer = state.act { addTgsComposition(document) } ?: error("Could not add TGS composition")
+                        state.act { addTgsComposition(document) } ?: error("Could not add TGS composition")
                         tgsImported++
+                    } else {
+                        error("Unsupported media type: ${mime.ifBlank { name.substringAfterLast('.', "unknown") }}")
                     }
                 }.onFailure { failed++ }
             }
             state.updatePanel(PanelTab.LAYERS)
             state.message = if (lang == Lang.FA) {
-                "$svgImported فایل SVG و $tgsImported کامپوزیشن TGS وارد شد؛ $failed خطا"
+                "$svgImported فایل SVG، $imageImported تصویر و $tgsImported کامپوزیشن TGS وارد شد؛ $failed خطا"
             } else {
-                "$svgImported SVG and $tgsImported editable TGS composition(s) imported; $failed failed"
+                "$svgImported SVG, $imageImported image(s), and $tgsImported editable TGS composition(s) imported; $failed failed"
             }
         }
     }

@@ -16,6 +16,11 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntSize
+import android.graphics.BitmapFactory
+import android.util.Base64
+import android.util.LruCache
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -100,9 +105,27 @@ private fun Int.toComposeBlendMode(): BlendMode = when (this) {
     else -> BlendMode.SrcOver
 }
 
+private object EmbeddedImageCache {
+    private val cache = LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(12)
+    fun get(dataUri: String): androidx.compose.ui.graphics.ImageBitmap? {
+        val key = "${dataUri.length}:${dataUri.hashCode()}"
+        cache.get(key)?.let { return it }
+        val payload = dataUri.substringAfter("base64,", "")
+        if (payload.isBlank()) return null
+        val bytes = runCatching { Base64.decode(payload, Base64.DEFAULT) }.getOrNull() ?: return null
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() ?: return null
+        cache.put(key, bitmap)
+        return bitmap
+    }
+}
+
 private fun DrawScope.drawLayerBody(l: SceneLayer) {
     withTransform({ transform(l.matrix.toMatrix()) }) {
         val body: DrawScope.() -> Unit = {
+            l.imageData?.let { data ->
+                val bitmap = EmbeddedImageCache.get(data)
+                if (bitmap != null) drawImage(bitmap, dstOffset = Offset.Zero, dstSize = IntSize(l.imageWidth.coerceAtLeast(1), l.imageHeight.coerceAtLeast(1)))
+            }
             for (item in l.items) drawItem(item)
             for (child in l.children) drawSceneLayer(child)
         }
