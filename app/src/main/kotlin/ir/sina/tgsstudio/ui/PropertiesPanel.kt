@@ -152,18 +152,22 @@ private fun MaskSection(state: EditorState, target: LayerTarget) {
             Text(tr("No masks in this layer.", "این لایه ماسکی ندارد."), color = StudioColors.TextMuted, fontSize = 12.sp)
         } else {
             masks.forEachIndexed { index, inverted ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${tr("Mask", "ماسک")} ${index + 1}", color = StudioColors.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    listOf("a" to "Add", "s" to "Subtract", "i" to "Intersect").forEach { (mode, label) ->
-                        SmallButton(label, { state.act { setMaskMode(target.layer, index, mode) } }, primary = modes.getOrNull(index) == mode)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${tr("Mask", "ماسک")} ${index + 1}", color = StudioColors.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text(tr("Invert", "معکوس"), color = StudioColors.TextMuted, fontSize = 11.sp)
+                        Switch(
+                            checked = inverted,
+                            onCheckedChange = { state.act { setMaskInverted(target.layer, index, it) } },
+                            colors = SwitchDefaults.colors(checkedThumbColor = StudioColors.Accent),
+                        )
+                        IconBtn(Ic.Trash, { state.act { removeMask(target.layer, index) } }, size = 34.dp, iconSize = 17.dp)
                     }
-                    Text(tr("Invert", "معکوس"), color = StudioColors.TextMuted, fontSize = 11.sp)
-                    Switch(
-                        checked = inverted,
-                        onCheckedChange = { state.act { setMaskInverted(target.layer, index, it) } },
-                        colors = SwitchDefaults.colors(checkedThumbColor = StudioColors.Accent),
-                    )
-                    IconBtn(Ic.Trash, { state.act { removeMask(target.layer, index) } }, size = 34.dp, iconSize = 17.dp)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("a" to "Add", "s" to "Subtract", "i" to "Intersect").forEach { (mode, label) ->
+                            SmallButton(label, { state.act { setMaskMode(target.layer, index, mode) } }, primary = modes.getOrNull(index) == mode)
+                        }
+                    }
                 }
             }
         }
@@ -201,7 +205,7 @@ private fun TrackMatteSection(state: EditorState, target: LayerTarget) {
             }, enabled = valid)
         }
         SmallButton(tr("Remove Track Matte", "حذف ترک مت"), {
-            state.act { clearTrackMatte(target.layer) }
+            state.act { clearTrackMatte(destination ?: target.layer) }
         })
     }
 }
