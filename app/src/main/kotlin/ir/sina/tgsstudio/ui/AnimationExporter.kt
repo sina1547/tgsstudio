@@ -214,10 +214,10 @@ object AnimationExporter {
             }
             val filters = audioTracks.mapIndexed { index, track ->
                 val delay = (track.delaySeconds * 1000.0).roundToInt().coerceAtLeast(0)
-                "[\${index + 1}:a]adelay=\${delay}|\${delay}[a\${index}]"
+                "[" + (index + 1) + ":a]adelay=" + delay + "|" + delay + "[a" + index + "]"
             }.toMutableList()
             val inputs = audioTracks.indices.joinToString("") { "[a$it]" }
-            filters += "$inputs" + "amix=inputs=\${audioTracks.size}:duration=longest:dropout_transition=0,apad[aout]"
+            filters += inputs + "amix=inputs=" + audioTracks.size + ":duration=longest:dropout_transition=0,apad[aout]"
             common += listOf("-filter_complex", filters.joinToString(";"), "-map", "0:v:0", "-map", "[aout]", "-shortest")
         } else {
             common += "-an"
@@ -236,13 +236,15 @@ object AnimationExporter {
                 "[0:v]split[base][paletteSource];[paletteSource]palettegen=reserve_transparent=1:transparency_color=ffffff[palette];[base][palette]paletteuse=alpha_threshold=128",
                 "-loop", "0", "-f", "gif", destination,
             )
-            AnimationOutput.WEBM -> common += listOf(
-                "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0",
-                "-b:v", "0", "-crf", "30", "-deadline", "good", "-cpu-used", "4",
-                "-metadata:s:v:0", "alpha_mode=1",
-                *if (audioEnabled) arrayOf("-c:a", "libopus") else emptyArray(),
-                "-f", "webm", destination,
-            )
+            AnimationOutput.WEBM -> {
+                common += listOf(
+                    "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0",
+                    "-b:v", "0", "-crf", "30", "-deadline", "good", "-cpu-used", "4",
+                    "-metadata:s:v:0", "alpha_mode=1",
+                )
+                if (audioEnabled) common += listOf("-c:a", "libopus")
+                common += listOf("-f", "webm", destination)
+            }
             AnimationOutput.WEBP -> common += listOf(
                 "-c:v", "libwebp_anim", "-lossless", "0", "-quality", "82",
                 "-compression_level", "5", "-loop", "0", "-f", "webp", destination,
