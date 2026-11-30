@@ -61,17 +61,7 @@ internal object MediaFileImporter {
     }
 
     suspend fun animatedImage(context: Context, uri: Uri, name: String): List<ImportedRasterFrame> = withContext(Dispatchers.IO) {
-        val extension = name.substringAfterLast('.', "").lowercase()
         val file = copyToPrivateStorage(context, uri, name, setOf("gif", "webp"))
-        val countProbe = FFprobeKit.executeWithArguments(arrayOf(
-            "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=nb_read_frames",
-            "-of", "csv=p=0", file.absolutePath,
-        ))
-        val frameCount = countProbe.output.orEmpty().trim().toIntOrNull() ?: 1
-        if (extension == "webp" && frameCount <= 1) {
-            file.delete()
-            return@withContext emptyList()
-        }
         val directory = File(context.cacheDir, "raster-sequence-" + UUID.randomUUID().toString()).apply { mkdirs() }
         try {
             val outputPattern = File(directory, "frame-%06d.png").absolutePath
