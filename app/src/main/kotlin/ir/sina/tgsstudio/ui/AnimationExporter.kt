@@ -181,9 +181,13 @@ object AnimationExporter {
         fun keepVideo(layer: ir.sina.tgsstudio.renderer.SceneLayer): ir.sina.tgsstudio.renderer.SceneLayer? {
             val children = layer.children.mapNotNull { keepVideo(it) }
             if (layer.videoPath == null && children.isEmpty()) return null
-            return layer.copy(items = emptyList(), children = children, imageData = null)
+            return ir.sina.tgsstudio.renderer.SceneLayer(
+                layer.ref, layer.name, layer.matrix, layer.opacity, emptyList(), children,
+                layer.masks, layer.matte, layer.blendMode, null, layer.imageWidth, layer.imageHeight,
+                layer.videoPath, layer.videoTimeUs,
+            )
         }
-        return copy(layers = layers.mapNotNull { keepVideo(it) }, unsupported = emptySet())
+        return Scene(width, height, layers.mapNotNull { keepVideo(it) }, emptySet())
     }
 
     private fun verifyGifTransparency(file: File, requireAlpha: Boolean) {
