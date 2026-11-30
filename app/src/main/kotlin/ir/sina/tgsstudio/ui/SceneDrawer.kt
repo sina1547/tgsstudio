@@ -16,6 +16,13 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.util.Base64
+import android.util.LruCache
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -100,9 +107,49 @@ private fun Int.toComposeBlendMode(): BlendMode = when (this) {
     else -> BlendMode.SrcOver
 }
 
+private object EmbeddedImageCache {
+    private val cache = LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(12)
+    fun get(dataUri: String): androidx.compose.ui.graphics.ImageBitmap? {
+        val key = "${dataUri.length}:${dataUri.hashCode()}"
+        cache.get(key)?.let { return it }
+        val payload = dataUri.substringAfter("base64,", "")
+        if (payload.isBlank()) return null
+        val bytes = runCatching { Base64.decode(payload, Base64.DEFAULT) }.getOrNull() ?: return null
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() ?: return null
+        cache.put(key, bitmap)
+        return bitmap
+    }
+}
+
+private object VideoFrameCache {
+    private val lock = Any()
+    private val frames = LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(6)
+    private val retrievers = object : LruCache<String, MediaMetadataRetriever>(3) {
+        override fun entryRemoved(evicted: Boolean, key: String, oldValue: MediaMetadataRetriever, newValue: MediaMetadataRetriever?) {
+            runCatching { oldValue.release() }
+        }
+    }
+
+    fun get(path: String, timeUs: Long): androidx.compose.ui.graphics.ImageBitmap? = synchronized(lock) {
+        val key = "$path#" + timeUs.coerceAtLeast(0L).toString()
+        frames.get(key)?.let { return@synchronized it }
+        val retriever = retrievers.get(path) ?: runCatching {
+            MediaMetadataRetriever().apply { setDataSource(path) }.also { retrievers.put(path, it) }
+        }.getOrNull() ?: return@synchronized null
+        val bitmap = runCatching { retriever.getFrameAtTime(timeUs.coerceAtLeast(0L), MediaMetadataRetriever.OPTION_CLOSEST) }.getOrNull()
+            ?: return@synchronized null
+        val image = bitmap.asImageBitmap()
+        frames.put(key, image)
+        image
+    }
+}
+
 private fun DrawScope.drawLayerBody(l: SceneLayer) {
     withTransform({ transform(l.matrix.toMatrix()) }) {
         val body: DrawScope.() -> Unit = {
+            val mediaFrame = l.videoPath?.let { VideoFrameCache.get(it, l.videoTimeUs) }
+            val image = mediaFrame ?: l.imageData?.let { EmbeddedImageCache.get(it) }
+            if (image != null) drawImage(image, dstOffset = IntOffset.Zero, dstSize = IntSize(l.imageWidth.coerceAtLeast(1), l.imageHeight.coerceAtLeast(1)))
             for (item in l.items) drawItem(item)
             for (child in l.children) drawSceneLayer(child)
         }

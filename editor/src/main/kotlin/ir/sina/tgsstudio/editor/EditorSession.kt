@@ -6,6 +6,7 @@ import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.document.ShapeKind
 import ir.sina.tgsstudio.document.json.JsonArr
 import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonParser
 import ir.sina.tgsstudio.document.json.JsonValue
 import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.document.ShapeRef
@@ -25,6 +26,15 @@ import ir.sina.tgsstudio.renderer.SceneBuilder
 data class WriteOn(val startFrame: Double, val frames: Double, val easing: Easing = Easing.EASE_IN_OUT)
 
 data class LayerTiming(val inPoint: Double, val outPoint: Double, val startTime: Double, val stretch: Double)
+
+data class RasterFrameAsset(
+    val name: String,
+    val mime: String,
+    val width: Int,
+    val height: Int,
+    val base64: String,
+    val durationFrames: Int = 1,
+)
 
 class EditorSession(val doc: LottieDocument) {
     val history = History(doc.root)
@@ -792,6 +802,142 @@ class EditorSession(val doc: LottieDocument) {
         }
         select(listOf(ShapeTarget(ShapeRef(target.layer, target.path.dropLast(1) + at))))
         return true
+    }
+
+    /** Adds a raster image as an embedded, standard Lottie image asset and editable image layer. */
+    fun addImageAsset(name: String, mime: String, width: Int, height: Int, base64: String): LayerTarget? {
+        if (width <= 0 || height <= 0 || base64.isBlank()) return null
+        require(mime in setOf("image/png", "image/jpeg", "image/webp")) { "Unsupported image type: $mime" }
+        val assets = doc.root.arr("assets") ?: JsonArr().also { doc.root["assets"] = it }
+        val id = "sina_image_" + java.util.UUID.randomUUID().toString().replace("-", "")
+        val asset = JsonObj().apply {
+            putString("id", id); putInt("w", width); putInt("h", height)
+            putString("u", ""); putString("p", "data:$mime;base64,$base64"); putInt("e", 1)
+        }
+        val fit = minOf(doc.width.toDouble() / width, doc.height.toDouble() / height, 1.0).coerceAtLeast(0.01)
+        val transform = Creator.defaultKs(doc.width / 2.0, doc.height / 2.0).also {
+            it["a"] = JsonParser.parse("""{"a":0,"k":[${width / 2.0},${height / 2.0},0]}""") as JsonObj
+            it["s"] = JsonParser.parse("""{"a":0,"k":[${fit * 100.0},${fit * 100.0},100]}""") as JsonObj
+        }
+        val layer = JsonObj().apply {
+            putInt("ddd", 0); putInt("ind", Creator.nextIndex(doc.root.arr("layers"))); putInt("ty", 2)
+            putString("nm", name.substringBeforeLast('.').ifBlank { "Image" }); putInt("sr", 1); putString("refId", id)
+            this["ks"] = transform; putInt("ao", 0); putDouble("ip", doc.inPoint); putDouble("op", doc.outPoint)
+            putInt("st", 0); putInt("bm", 0); putInt("sw", width); putInt("sh", height)
+        }
+        edit("Import image") { assets.items.add(asset); doc.root.arr("layers")?.items?.add(0, layer) }
+        val ref = LayerRef(null, 0)
+        return LayerTarget(ref).also { select(listOf(it)) }
+    }
+
+    /** Adds PNG/GIF/WebP frames as a single precomposition layer with per-frame timing. */
+    fun addImageSequence(name: String, frames: List<RasterFrameAsset>): LayerTarget? {
+        require(frames.size in 2..600) { "Image sequence must contain between 2 and 600 frames." }
+        require(frames.all { it.width > 0 && it.height > 0 && it.base64.isNotBlank() && it.mime.startsWith("image/") }) {
+            "Image sequence contains an invalid frame."
+        }
+        val totalFrames = frames.sumOf { it.durationFrames.coerceAtLeast(1) }
+        require(totalFrames <= 1800) { "Image sequence is longer than 1800 composition frames." }
+        val assets = doc.root.arr("assets") ?: JsonArr().also { doc.root["assets"] = it }
+        val compId = "sina_sequence_" + java.util.UUID.randomUUID().toString().replace("-", "")
+        val compWidth = frames.maxOf { it.width }
+        val compHeight = frames.maxOf { it.height }
+        val imageAssets = ArrayList<JsonObj>()
+        val innerLayers = JsonArr()
+        var cursor = 0
+        frames.forEachIndexed { index, frameAsset ->
+            val imageId = compId + "_frame_" + index
+            imageAssets += JsonObj().apply {
+                putString("id", imageId); putInt("w", frameAsset.width); putInt("h", frameAsset.height)
+                putString("u", ""); putString("p", "data:${frameAsset.mime};base64,${frameAsset.base64}"); putInt("e", 1)
+            }
+            val fit = minOf(compWidth.toDouble() / frameAsset.width, compHeight.toDouble() / frameAsset.height)
+            val transform = Creator.defaultKs(compWidth / 2.0, compHeight / 2.0).also {
+                it["a"] = JsonParser.parse("""{"a":0,"k":[${frameAsset.width / 2.0},${frameAsset.height / 2.0},0]}""") as JsonObj
+                it["s"] = JsonParser.parse("""{"a":0,"k":[${fit * 100.0},${fit * 100.0},100]}""") as JsonObj
+            }
+            val duration = frameAsset.durationFrames.coerceAtLeast(1)
+            innerLayers.items.add(JsonObj().apply {
+                putInt("ddd", 0); putInt("ind", index + 1); putInt("ty", 2)
+                putString("nm", frameAsset.name.ifBlank { "Frame ${index + 1}" }); putInt("sr", 1); putString("refId", imageId)
+                this["ks"] = transform; putInt("ao", 0); putInt("ip", cursor); putInt("op", cursor + duration)
+                putInt("st", 0); putInt("bm", 0); putInt("sw", frameAsset.width); putInt("sh", frameAsset.height)
+            })
+            cursor += duration
+        }
+        val precomp = JsonObj().apply {
+            putString("id", compId); putString("nm", name); putInt("w", compWidth); putInt("h", compHeight)
+            putDouble("fr", doc.frameRate); putInt("ip", 0); putInt("op", totalFrames); this["layers"] = innerLayers
+        }
+        val fit = minOf(doc.width.toDouble() / compWidth, doc.height.toDouble() / compHeight, 1.0)
+        val outerTransform = Creator.defaultKs(doc.width / 2.0, doc.height / 2.0).also {
+            it["a"] = JsonParser.parse("""{"a":0,"k":[${compWidth / 2.0},${compHeight / 2.0},0]}""") as JsonObj
+            it["s"] = JsonParser.parse("""{"a":0,"k":[${fit * 100.0},${fit * 100.0},100]}""") as JsonObj
+        }
+        val outerLayer = JsonObj().apply {
+            putInt("ddd", 0); putInt("ind", Creator.nextIndex(doc.root.arr("layers"))); putInt("ty", 0)
+            putString("nm", name); putInt("sr", 1); putString("refId", compId)
+            this["ks"] = outerTransform; putInt("ao", 0); putDouble("ip", doc.inPoint)
+            putDouble("op", doc.inPoint + totalFrames); putDouble("st", doc.inPoint); putInt("bm", 0)
+        }
+        edit("Import image sequence") {
+            imageAssets.forEach { assets.items.add(it) }
+            assets.items.add(precomp)
+            doc.root.arr("layers")?.items?.add(0, outerLayer)
+            doc.outPoint = maxOf(doc.outPoint, doc.inPoint + totalFrames)
+        }
+        val ref = LayerRef(null, 0)
+        return LayerTarget(ref).also { select(listOf(it)) }
+    }
+
+    /** Adds a real video source as one editable media layer; frames are decoded on demand during preview/export. */
+    fun addVideoAsset(name: String, path: String, width: Int, height: Int, posterBase64: String, durationUs: Long): LayerTarget? {
+        if (path.isBlank() || width <= 0 || height <= 0 || posterBase64.isBlank()) return null
+        val assets = doc.root.arr("assets") ?: JsonArr().also { doc.root["assets"] = it }
+        val id = "sina_video_" + java.util.UUID.randomUUID().toString().replace("-", "")
+        val asset = JsonObj().apply {
+            putString("id", id); putInt("w", width); putInt("h", height); putString("u", "")
+            putString("p", "data:image/png;base64,$posterBase64"); putInt("e", 1)
+            putString("sinaVideoPath", path); putDouble("sinaDurationSeconds", durationUs.coerceAtLeast(0L) / 1_000_000.0)
+        }
+        val fit = minOf(doc.width.toDouble() / width, doc.height.toDouble() / height, 1.0).coerceAtLeast(0.01)
+        val transform = Creator.defaultKs(doc.width / 2.0, doc.height / 2.0).also {
+            it["a"] = JsonParser.parse("""{"a":0,"k":[${width / 2.0},${height / 2.0},0]}""") as JsonObj
+            it["s"] = JsonParser.parse("""{"a":0,"k":[${fit * 100.0},${fit * 100.0},100]}""") as JsonObj
+        }
+        val layer = JsonObj().apply {
+            putInt("ddd", 0); putInt("ind", Creator.nextIndex(doc.root.arr("layers"))); putInt("ty", 2)
+            putString("nm", name.substringBeforeLast('.').ifBlank { "Video" }); putInt("sr", 1); putString("refId", id)
+            this["ks"] = transform; putInt("ao", 0); putDouble("ip", doc.inPoint)
+            putInt("st", 0); putInt("bm", 0); putInt("sw", width); putInt("sh", height)
+            putDouble("op", minOf(doc.outPoint, doc.inPoint + durationUs / 1_000_000.0 * doc.frameRate))
+            putDouble("sinaStartFrame", doc.inPoint)
+        }
+        edit("Import video") { assets.items.add(asset); doc.root.arr("layers")?.items?.add(0, layer) }
+        val ref = LayerRef(null, 0)
+        return LayerTarget(ref).also { select(listOf(it)) }
+    }
+
+    /** Adds an audio file as a timeline row and retains its source for MP4/WebM muxing. */
+    fun addAudioTrack(name: String, path: String, durationUs: Long): LayerTarget? {
+        if (path.isBlank() || durationUs <= 0L) return null
+        val assets = doc.root.arr("assets") ?: JsonArr().also { doc.root["assets"] = it }
+        val id = "sina_audio_" + java.util.UUID.randomUUID().toString().replace("-", "")
+        val asset = JsonObj().apply {
+            putString("id", id); putString("u", ""); putString("p", ""); putInt("e", 0)
+            putString("sinaAudioPath", path); putDouble("sinaDurationSeconds", durationUs / 1_000_000.0)
+        }
+        val start = frame.coerceIn(doc.inPoint, (doc.outPoint - 1.0).coerceAtLeast(doc.inPoint))
+        val end = (start + durationUs / 1_000_000.0 * doc.frameRate).coerceAtMost(doc.outPoint)
+        val layer = JsonObj().apply {
+            putInt("ddd", 0); putInt("ind", Creator.nextIndex(doc.root.arr("layers"))); putInt("ty", 6)
+            putString("nm", name.substringBeforeLast('.').ifBlank { "Audio" }); putInt("sr", 1); putString("refId", id)
+            this["ks"] = Creator.defaultKs(); putDouble("ip", start); putDouble("op", end); putInt("st", 0); putInt("bm", 0)
+            putDouble("sinaStartFrame", start)
+        }
+        edit("Import audio track") { assets.items.add(asset); doc.root.arr("layers")?.items?.add(0, layer) }
+        val ref = LayerRef(null, 0)
+        return LayerTarget(ref).also { select(listOf(it)) }
     }
 
     fun addSvg(svg: String): SvgImportResult? {

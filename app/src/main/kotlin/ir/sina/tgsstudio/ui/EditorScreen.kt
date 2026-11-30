@@ -1,6 +1,10 @@
 package ir.sina.tgsstudio.ui
 
 import android.app.Activity
+import android.graphics.BitmapFactory
+import android.provider.OpenableColumns
+import android.util.Base64
+import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
 import android.widget.Toast
@@ -64,9 +68,12 @@ import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.editor.PathOps
 import ir.sina.tgsstudio.editor.SvgImport
 import ir.sina.tgsstudio.editor.Creator
+import ir.sina.tgsstudio.editor.RasterFrameAsset
 import ir.sina.tgsstudio.export.Exporter
 import ir.sina.tgsstudio.parser.TgsCodec
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlin.math.max
 
@@ -83,6 +90,55 @@ private fun parseSvgPathReplacementChoices(svg: String): List<SvgPathReplacement
             SvgPathReplacementChoice("$groupName / $pathName", geometry)
         }
     }
+
+private fun mediaDisplayName(context: Context, uri: android.net.Uri, mime: String): String {
+    val queried = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()
+    val raw = queried ?: uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "Media"
+    if (raw.contains('.')) return raw
+    val extension = when (mime) {
+        "image/png" -> "png"
+        "image/jpeg" -> "jpg"
+        "image/webp" -> "webp"
+        "image/gif" -> "gif"
+        "video/mp4" -> "mp4"
+        "video/webm" -> "webm"
+        "audio/mpeg" -> "mp3"
+        else -> ""
+    }
+    return if (extension.isEmpty()) raw else "$raw.$extension"
+}
+
+private suspend fun readRasterFrame(context: Context, uri: android.net.Uri): RasterFrameAsset {
+    val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+    val name = mediaDisplayName(context, uri, mime)
+    val bytes = withContext(Dispatchers.IO) {
+        context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read PNG sequence frame.")
+    }
+    require(bytes.size <= 32 * 1024 * 1024) { "PNG sequence frame exceeds the 32 MB import limit." }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Invalid PNG sequence frame: $name" }
+    return RasterFrameAsset(name, "image/png", bounds.outWidth, bounds.outHeight, Base64.encodeToString(bytes, Base64.NO_WRAP), 1)
+}
+
+private fun naturalCompare(left: String, right: String): Int {
+    val partsA = Regex("\\d+|\\D+").findAll(left).map { it.value }.toList()
+    val partsB = Regex("\\d+|\\D+").findAll(right).map { it.value }.toList()
+    for (i in 0 until minOf(partsA.size, partsB.size)) {
+        val a = partsA[i]; val b = partsB[i]
+        val numericA = a.all(Char::isDigit); val numericB = b.all(Char::isDigit)
+        val result = if (numericA && numericB) {
+            a.trimStart('0').ifEmpty { "0" }.length.compareTo(b.trimStart('0').ifEmpty { "0" }.length).takeIf { it != 0 }
+                ?: a.trimStart('0').ifEmpty { "0" }.compareTo(b.trimStart('0').ifEmpty { "0" })
+        } else a.compareTo(b, ignoreCase = true)
+        if (result != 0) return result
+    }
+    return partsA.size.compareTo(partsB.size)
+}
 
 @Composable
 fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: () -> Unit) {
@@ -260,31 +316,111 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     }
 
     val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<android.net.Uri> ->
-        if (uris.isNotEmpty()) {
+        if (uris.isNotEmpty()) exportScope.launch {
             var svgImported = 0
             var tgsImported = 0
+            var imageImported = 0
+            var videoImported = 0
+            var audioImported = 0
+            var sequenceImported = 0
             var failed = 0
+            val isPngSequence = uris.size > 1 && uris.all { uri ->
+                val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':').orEmpty()
+                name.endsWith(".png", true) || context.contentResolver.getType(uri).orEmpty().equals("image/png", true)
+            }
+            if (isPngSequence) {
+                runCatching {
+                    val frames = uris.map { readRasterFrame(context, it) }.sortedWith { a, b -> naturalCompare(a.name, b.name) }
+                    state.act { addImageSequence("PNG Sequence", frames) } ?: error("Could not create PNG sequence layer")
+                    sequenceImported++
+                }.onFailure { failed++ }
+            } else {
             uris.forEach { uri ->
                 runCatching {
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream")
-                    val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "Media"
-                    val isSvg = name.endsWith(".svg", true) || context.contentResolver.getType(uri)?.contains("svg", true) == true
-                    if (isSvg) {
-                        val result = state.act { addSvg(bytes.toString(Charsets.UTF_8)) }
-                        if (result == null || result.groups.isEmpty()) error("No supported vector paths in SVG")
-                        svgImported++
-                    } else {
-                        val document = TgsCodec.read(bytes)
-                        val layer = state.act { addTgsComposition(document) } ?: error("Could not add TGS composition")
-                        tgsImported++
+                    val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+                    val name = mediaDisplayName(context, uri, mime)
+                    when {
+                        name.endsWith(".svg", true) || mime.contains("svg") -> {
+                            val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream") }
+                            val result = state.act { addSvg(bytes.toString(Charsets.UTF_8)) }
+                            if (result == null || result.groups.isEmpty()) error("No supported vector paths in SVG")
+                            svgImported++
+                        }
+                        name.endsWith(".mp4", true) || name.endsWith(".webm", true) || mime == "video/mp4" || mime == "video/webm" -> {
+                            val imported = MediaFileImporter.video(context, uri, name)
+                            state.act { addVideoAsset(name, imported.path, imported.width, imported.height, imported.posterBase64, imported.durationUs) }
+                                ?: error("Could not add video layer")
+                            if (imported.hasAudio) {
+                                state.act { addAudioTrack(name + " audio", imported.path, imported.durationUs) }
+                                    ?: error("Could not add the video's audio track")
+                                audioImported++
+                            }
+                            videoImported++
+                        }
+                        name.endsWith(".mp3", true) || mime == "audio/mpeg" -> {
+                            val imported = MediaFileImporter.audio(context, uri, name)
+                            state.act { addAudioTrack(name, imported.path, imported.durationUs) } ?: error("Could not add audio track")
+                            audioImported++
+                        }
+                        name.endsWith(".gif", true) || name.endsWith(".webp", true) -> {
+                            val importedFrames = MediaFileImporter.animatedImage(context, uri, name)
+                            if (importedFrames.size > 1) {
+                                val frames = importedFrames.map { frame ->
+                                    RasterFrameAsset(frame.name, "image/png", frame.width, frame.height, frame.base64,
+                                        (frame.durationUs * doc.frameRate / 1_000_000.0).toInt().coerceAtLeast(1))
+                                }
+                                state.act { addImageSequence(name, frames) } ?: error("Could not add animated image sequence")
+                                sequenceImported++
+                            } else if (importedFrames.size == 1) {
+                                val frame = importedFrames.single()
+                                state.act { addImageAsset(name, "image/png", frame.width, frame.height, frame.base64) }
+                                    ?: error("Could not add animated image frame")
+                                imageImported++
+                            } else if (name.endsWith(".webp", true)) {
+                                val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream") }
+                                require(bytes.size <= 32 * 1024 * 1024) { "Image is larger than the 32 MB import limit." }
+                                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Invalid WebP image." }
+                                val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                                state.act { addImageAsset(name, "image/webp", bounds.outWidth, bounds.outHeight, encoded) }
+                                    ?: error("Could not add WebP image")
+                                imageImported++
+                            }
+                        }
+                        name.endsWith(".png", true) || name.endsWith(".jpg", true) || name.endsWith(".jpeg", true) ||
+                            name.endsWith(".webp", true) || mime in setOf("image/png", "image/jpeg", "image/webp") -> {
+                            val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream") }
+                            require(bytes.size <= 32 * 1024 * 1024) { "Image is larger than the 32 MB import limit." }
+                            val imageMime = when {
+                                name.endsWith(".png", true) || mime == "image/png" -> "image/png"
+                                name.endsWith(".jpg", true) || name.endsWith(".jpeg", true) || mime == "image/jpeg" -> "image/jpeg"
+                                else -> "image/webp"
+                            }
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                            require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Invalid or unsupported image." }
+                            val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                            state.act { addImageAsset(name, imageMime, bounds.outWidth, bounds.outHeight, encoded) }
+                                ?: error("Could not add image layer")
+                            imageImported++
+                        }
+                        name.endsWith(".tgs", true) || name.endsWith(".json", true) || mime.contains("gzip") || mime.contains("json") -> {
+                            val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream") }
+                            val document = TgsCodec.read(bytes)
+                            state.act { addTgsComposition(document) } ?: error("Could not add TGS composition")
+                            tgsImported++
+                        }
+                        else -> error("Unsupported media type: " + mime.ifBlank { name.substringAfterLast('.').ifBlank { "unknown" } })
                     }
                 }.onFailure { failed++ }
             }
+            }
             state.updatePanel(PanelTab.LAYERS)
             state.message = if (lang == Lang.FA) {
-                "$svgImported فایل SVG و $tgsImported کامپوزیشن TGS وارد شد؛ $failed خطا"
+                "$svgImported SVG، $imageImported تصویر، $sequenceImported توالی متحرک، $videoImported ویدئو، $audioImported صدا و $tgsImported کامپوزیشن وارد شد؛ $failed خطا"
             } else {
-                "$svgImported SVG and $tgsImported editable TGS composition(s) imported; $failed failed"
+                "$svgImported SVG, $imageImported image(s), $sequenceImported animated sequence(s), $videoImported video(s), $audioImported audio track(s), and $tgsImported TGS composition(s) imported; $failed failed"
             }
         }
     }
@@ -326,7 +462,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         Column(Modifier.fillMaxSize()) {
             if (!state.previewMode) Ltr { TopBar(state, { if (state.dirty) showLeave = true else onExit() }, ::save, { showExport = true }, { menu = true }, menu, { menu = false }, { state.previewMode = true }, { showRename = true }, { showCanvasSize = true }) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                CanvasArea(state, { showText = true }, { mediaPicker.launch(arrayOf("image/svg+xml", "application/gzip", "application/json", "application/octet-stream", "*/*")) })
+                CanvasArea(state, { showText = true }, { mediaPicker.launch(arrayOf("image/svg+xml", "image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm", "audio/mpeg", "application/gzip", "application/json", "*/*")) })
 
                 state.message?.let { m ->
                     Text(m, color = Color.White, fontSize = 13.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp, start = 12.dp, end = 12.dp).clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelHigh).padding(horizontal = 14.dp, vertical = 8.dp))

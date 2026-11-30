@@ -17,6 +17,8 @@ import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.FFprobeKit
 import com.arthenica.ffmpegkit.ReturnCode
 import ir.sina.tgsstudio.document.LottieDocument
+import ir.sina.tgsstudio.document.LayerType
+import ir.sina.tgsstudio.renderer.Scene
 import ir.sina.tgsstudio.renderer.SceneBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,6 +32,8 @@ import kotlin.math.roundToInt
 enum class AnimationOutput { MP4, GIF, WEBM, WEBP }
 
 data class AnimationExportResult(val bytes: Long, val frames: Int, val width: Int, val height: Int, val fps: Int)
+
+private data class AudioInput(val path: String, val delaySeconds: Double, val trimStartSeconds: Double, val durationSeconds: Double)
 
 /**
  * Offline animation exporter. Frames are drawn by the same Compose scene renderer used by the editor,
@@ -59,16 +63,31 @@ object AnimationExporter {
         if (height % 2 != 0) height--
 
         val workDir = File(context.cacheDir, "tgs-animation-${System.currentTimeMillis()}").apply { mkdirs() }
+        var fallbackRenderer: LottieFrameRenderer? = null
         try {
             val builder = SceneBuilder(doc)
             val mp4Background = documentBackground(doc)
+            val audioTracks = readAudioTracks(doc)
+            var expectsAlpha = false
             for (index in 0 until frameCount) {
                 val frame = (doc.inPoint + index * sourceFps / fps).coerceAtMost(doc.outPoint - 0.0001)
                 val scene = builder.build(frame)
-                require(scene.unsupported.isEmpty()) {
-                    "Cannot render this animation yet: ${scene.unsupported.sorted().joinToString(", ")}."
+                val background = if (output == AnimationOutput.MP4) mp4Background else null
+                val image = if (scene.unsupported.isEmpty()) {
+                    renderFrame(scene, width, height, background, doc.width, doc.height)
+                } else {
+                    requireLottieFallbackSupport(scene.unsupported)
+                    val renderer = fallbackRenderer ?: LottieFrameRenderer(doc, width, height).also { fallbackRenderer = it }
+                    val fallback = renderer.render(frame, background)
+                    val videoOnly = scene.videoOnly()
+                    if (videoOnly.layers.isNotEmpty()) {
+                        val overlay = renderFrame(videoOnly, width, height, null, doc.width, doc.height)
+                        android.graphics.Canvas(fallback).drawBitmap(overlay, 0f, 0f, null)
+                        overlay.recycle()
+                    }
+                    fallback
                 }
-                val image = renderFrame(scene, width, height, if (output == AnimationOutput.MP4) mp4Background else null, doc.width, doc.height)
+                if (index == 0) expectsAlpha = hasTransparentPixels(image)
                 val frameFile = File(workDir, String.format(Locale.US, "frame-%06d.png", index))
                 check(frameFile.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }) { "Could not write frame $index." }
                 image.recycle()
@@ -76,7 +95,7 @@ object AnimationExporter {
 
             val encoded = File(workDir, "animation.${output.name.lowercase()}")
             val input = File(workDir, "frame-%06d.png").absolutePath
-            val args = command(output, fps, input, encoded.absolutePath)
+            val args = command(output, fps, input, encoded.absolutePath, audioTracks)
             val session = FFmpegKit.executeWithArguments(args)
             if (!ReturnCode.isSuccess(session.returnCode)) {
                 val detail = session.output.orEmpty().takeLast(1600)
@@ -84,9 +103,13 @@ object AnimationExporter {
             }
             check(encoded.isFile && encoded.length() > 0L) { "Encoder did not create an output file." }
 
-            // Verify each container with a reader that understands its animation structure.
+            // Verify container structure, transparency and complete decoding before exposing the file.
             when (output) {
-                AnimationOutput.WEBP -> verifyAnimatedWebp(encoded)
+                AnimationOutput.WEBP -> verifyAnimatedWebp(encoded, expectsAlpha)
+                AnimationOutput.GIF -> {
+                    verifyGifTransparency(encoded, expectsAlpha)
+                    verifyFrameCount(encoded, frameCount, "GIF")
+                }
                 AnimationOutput.WEBM -> {
                     val probe = FFprobeKit.executeWithArguments(arrayOf(
                         "-v", "error", "-show_entries", "stream=codec_name,pix_fmt:stream_tags=alpha_mode",
@@ -94,30 +117,28 @@ object AnimationExporter {
                     ))
                     val details = probe.output.orEmpty()
                     check(ReturnCode.isSuccess(probe.returnCode) && details.contains("codec_name=vp9", ignoreCase = true)) {
-                        "The WebM file could not be verified as VP9. ${details.takeLast(1200)}"
+                        "The WebM file could not be verified as VP9. " + details.takeLast(1200)
                     }
                     check(details.contains("alpha_mode=1", ignoreCase = true)) {
                         "The WebM encoder did not mark the VP9 stream as alpha-capable."
                     }
+                    verifyFrameCount(encoded, frameCount, "WebM")
                 }
-                else -> {
-                    val verify = FFmpegKit.executeWithArguments(arrayOf("-v", "error", "-i", encoded.absolutePath, "-frames:v", "1", "-f", "null", "-"))
-                    if (!ReturnCode.isSuccess(verify.returnCode)) {
-                        error("The exported file failed its decode check. ${verify.output.orEmpty().takeLast(1200)}")
-                    }
-                }
+                AnimationOutput.MP4 -> verifyFrameCount(encoded, frameCount, "MP4")
             }
+            verifyDecoded(encoded)
 
             context.contentResolver.openOutputStream(destination, "w")?.use { sink ->
                 encoded.inputStream().use { source -> source.copyTo(sink) }
             } ?: error("Could not open the selected destination.")
             AnimationExportResult(encoded.length(), frameCount, width, height, fps)
         } finally {
+            fallbackRenderer?.close()
             workDir.deleteRecursively()
         }
     }
 
-    private fun verifyAnimatedWebp(file: File) {
+    private fun verifyAnimatedWebp(file: File, requireAlpha: Boolean) {
         RandomAccessFile(file, "r").use { input ->
             require(input.length() >= 30L) { "Animated WebP output is too small." }
             val header = ByteArray(12)
@@ -127,6 +148,7 @@ object AnimationExporter {
                 "Output is not a valid RIFF/WebP file."
             }
             var animationFlag = false
+            var alphaFlag = false
             var frameChunks = 0
             while (input.filePointer + 8L <= input.length()) {
                 val nameBytes = ByteArray(4)
@@ -142,12 +164,96 @@ object AnimationExporter {
                 val next = payloadStart + size + (size and 1L)
                 require(next <= input.length()) { "WebP chunk extends beyond the file." }
                 when (name) {
-                    "VP8X" -> if (size >= 1L) animationFlag = (input.readUnsignedByte() and 0x02) != 0
+                    "VP8X" -> if (size >= 1L) {
+                        val flags = input.readUnsignedByte()
+                        animationFlag = (flags and 0x02) != 0
+                        alphaFlag = (flags and 0x10) != 0
+                    }
                     "ANMF" -> frameChunks++
                 }
                 input.seek(next)
             }
             require(animationFlag && frameChunks > 0) { "The WebP file does not contain animated frames." }
+            if (requireAlpha) require(alphaFlag) { "The WebP file lost the source alpha channel." }
+        }
+    }
+
+    private fun requireLottieFallbackSupport(unsupported: Set<String>) {
+        val supportedByLottie = setOf(
+            "deeply nested precomps",
+            "layer effects",
+            "auto-orient",
+            "time remap",
+            "text layers",
+            "star/polygon roundness",
+            "repeater",
+            "merge paths",
+        )
+        val notCovered = unsupported.filterNot { it in supportedByLottie }
+        require(notCovered.isEmpty()) {
+            "The export renderer cannot safely handle these features yet: " + notCovered.sorted().joinToString(", ")
+        }
+    }
+
+    private fun Scene.videoOnly(): Scene {
+        fun keepVideo(layer: ir.sina.tgsstudio.renderer.SceneLayer): ir.sina.tgsstudio.renderer.SceneLayer? {
+            val children = layer.children.mapNotNull { keepVideo(it) }
+            if (layer.videoPath == null && children.isEmpty()) return null
+            return ir.sina.tgsstudio.renderer.SceneLayer(
+                layer.ref, layer.name, layer.matrix, layer.opacity, emptyList(), children,
+                layer.masks, layer.matte, layer.blendMode, null, layer.imageWidth, layer.imageHeight,
+                layer.videoPath, layer.videoTimeUs,
+            )
+        }
+        return Scene(width, height, layers.mapNotNull { keepVideo(it) }, emptySet())
+    }
+
+    private fun verifyGifTransparency(file: File, requireAlpha: Boolean) {
+        if (!requireAlpha) return
+        RandomAccessFile(file, "r").use { input ->
+            var transparent = false
+            while (input.filePointer + 4L <= input.length()) {
+                val position = input.filePointer
+                val first = input.readUnsignedByte()
+                val second = input.readUnsignedByte()
+                val third = input.readUnsignedByte()
+                if (first == 0x21 && second == 0xF9 && third == 0x04) {
+                    val flags = input.readUnsignedByte()
+                    if ((flags and 0x01) != 0) transparent = true
+                } else {
+                    input.seek(position + 1L)
+                }
+            }
+            check(transparent) { "The GIF output does not contain a transparent color index." }
+        }
+    }
+
+    private fun hasTransparentPixels(bitmap: Bitmap): Boolean {
+        val stepX = (bitmap.width / 128).coerceAtLeast(1)
+        val stepY = (bitmap.height / 128).coerceAtLeast(1)
+        for (y in 0 until bitmap.height step stepY) {
+            for (x in 0 until bitmap.width step stepX) {
+                if ((bitmap.getPixel(x, y) ushr 24) < 255) return true
+            }
+        }
+        return false
+    }
+
+    private fun verifyFrameCount(file: File, expectedFrames: Int, format: String) {
+        val probe = FFprobeKit.executeWithArguments(arrayOf(
+            "-v", "error", "-count_frames", "-select_streams", "v:0",
+            "-show_entries", "stream=nb_read_frames", "-of", "default=noprint_wrappers=1", file.absolutePath,
+        ))
+        val count = Regex("nb_read_frames=(\\d+)").find(probe.output.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
+        check(ReturnCode.isSuccess(probe.returnCode) && count != null && count >= expectedFrames) {
+            "$format frame verification failed: expected at least $expectedFrames, found ${count ?: "unknown"}."
+        }
+    }
+
+    private fun verifyDecoded(file: File) {
+        val verify = FFmpegKit.executeWithArguments(arrayOf("-v", "error", "-i", file.absolutePath, "-f", "null", "-"))
+        check(ReturnCode.isSuccess(verify.returnCode)) {
+            "The exported file failed its full decode check. " + verify.output.orEmpty().takeLast(1200)
         }
     }
 
@@ -179,14 +285,52 @@ object AnimationExporter {
         return runCatching { android.graphics.Color.parseColor("#${value ?: "000000"}") }.getOrDefault(android.graphics.Color.BLACK)
     }
 
-    private fun command(output: AnimationOutput, fps: Int, input: String, destination: String): Array<String> {
-        val common = arrayListOf("-hide_banner", "-y", "-framerate", fps.toString(), "-start_number", "0", "-i", input, "-an")
+    private fun readAudioTracks(doc: LottieDocument): List<AudioInput> {
+        val assets = doc.root.arr("assets")?.items.orEmpty().filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
+            .associateBy { it.string("id") }
+        return doc.layers.filter { it.type == LayerType.AUDIO }.mapNotNull { layer ->
+            val asset = assets[layer.refId] ?: return@mapNotNull null
+            val path = asset.string("sinaAudioPath")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            AudioInput(
+                path = path,
+                delaySeconds = ((layer.startTime - doc.inPoint) / doc.frameRate.coerceAtLeast(1.0)).coerceAtLeast(0.0),
+                trimStartSeconds = ((asset.double("sinaTrimStartSeconds") ?: 0.0) +
+                    (layer.inPoint - layer.startTime - (layer.raw.double("sinaStartFrame") ?: (layer.inPoint - layer.startTime))).coerceAtLeast(0.0) /
+                    doc.frameRate.coerceAtLeast(1.0)).coerceAtLeast(0.0),
+                durationSeconds = minOf(
+                    (asset.double("sinaDurationSeconds") ?: 0.0).coerceAtLeast(0.0),
+                    ((layer.outPoint - layer.inPoint) / doc.frameRate.coerceAtLeast(1.0)).coerceAtLeast(0.0),
+                ),
+            )
+        }.filter { File(it.path).isFile }
+    }
+
+    private fun command(output: AnimationOutput, fps: Int, input: String, destination: String, audioTracks: List<AudioInput>): Array<String> {
+        val common = arrayListOf("-hide_banner", "-y", "-framerate", fps.toString(), "-start_number", "0", "-i", input)
+        val audioEnabled = output in setOf(AnimationOutput.MP4, AnimationOutput.WEBM) && audioTracks.isNotEmpty()
+        if (audioEnabled) {
+            audioTracks.forEach { track ->
+                common += listOf("-ss", track.trimStartSeconds.toString())
+                if (track.durationSeconds > 0.0) common += listOf("-t", track.durationSeconds.toString())
+                common += listOf("-i", track.path)
+            }
+            val filters = audioTracks.mapIndexed { index, track ->
+                val delay = (track.delaySeconds * 1000.0).roundToInt().coerceAtLeast(0)
+                "[" + (index + 1) + ":a]adelay=" + delay + "|" + delay + "[a" + index + "]"
+            }.toMutableList()
+            val inputs = audioTracks.indices.joinToString("") { "[a$it]" }
+            filters += inputs + "amix=inputs=" + audioTracks.size + ":duration=longest:dropout_transition=0,apad[aout]"
+            common += listOf("-filter_complex", filters.joinToString(";"), "-map", "0:v:0", "-map", "[aout]", "-shortest")
+        } else {
+            common += "-an"
+        }
         when (output) {
             AnimationOutput.MP4 -> {
                 val encoders = FFmpegKit.executeWithArguments(arrayOf("-hide_banner", "-encoders"))
                 val codec = if (ReturnCode.isSuccess(encoders.returnCode) && encoders.output.orEmpty().contains("libopenh264")) "libopenh264" else "mpeg4"
                 common += listOf("-c:v", codec, "-pix_fmt", "yuv420p")
                 if (codec == "libopenh264") common += listOf("-b:v", "6M") else common += listOf("-q:v", "3")
+                if (audioEnabled) common += listOf("-c:a", "aac", "-b:a", "192k")
                 common += listOf("-movflags", "+faststart", "-f", "mp4", destination)
             }
             AnimationOutput.GIF -> common += listOf(
@@ -194,11 +338,15 @@ object AnimationExporter {
                 "[0:v]split[base][paletteSource];[paletteSource]palettegen=reserve_transparent=1:transparency_color=ffffff[palette];[base][palette]paletteuse=alpha_threshold=128",
                 "-loop", "0", "-f", "gif", destination,
             )
-            AnimationOutput.WEBM -> common += listOf(
-                "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0",
-                "-b:v", "0", "-crf", "30", "-deadline", "good", "-cpu-used", "4",
-                "-metadata:s:v:0", "alpha_mode=1", "-f", "webm", destination,
-            )
+            AnimationOutput.WEBM -> {
+                common += listOf(
+                    "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0",
+                    "-b:v", "0", "-crf", "30", "-deadline", "good", "-cpu-used", "4",
+                    "-metadata:s:v:0", "alpha_mode=1",
+                )
+                if (audioEnabled) common += listOf("-c:a", "libopus")
+                common += listOf("-f", "webm", destination)
+            }
             AnimationOutput.WEBP -> common += listOf(
                 "-c:v", "libwebp_anim", "-lossless", "0", "-quality", "82",
                 "-compression_level", "5", "-loop", "0", "-f", "webp", destination,
