@@ -40,6 +40,21 @@ jobs:
       - name: Unit tests and debug APK
         run: gradle --no-daemon --stacktrace :document:test :parser:test :renderer:test :editor:test :export:test :app:assembleDebug
 
+      # Verify the required FFmpegKit 7.1.7 runtime libraries. Optional codec
+      # libraries (for example libvpx.so/libwebp.so) are not part of this tier.
+      - name: Verify FFmpegKit native runtime is packaged
+        shell: bash
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          for LIB in libffmpegkit.so libc++_shared.so libavutil.so libavcodec.so libavformat.so libavfilter.so libswscale.so libswresample.so; do
+            if ! unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/$LIB"; then
+              echo "Missing required FFmpegKit native library in APK: $LIB" >&2
+              exit 1
+            fi
+          done
+          echo "Required FFmpegKit 7.1.7 native runtime libraries are packaged for arm64-v8a."
+
       - name: rlottie conformance check (keyframes, trim paths, shapes)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq libcairo2

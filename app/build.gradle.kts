@@ -23,8 +23,8 @@ android {
         applicationId = "ir.sina.tgsstudio"
         minSdk = 24
         targetSdk = 35
-        versionCode = 59
-        versionName = "0.39.1"
+        versionCode = 60
+        versionName = "0.39.2"
     }
 
     signingConfigs {
@@ -64,7 +64,7 @@ dependencies {
     implementation(project(":editor"))
     implementation(project(":export"))
     // LGPL FFmpeg build: libvpx VP9 alpha, libwebp animation and native GIF/MP4 muxing.
-    implementation("dev.ffmpegkit-maintained:ffmpeg-kit-video:7.1.6")
+    implementation("dev.ffmpegkit-maintained:ffmpeg-kit-video:7.1.7")
     // Standards-compliant Lottie fallback for features not represented by the native scene renderer.
     implementation("com.airbnb.android:lottie:6.6.7")
 
