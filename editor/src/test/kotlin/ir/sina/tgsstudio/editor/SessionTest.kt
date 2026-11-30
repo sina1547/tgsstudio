@@ -220,13 +220,14 @@ class SessionTest {
 
     @Test fun copyAndPasteNestedLayerAsChildUsesNewParentAndKeepsDescendants() {
         val doc = Creator.blankDocument("Nested layer clipboard")
-        val parentA = Creator.shapeLayer(doc, doc.root.arr("layers"), "Parent A", 100.0, 100.0, Creator.group("A", Creator.rectItem(20.0, 20.0)))
-        val parentB = Creator.shapeLayer(doc, doc.root.arr("layers"), "Parent B", 140.0, 140.0, Creator.group("B", Creator.ellipseItem(20.0, 20.0)))
-        val child = Creator.shapeLayer(doc, doc.root.arr("layers"), "Child", 160.0, 160.0, Creator.group("Child", Creator.ellipseItem(12.0, 12.0)))
-        val grandchild = Creator.shapeLayer(doc, doc.root.arr("layers"), "Grandchild", 180.0, 180.0, Creator.group("Grandchild", Creator.rectItem(8.0, 8.0)))
+        val layers = doc.root.arr("layers")
+        val parentA = Creator.shapeLayer(doc, layers, "Parent A", 100.0, 100.0, Creator.group("A", Creator.rectItem(20.0, 20.0)))
         Creator.insertLayer(doc, null, parentA)
+        val parentB = Creator.shapeLayer(doc, layers, "Parent B", 140.0, 140.0, Creator.group("B", Creator.ellipseItem(20.0, 20.0)))
         Creator.insertLayer(doc, null, parentB)
+        val child = Creator.shapeLayer(doc, layers, "Child", 160.0, 160.0, Creator.group("Child", Creator.ellipseItem(12.0, 12.0)))
         Creator.insertLayer(doc, null, child)
+        val grandchild = Creator.shapeLayer(doc, layers, "Grandchild", 180.0, 180.0, Creator.group("Grandchild", Creator.rectItem(8.0, 8.0)))
         Creator.insertLayer(doc, null, grandchild)
         val session = EditorSession(doc)
         // insertLayer inserts at the top, so document order is the reverse of insertion order.
