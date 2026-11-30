@@ -2,6 +2,7 @@ package ir.sina.tgsstudio.ui
 
 import android.app.Activity
 import android.graphics.BitmapFactory
+import android.provider.OpenableColumns
 import android.util.Base64
 import android.content.Context
 import android.content.ContextWrapper
@@ -90,8 +91,30 @@ private fun parseSvgPathReplacementChoices(svg: String): List<SvgPathReplacement
         }
     }
 
+private fun mediaDisplayName(context: Context, uri: android.net.Uri, mime: String): String {
+    val queried = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()
+    val raw = queried ?: uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "Media"
+    if (raw.contains('.')) return raw
+    val extension = when (mime) {
+        "image/png" -> "png"
+        "image/jpeg" -> "jpg"
+        "image/webp" -> "webp"
+        "image/gif" -> "gif"
+        "video/mp4" -> "mp4"
+        "video/webm" -> "webm"
+        "audio/mpeg" -> "mp3"
+        else -> ""
+    }
+    return if (extension.isEmpty()) raw else "$raw.$extension"
+}
+
 private suspend fun readRasterFrame(context: Context, uri: android.net.Uri): RasterFrameAsset {
-    val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "frame.png"
+    val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+    val name = mediaDisplayName(context, uri, mime)
     val bytes = withContext(Dispatchers.IO) {
         context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read PNG sequence frame.")
     }
@@ -314,8 +337,8 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             } else {
             uris.forEach { uri ->
                 runCatching {
-                    val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "Media"
                     val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+                    val name = mediaDisplayName(context, uri, mime)
                     when {
                         name.endsWith(".svg", true) || mime.contains("svg") -> {
                             val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream") }
