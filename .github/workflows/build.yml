@@ -38,7 +38,7 @@ jobs:
           echo "Building TGS Studio v$VERSION_NAME (versionCode $VERSION_CODE)"
 
       - name: Unit tests and debug APK
-        run: gradle --no-daemon --stacktrace :document:test :parser:test :renderer:test :editor:test :export:test :app:assembleDebug
+        run: gradle --no-daemon --stacktrace :document:test :parser:test :renderer:test :editor:test :export:test :app:test :app:assembleDebug
 
       # Verify FFmpegKit runtime and the encoders used by animated exports.
       # libvpx/libwebp are statically linked into libavcodec.so in this package.
