@@ -580,13 +580,18 @@ class EditorSession(val doc: LottieDocument) {
         return if (index.layerRaw(ref) != null) LayerTarget(ref).also { select(listOf(it)) } else null
     }
 
-    /** Replaces only the path geometry/keyframes; destination group transforms and paint styles remain intact. */
+    /** Replaces only path geometry; destination paint styling and group/object transforms remain intact. */
     fun replacePathGeometry(target: ShapeRef, source: ShapeRef): Boolean {
-        val destination = index.shapeRaw(target)?.takeIf { it.string("ty") == "sh" } ?: return false
         val origin = index.shapeRaw(source)?.takeIf { it.string("ty") == "sh" } ?: return false
         val geometry = origin.obj("ks")?.deepCopy() ?: return false
+        return replacePathGeometry(target, geometry)
+    }
+
+    /** Replaces a path with geometry imported from an external SVG without changing destination styling. */
+    fun replacePathGeometry(target: ShapeRef, geometry: JsonObj): Boolean {
+        index.shapeRaw(target)?.takeIf { it.string("ty") == "sh" } ?: return false
         edit("Replace path geometry") {
-            index.shapeRaw(target)?.let { it["ks"] = geometry }
+            index.shapeRaw(target)?.let { it["ks"] = geometry.deepCopy() }
         }
         select(listOf(ShapeTarget(target)))
         return true
