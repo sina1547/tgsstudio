@@ -233,6 +233,27 @@ private fun AppearanceSection(state: EditorState, t: Target) {
         Labeled(tr("Opacity", "شفافیت")) {
             StepperField(v.opacity, { state.act { setOpacity(t, it) } }, Modifier.fillMaxWidth(), decimals = 0, suffix = "%", step = 1.0, min = 0.0, max = 100.0)
         }
+
+        if (t is LayerTarget) {
+            val modes = listOf(
+                "Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten",
+                "Color Dodge", "Color Burn", "Hard Light", "Soft Light",
+                "Difference", "Exclusion", "Hue", "Saturation", "Color", "Luminosity",
+            )
+            val active = state.session.layerBlendMode(t.layer)
+            Section(tr("Blending mode", "حالت ترکیب"), defaultOpen = false) {
+                modes.forEachIndexed { index, name ->
+                    if (index % 2 == 0) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SmallButton(name, { state.act { setLayerBlendMode(t.layer, index) } }, primary = active == index)
+                            if (index + 1 < modes.size) {
+                                SmallButton(modes[index + 1], { state.act { setLayerBlendMode(t.layer, index + 1) } }, primary = active == index + 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tr("Fill", "پرکننده"), color = StudioColors.TextMuted, fontSize = 13.sp, modifier = Modifier.weight(1f))
             if (fill == null) SmallButton(tr("Add fill", "افزودن پرکننده"), { state.act { setFillColor(t, Rgba(0.12, 0.48, 1.0, 1.0)) } }, ic = Ic.Add)
