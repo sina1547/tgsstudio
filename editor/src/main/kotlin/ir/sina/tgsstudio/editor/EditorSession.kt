@@ -27,6 +27,15 @@ data class WriteOn(val startFrame: Double, val frames: Double, val easing: Easin
 
 data class LayerTiming(val inPoint: Double, val outPoint: Double, val startTime: Double, val stretch: Double)
 
+data class RasterFrameAsset(
+    val name: String,
+    val mime: String,
+    val width: Int,
+    val height: Int,
+    val base64: String,
+    val durationFrames: Int = 1,
+)
+
 class EditorSession(val doc: LottieDocument) {
     val history = History(doc.root)
     val index: DocIndex get() = DocIndex(doc)
@@ -817,6 +826,66 @@ class EditorSession(val doc: LottieDocument) {
             putInt("st", 0); putInt("bm", 0); putInt("sw", width); putInt("sh", height)
         }
         edit("Import image") { assets.items.add(asset); doc.root.arr("layers")?.items?.add(0, layer) }
+        val ref = LayerRef(null, 0)
+        return LayerTarget(ref).also { select(listOf(it)) }
+    }
+
+    /** Adds PNG/GIF/WebP frames as a single precomposition layer with per-frame timing. */
+    fun addImageSequence(name: String, frames: List<RasterFrameAsset>): LayerTarget? {
+        require(frames.size in 2..600) { "Image sequence must contain between 2 and 600 frames." }
+        require(frames.all { it.width > 0 && it.height > 0 && it.base64.isNotBlank() && it.mime.startsWith("image/") }) {
+            "Image sequence contains an invalid frame."
+        }
+        val totalFrames = frames.sumOf { it.durationFrames.coerceAtLeast(1) }
+        require(totalFrames <= 1800) { "Image sequence is longer than 1800 composition frames." }
+        val assets = doc.root.arr("assets") ?: JsonArr().also { doc.root["assets"] = it }
+        val compId = "sina_sequence_" + java.util.UUID.randomUUID().toString().replace("-", "")
+        val compWidth = frames.maxOf { it.width }
+        val compHeight = frames.maxOf { it.height }
+        val imageAssets = ArrayList<JsonObj>()
+        val innerLayers = JsonArr()
+        var cursor = 0
+        frames.forEachIndexed { index, frameAsset ->
+            val imageId = compId + "_frame_" + index
+            imageAssets += JsonObj().apply {
+                putString("id", imageId); putInt("w", frameAsset.width); putInt("h", frameAsset.height)
+                putString("u", ""); putString("p", "data:${frameAsset.mime};base64,${frameAsset.base64}"); putInt("e", 1)
+            }
+            val fit = minOf(compWidth.toDouble() / frameAsset.width, compHeight.toDouble() / frameAsset.height)
+            val transform = Creator.defaultKs(compWidth / 2.0, compHeight / 2.0).also {
+                it["a"] = JsonParser.parse("""{"a":0,"k":[${frameAsset.width / 2.0},${frameAsset.height / 2.0},0]}""") as JsonObj
+                it["s"] = JsonParser.parse("""{"a":0,"k":[${fit * 100.0},${fit * 100.0},100]}""") as JsonObj
+            }
+            val duration = frameAsset.durationFrames.coerceAtLeast(1)
+            innerLayers.items.add(JsonObj().apply {
+                putInt("ddd", 0); putInt("ind", index + 1); putInt("ty", 2)
+                putString("nm", frameAsset.name.ifBlank { "Frame ${index + 1}" }); putInt("sr", 1); putString("refId", imageId)
+                this["ks"] = transform; putInt("ao", 0); putInt("ip", cursor); putInt("op", cursor + duration)
+                putInt("st", 0); putInt("bm", 0); putInt("sw", frameAsset.width); putInt("sh", frameAsset.height)
+            })
+            cursor += duration
+        }
+        val precomp = JsonObj().apply {
+            putString("id", compId); putString("nm", name); putInt("w", compWidth); putInt("h", compHeight)
+            putDouble("fr", doc.frameRate); putInt("ip", 0); putInt("op", totalFrames); this["layers"] = innerLayers
+        }
+        val fit = minOf(doc.width.toDouble() / compWidth, doc.height.toDouble() / compHeight, 1.0)
+        val outerTransform = Creator.defaultKs(doc.width / 2.0, doc.height / 2.0).also {
+            it["a"] = JsonParser.parse("""{"a":0,"k":[${compWidth / 2.0},${compHeight / 2.0},0]}""") as JsonObj
+            it["s"] = JsonParser.parse("""{"a":0,"k":[${fit * 100.0},${fit * 100.0},100]}""") as JsonObj
+        }
+        val outerLayer = JsonObj().apply {
+            putInt("ddd", 0); putInt("ind", Creator.nextIndex(doc.root.arr("layers"))); putInt("ty", 0)
+            putString("nm", name); putInt("sr", 1); putString("refId", compId)
+            this["ks"] = outerTransform; putInt("ao", 0); putDouble("ip", doc.inPoint)
+            putDouble("op", doc.inPoint + totalFrames); putDouble("st", doc.inPoint); putInt("bm", 0)
+        }
+        edit("Import image sequence") {
+            imageAssets.forEach { assets.items.add(it) }
+            assets.items.add(precomp)
+            doc.root.arr("layers")?.items?.add(0, outerLayer)
+            doc.outPoint = maxOf(doc.outPoint, doc.inPoint + totalFrames)
+        }
         val ref = LayerRef(null, 0)
         return LayerTarget(ref).also { select(listOf(it)) }
     }
