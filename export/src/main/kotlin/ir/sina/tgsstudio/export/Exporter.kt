@@ -169,12 +169,11 @@ object Exporter {
     }
 
     private fun absoluteSceneLayer(layer: SceneLayer, parentMatrix: Affine): SceneLayer {
+        // Only the selected layer is detached from its original parent chain. Its children
+        // remain in their own composition space because SceneSvg nests them under this matrix.
         val matrix = parentMatrix * layer.matrix
-        val children = layer.children.map { absoluteSceneLayer(it, matrix) }
-        val matte = layer.matte?.let {
-            Matte(it.inverted, absoluteSceneLayer(it.layer, parentMatrix), it.luma)
-        }
-        return SceneLayer(layer.ref, layer.name, matrix, layer.opacity, layer.items, children, layer.masks, matte, layer.blendMode)
+        val matte = layer.matte?.let { Matte(it.inverted, it.layer, it.luma) }
+        return SceneLayer(layer.ref, layer.name, matrix, layer.opacity, layer.items, layer.children, layer.masks, matte, layer.blendMode)
     }
 
     /** Compressed size in bytes, for the size meter. */
