@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.LruCache
@@ -124,7 +125,7 @@ private fun DrawScope.drawLayerBody(l: SceneLayer) {
         val body: DrawScope.() -> Unit = {
             l.imageData?.let { data ->
                 val bitmap = EmbeddedImageCache.get(data)
-                if (bitmap != null) drawImage(bitmap, dstOffset = Offset.Zero, dstSize = IntSize(l.imageWidth.coerceAtLeast(1), l.imageHeight.coerceAtLeast(1)))
+                if (bitmap != null) drawImage(bitmap, dstOffset = IntOffset.Zero, dstSize = IntSize(l.imageWidth.coerceAtLeast(1), l.imageHeight.coerceAtLeast(1)))
             }
             for (item in l.items) drawItem(item)
             for (child in l.children) drawSceneLayer(child)

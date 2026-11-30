@@ -59,16 +59,20 @@ object AnimationExporter {
         if (height % 2 != 0) height--
 
         val workDir = File(context.cacheDir, "tgs-animation-${System.currentTimeMillis()}").apply { mkdirs() }
+        var fallbackRenderer: LottieFrameRenderer? = null
         try {
             val builder = SceneBuilder(doc)
             val mp4Background = documentBackground(doc)
             for (index in 0 until frameCount) {
                 val frame = (doc.inPoint + index * sourceFps / fps).coerceAtMost(doc.outPoint - 0.0001)
                 val scene = builder.build(frame)
-                require(scene.unsupported.isEmpty()) {
-                    "Cannot render this animation yet: ${scene.unsupported.sorted().joinToString(", ")}."
+                val background = if (output == AnimationOutput.MP4) mp4Background else null
+                val image = if (scene.unsupported.isEmpty()) {
+                    renderFrame(scene, width, height, background, doc.width, doc.height)
+                } else {
+                    val renderer = fallbackRenderer ?: LottieFrameRenderer(doc, width, height).also { fallbackRenderer = it }
+                    renderer.render(frame, background)
                 }
-                val image = renderFrame(scene, width, height, if (output == AnimationOutput.MP4) mp4Background else null, doc.width, doc.height)
                 val frameFile = File(workDir, String.format(Locale.US, "frame-%06d.png", index))
                 check(frameFile.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }) { "Could not write frame $index." }
                 image.recycle()
