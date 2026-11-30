@@ -229,17 +229,18 @@ class SessionTest {
         Creator.insertLayer(doc, null, child)
         Creator.insertLayer(doc, null, grandchild)
         val session = EditorSession(doc)
-        val a = LayerRef(null, 0)
-        val b = LayerRef(null, 1)
-        val c = LayerRef(null, 2)
-        val d = LayerRef(null, 3)
-        assertTrue(session.setParent(listOf(c), a).refused == null)
-        assertTrue(session.setParent(listOf(d), c).refused == null)
+        // insertLayer inserts at the top, so document order is the reverse of insertion order.
+        val parentARef = LayerRef(null, 3)
+        val parentBRef = LayerRef(null, 2)
+        val childRef = LayerRef(null, 1)
+        val grandchildRef = LayerRef(null, 0)
+        assertTrue(session.setParent(listOf(childRef), parentARef).refused == null)
+        assertTrue(session.setParent(listOf(grandchildRef), childRef).refused == null)
 
-        assertTrue(session.copyLayer(c))
-        val pasted = session.pasteLayerAsChild(b)!!
-        val pastedGrandchild = LayerRef(null, pasted.index + 1)
-        assertEquals(b, session.parentOf(pasted))
+        assertTrue(session.copyLayer(childRef))
+        val pasted = session.pasteLayerAsChild(parentBRef)!!
+        val pastedGrandchild = LayerRef(null, pasted.index - 1)
+        assertEquals(parentBRef, session.parentOf(pasted))
         assertEquals(pasted, session.parentOf(pastedGrandchild))
         assertEquals("Child copy", session.index.layerRaw(pasted)!!.string("nm"))
         assertEquals("Grandchild", session.index.layerRaw(pastedGrandchild)!!.string("nm"))
