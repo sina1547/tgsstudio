@@ -394,6 +394,15 @@ class EditorSession(val doc: LottieDocument) {
     fun maskInversions(ref: LayerRef): List<Boolean> =
         index.layerRaw(ref)?.arr("masksProperties")?.items?.filterIsInstance<JsonObj>()?.map { it.bool("inv") ?: false }.orEmpty()
 
+    fun maskModes(ref: LayerRef): List<String> =
+        index.layerRaw(ref)?.arr("masksProperties")?.items?.filterIsInstance<JsonObj>()?.map { it.string("mode") ?: "a" }.orEmpty()
+
+    fun setMaskMode(ref: LayerRef, maskIndex: Int, mode: String) = edit("Mask mode") {
+        if (mode !in setOf("a", "s", "i")) return@edit
+        val mask = index.layerRaw(ref)?.arr("masksProperties")?.items?.getOrNull(maskIndex) as? JsonObj ?: return@edit
+        mask.putString("mode", mode)
+    }
+
     fun setMaskInverted(ref: LayerRef, maskIndex: Int, inverted: Boolean) = edit("Invert mask") {
         val mask = index.layerRaw(ref)?.arr("masksProperties")?.items?.getOrNull(maskIndex) as? JsonObj ?: return@edit
         mask.putBool("inv", inverted)
