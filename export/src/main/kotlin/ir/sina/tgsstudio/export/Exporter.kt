@@ -49,11 +49,14 @@ object Exporter {
         val source = DocIndex(doc)
         require(source.layerRaw(selected) != null) { "Selected layer no longer exists" }
         val keep = linkedMapOf<String?, MutableSet<Int>>()
+        val renderContent = linkedMapOf<String?, MutableSet<Int>>()
         val expandedDescendants = linkedSetOf<LayerRef>()
 
-        fun include(ref: LayerRef, descendants: Boolean = false) {
+        fun include(ref: LayerRef, descendants: Boolean = false, content: Boolean = false) {
             val indices = keep.getOrPut(ref.scope) { linkedSetOf() }
-            if (!indices.add(ref.index) && !descendants) return
+            val added = indices.add(ref.index)
+            if (content) renderContent.getOrPut(ref.scope) { linkedSetOf() }.add(ref.index)
+            if (!added && !descendants) return
             if (descendants && !expandedDescendants.add(ref)) return
             val layers = source.layerArray(ref.scope) ?: return
             val raw = layers.items.getOrNull(ref.index) as? JsonObj ?: return
@@ -62,19 +65,19 @@ object Exporter {
                 val parentIndex = layers.items.indexOfFirst { (it as? JsonObj)?.int("ind") == parentId }
                 if (parentIndex >= 0) include(LayerRef(ref.scope, parentIndex))
             }
-            if ((raw.int("tt") ?: 0) != 0 && ref.index > 0) include(LayerRef(ref.scope, ref.index - 1))
-            if (raw.int("td") == 1 && ref.index + 1 < layers.items.size) include(LayerRef(ref.scope, ref.index + 1))
+            if ((raw.int("tt") ?: 0) != 0 && ref.index > 0) include(LayerRef(ref.scope, ref.index - 1), content = true)
+            if (raw.int("td") == 1 && ref.index + 1 < layers.items.size) include(LayerRef(ref.scope, ref.index + 1), content = true)
             if (descendants) {
                 val ownId = raw.int("ind")
                 if (ownId != null) {
                     layers.items.forEachIndexed { index, value ->
-                        if ((value as? JsonObj)?.int("parent") == ownId) include(LayerRef(ref.scope, index), true)
+                        if ((value as? JsonObj)?.int("parent") == ownId) include(LayerRef(ref.scope, index), descendants = true, content = content)
                     }
                 }
             }
         }
 
-        include(selected, descendants = true)
+        include(selected, descendants = true, content = true)
         var current = selected
         while (current.scope != null) {
             val owner = source.allLayerRefs().firstOrNull { ref ->
@@ -105,7 +108,10 @@ object Exporter {
                 val assetLayers = asset.arr("layers") ?: continue
                 val indices = keep.getOrPut(id) { linkedSetOf() }
                 if (id != selected.scope && indices.size < assetLayers.items.size) {
-                    assetLayers.items.indices.forEach { indices += it }
+                    assetLayers.items.indices.forEach { index ->
+                        indices += index
+                        renderContent.getOrPut(id) { linkedSetOf() }.add(index)
+                    }
                     changed = true
                 }
             }
@@ -124,6 +130,20 @@ object Exporter {
             array.items.addAll(retained)
         }
         keep.forEach { (scope, indices) -> filterLayers(scope, indices) }
+        keep.forEach { (scope, indices) ->
+            val contentIndices = renderContent[scope].orEmpty()
+            val copiedLayers = if (scope == null) root.arr("layers") else
+                root.arr("assets")?.items?.filterIsInstance<JsonObj>()?.firstOrNull { it.string("id") == scope }?.arr("layers")
+            indices.forEachIndexed { filteredIndex, originalIndex ->
+                if (originalIndex !in contentIndices) {
+                    val layer = copiedLayers?.items?.getOrNull(filteredIndex) as? JsonObj
+                    if (layer != null && layer.int("ty") != 0 && layer.int("ty") != 3) {
+                        layer.putInt("ty", 3)
+                        listOf("shapes", "refId", "sc", "sw", "sh", "ef", "t").forEach(layer::remove)
+                    }
+                }
+            }
+        }
         root.arr("assets")?.let { array ->
             val retained = array.items.filter { value ->
                 val id = (value as? JsonObj)?.string("id")
