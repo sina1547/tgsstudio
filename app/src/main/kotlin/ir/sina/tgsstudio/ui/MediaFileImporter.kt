@@ -74,7 +74,7 @@ internal object MediaFileImporter {
         val extension = name.substringAfterLast('.', "").lowercase()
         require(extension in allowed) { "Unsupported media extension: $extension" }
         val directory = File(context.filesDir, "media").apply { mkdirs() }
-        val target = File(directory, "media_\${UUID.randomUUID()}.$extension")
+        val target = File(directory, "media_" + UUID.randomUUID().toString() + ".$extension")
         try {
             val input = context.contentResolver.openInputStream(uri) ?: error("Could not open the selected media file.")
             input.use { source ->
