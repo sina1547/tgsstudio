@@ -78,6 +78,8 @@ object Exporter {
         }
 
         include(selected, descendants = true, content = true)
+        val constrainedScopes = linkedSetOf<String>()
+        selected.scope?.let(constrainedScopes::add)
         var current = selected
         while (current.scope != null) {
             val owner = source.allLayerRefs().firstOrNull { ref ->
@@ -91,8 +93,7 @@ object Exporter {
 
         val assets = doc.root.arr("assets")?.items?.filterIsInstance<JsonObj>().orEmpty()
         val requiredAssets = linkedSetOf<String>()
-        val constrainedScopes = linkedSetOf<String>()
-        selected.scope?.let { constrainedScopes.add(it); requiredAssets.add(it) }
+        selected.scope?.let(requiredAssets::add)
         fun collectAssetRefs() {
             keep.forEach { (scope, indices) ->
                 val layers = source.layerArray(scope) ?: return@forEach
