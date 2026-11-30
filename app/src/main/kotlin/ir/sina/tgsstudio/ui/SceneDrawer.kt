@@ -6,6 +6,8 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
@@ -54,31 +56,75 @@ fun DrawScope.drawScene(scene: Scene) {
 }
 
 private fun DrawScope.drawSceneLayer(l: SceneLayer) {
-    val needsLayer = l.opacity < 0.999 || l.matte != null
+    val needsLayer = l.opacity < 0.999 || l.matte != null || l.blendMode != 0
     if (!needsLayer) { drawLayerBody(l); return }
     drawIntoCanvas { canvas ->
-        canvas.saveLayer(BIG, Paint().apply { alpha = l.opacity.toFloat().coerceIn(0f, 1f) })
+        canvas.saveLayer(BIG, Paint().apply {
+            alpha = l.opacity.toFloat().coerceIn(0f, 1f)
+            blendMode = l.blendMode.toComposeBlendMode()
+        })
         drawLayerBody(l)
         l.matte?.let { m ->
-            canvas.saveLayer(BIG, Paint().apply { blendMode = if (m.inverted) BlendMode.DstOut else BlendMode.DstIn })
-            drawLayerBody(m.layer)
+            canvas.saveLayer(BIG, Paint().apply {
+                blendMode = if (m.inverted) BlendMode.DstOut else BlendMode.DstIn
+                if (m.luma) colorFilter = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+                    1f, 0f, 0f, 0f, 0f,
+                    0f, 1f, 0f, 0f, 0f,
+                    0f, 0f, 1f, 0f, 0f,
+                    0.2126f, 0.7152f, 0.0722f, 0f, 0f,
+                )))
+            })
+            drawSceneLayer(m.layer)
             canvas.restore()
         }
         canvas.restore()
     }
 }
 
+private fun Int.toComposeBlendMode(): BlendMode = when (this) {
+    1 -> BlendMode.Multiply
+    2 -> BlendMode.Screen
+    3 -> BlendMode.Overlay
+    4 -> BlendMode.Darken
+    5 -> BlendMode.Lighten
+    6 -> BlendMode.ColorDodge
+    7 -> BlendMode.ColorBurn
+    8 -> BlendMode.Hardlight
+    9 -> BlendMode.Softlight
+    10 -> BlendMode.Difference
+    11 -> BlendMode.Exclusion
+    12 -> BlendMode.Hue
+    13 -> BlendMode.Saturation
+    14 -> BlendMode.Color
+    15 -> BlendMode.Luminosity
+    else -> BlendMode.SrcOver
+}
+
 private fun DrawScope.drawLayerBody(l: SceneLayer) {
     withTransform({ transform(l.matrix.toMatrix()) }) {
-        val add = l.masks.filter { !it.inverted }
-        val inv = l.masks.filter { it.inverted }
         val body: DrawScope.() -> Unit = {
             for (item in l.items) drawItem(item)
             for (child in l.children) drawSceneLayer(child)
         }
         var content: DrawScope.() -> Unit = body
-        if (add.isNotEmpty()) { val clip = add.flatMap { it.contours }.toPath(); val inner = content; content = { clipPath(clip) { inner() } } }
-        for (m in inv) { val clip = m.contours.toPath(); val inner = content; content = { clipPath(clip, ClipOp.Difference) { inner() } } }
+        val additive = l.masks.filter { it.mode == "a" && !it.inverted }
+        if (additive.isNotEmpty()) {
+            val clip = additive.flatMap { it.contours }.toPath()
+            val inner = content
+            content = { clipPath(clip) { inner() } }
+        }
+        l.masks.filterNot { it in additive }.forEach { mask ->
+            val clip = mask.contours.toPath()
+            val op = when {
+                mask.mode == "i" && !mask.inverted -> ClipOp.Intersect
+                mask.mode in setOf("s", "f") && !mask.inverted -> ClipOp.Difference
+                mask.mode == "a" && mask.inverted -> ClipOp.Difference
+                mask.mode in setOf("s", "f") && mask.inverted -> ClipOp.Intersect
+                else -> ClipOp.Difference
+            }
+            val inner = content
+            content = { clipPath(clip, op) { inner() } }
+        }
         content()
     }
 }

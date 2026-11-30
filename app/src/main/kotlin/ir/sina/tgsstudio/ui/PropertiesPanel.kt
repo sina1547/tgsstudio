@@ -120,7 +120,10 @@ fun PropertiesPanel(state: EditorState) {
                 "effects" -> EffectsSection(state, target)
                 "path" -> {
                     PathSection(state, target)
-                    if (target is LayerTarget) MaskSection(state, target)
+                    if (target is LayerTarget) {
+                        MaskSection(state, target)
+                        TrackMatteSection(state, target)
+                    }
                 }
                 else -> TransformSection(state, target)
             }
@@ -131,34 +134,79 @@ fun PropertiesPanel(state: EditorState) {
 @Composable
 private fun MaskSection(state: EditorState, target: LayerTarget) {
     val masks = state.session.maskInversions(target.layer)
-    val selectedPath = state.session.selection.filterIsInstance<ShapeTarget>()
-        .firstOrNull { it.layer == target.layer && it.ref.path.size == 1 }
+    val modes = state.session.maskModes(target.layer)
+    val selectedPaths = state.session.selection.filterIsInstance<ShapeTarget>()
+        .filter { it.layer == target.layer && it.ref.path.size == 1 }
+        .map { it.ref }
     Section(tr("Masks", "ماسک‌ها"), defaultOpen = false) {
         SmallButton(
-            tr("Create from selected path", "ساخت از مسیر انتخاب‌شده"),
+            tr("Create from selected paths", "ساخت از مسیرهای انتخاب‌شده"),
             {
-                val ok = selectedPath?.let { state.act { addMaskFromPath(target.layer, it.ref) } } ?: false
-                state.message = if (ok) (if (state.isFa) "ماسک ساخته شد" else "Mask created") else (if (state.isFa) "یک مسیر مستقیم از همین لایه انتخاب کنید" else "Select a top-level path in this layer")
+                val ok = state.act { addMasksFromPaths(target.layer, selectedPaths) }
+                state.message = if (ok) (if (state.isFa) "${selectedPaths.size} ماسک ساخته شد" else "${selectedPaths.size} masks created") else (if (state.isFa) "یک یا چند مسیر مستقیم از همین لایه انتخاب کنید" else "Select one or more top-level paths in this layer")
             },
-            enabled = selectedPath != null,
+            enabled = selectedPaths.isNotEmpty(),
             ic = Ic.Add,
         )
         if (masks.isEmpty()) {
             Text(tr("No masks in this layer.", "این لایه ماسکی ندارد."), color = StudioColors.TextMuted, fontSize = 12.sp)
         } else {
             masks.forEachIndexed { index, inverted ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${tr("Mask", "ماسک")} ${index + 1}", color = StudioColors.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    Text(tr("Invert", "معکوس"), color = StudioColors.TextMuted, fontSize = 11.sp)
-                    Switch(
-                        checked = inverted,
-                        onCheckedChange = { state.act { setMaskInverted(target.layer, index, it) } },
-                        colors = SwitchDefaults.colors(checkedThumbColor = StudioColors.Accent),
-                    )
-                    IconBtn(Ic.Trash, { state.act { removeMask(target.layer, index) } }, size = 34.dp, iconSize = 17.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${tr("Mask", "ماسک")} ${index + 1}", color = StudioColors.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text(tr("Invert", "معکوس"), color = StudioColors.TextMuted, fontSize = 11.sp)
+                        Switch(
+                            checked = inverted,
+                            onCheckedChange = { state.act { setMaskInverted(target.layer, index, it) } },
+                            colors = SwitchDefaults.colors(checkedThumbColor = StudioColors.Accent),
+                        )
+                        IconBtn(Ic.Trash, { state.act { removeMask(target.layer, index) } }, size = 34.dp, iconSize = 17.dp)
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("a" to "Add", "s" to "Subtract", "i" to "Intersect", "f" to "Difference").forEach { (mode, label) ->
+                            SmallButton(label, { state.act { setMaskMode(target.layer, index, mode) } }, primary = modes.getOrNull(index) == mode)
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TrackMatteSection(state: EditorState, target: LayerTarget) {
+    val selected = state.session.selection.filterIsInstance<LayerTarget>().map { it.layer }.distinct()
+    val pair = selected.sortedBy { it.index }
+    val source = pair.getOrNull(0)
+    val destination = pair.getOrNull(1)
+    Section(tr("Track Matte", "ترک مت"), defaultOpen = false) {
+        Text(
+            tr("Select two adjacent layers: the upper layer is the matte source and the lower layer is the target.",
+               "دو لایهٔ مجاور انتخاب کنید: لایهٔ بالایی منبع مت و لایهٔ پایینی مقصد است."),
+            color = StudioColors.TextMuted, fontSize = 11.sp,
+        )
+        val valid = source != null && destination != null && source.scope == destination.scope && destination.index == source.index + 1
+        if (!valid) Text(tr("Select an adjacent layer pair.", "یک جفت لایهٔ مجاور انتخاب کنید."), color = StudioColors.Warning, fontSize = 11.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            SmallButton(tr("Alpha", "آلفا"), {
+                if (valid) state.act { setTrackMatte(destination!!, source!!, 1) }
+            }, enabled = valid)
+            SmallButton(tr("Alpha Inverted", "آلفا معکوس"), {
+                if (valid) state.act { setTrackMatte(destination!!, source!!, 2) }
+            }, enabled = valid)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            SmallButton(tr("Luma", "لوما"), {
+                if (valid) state.act { setTrackMatte(destination!!, source!!, 3) }
+            }, enabled = valid)
+            SmallButton(tr("Luma Inverted", "لوما معکوس"), {
+                if (valid) state.act { setTrackMatte(destination!!, source!!, 4) }
+            }, enabled = valid)
+        }
+        SmallButton(tr("Remove Track Matte", "حذف ترک مت"), {
+            state.act { clearTrackMatte(destination ?: target.layer) }
+        })
     }
 }
 
@@ -232,6 +280,27 @@ private fun AppearanceSection(state: EditorState, t: Target) {
     Section(tr("Appearance", "ظاهر")) {
         Labeled(tr("Opacity", "شفافیت")) {
             StepperField(v.opacity, { state.act { setOpacity(t, it) } }, Modifier.fillMaxWidth(), decimals = 0, suffix = "%", step = 1.0, min = 0.0, max = 100.0)
+        }
+
+        if (t is LayerTarget) {
+            val modes = listOf(
+                "Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten",
+                "Color Dodge", "Color Burn", "Hard Light", "Soft Light",
+                "Difference", "Exclusion", "Hue", "Saturation", "Color", "Luminosity",
+            )
+            val active = state.session.layerBlendMode(t.layer)
+            Section(tr("Blending mode", "حالت ترکیب"), defaultOpen = false) {
+                modes.forEachIndexed { index, name ->
+                    if (index % 2 == 0) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SmallButton(name, { state.act { setLayerBlendMode(t.layer, index) } }, primary = active == index)
+                            if (index + 1 < modes.size) {
+                                SmallButton(modes[index + 1], { state.act { setLayerBlendMode(t.layer, index + 1) } }, primary = active == index + 1)
+                            }
+                        }
+                    }
+                }
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tr("Fill", "پرکننده"), color = StudioColors.TextMuted, fontSize = 13.sp, modifier = Modifier.weight(1f))

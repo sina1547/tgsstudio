@@ -263,6 +263,41 @@ class EditorSession(val doc: LottieDocument) {
     fun rename(t: Target, name: String) = edit("Rename") { when (t) { is LayerTarget -> LayerOps.rename(index, t.layer, name); is ShapeTarget -> ShapeOps.rename(index, t.ref, name) } }
     fun setHidden(t: Target, hidden: Boolean) = edit("Visibility") { when (t) { is LayerTarget -> LayerOps.setHidden(index, t.layer, hidden); is ShapeTarget -> ShapeOps.setHidden(index, t.ref, hidden) } }
 
+    fun layerBlendMode(ref: LayerRef): Int = index.layerRaw(ref)?.int("bm")?.coerceIn(0, 15) ?: 0
+
+    fun setLayerBlendMode(ref: LayerRef, mode: Int) = edit("Layer blend mode") {
+        index.layerRaw(ref)?.putInt("bm", mode.coerceIn(0, 15))
+    }
+
+    /** Assigns an adjacent upper layer as the Lottie track-matte source. */
+    fun setTrackMatte(target: LayerRef, source: LayerRef, type: Int): Boolean {
+        if (target.scope != source.scope || source.index != target.index - 1 || type !in 1..4) return false
+        var applied = false
+        edit("Set track matte") {
+            val layers = index.layerArray(target.scope) ?: return@edit
+            val targetRaw = layers.items.getOrNull(target.index) as? JsonObj ?: return@edit
+            val sourceRaw = layers.items.getOrNull(source.index) as? JsonObj ?: return@edit
+            sourceRaw.putInt("td", 1)
+            targetRaw.putInt("tt", type)
+            applied = true
+        }
+        return applied
+    }
+
+    fun clearTrackMatte(target: LayerRef): Boolean {
+        var cleared = false
+        edit("Remove track matte") {
+            val layers = index.layerArray(target.scope) ?: return@edit
+            val raw = layers.items.getOrNull(target.index) as? JsonObj ?: return@edit
+            if ((raw.int("tt") ?: 0) != 0) {
+                raw.remove("tt")
+                (layers.items.getOrNull(target.index - 1) as? JsonObj)?.remove("td")
+                cleared = true
+            }
+        }
+        return cleared
+    }
+
     fun layerTiming(ref: LayerRef): LayerTiming? {
         val raw = index.layerRaw(ref) ?: return null
         return LayerTiming(raw.double("ip") ?: doc.inPoint, raw.double("op") ?: doc.outPoint, raw.double("st") ?: 0.0, (raw.double("sr") ?: 1.0).coerceAtLeast(0.01))
@@ -329,9 +364,44 @@ class EditorSession(val doc: LottieDocument) {
         return added
     }
 
+    /** Creates one Add mask per selected path in a single undoable operation. */
+    fun addMasksFromPaths(target: LayerRef, sources: List<ShapeRef>, inverted: Boolean = false): Boolean {
+        if (sources.isEmpty() || sources.any { it.layer != target || it.path.size != 1 }) return false
+        val paths = sources.map { source ->
+            val shape = index.shapeRaw(source)?.takeIf { it.string("ty") == "sh" } ?: return false
+            PathEdit.read(shape, Spaces.localFrame(index, target.scope, frame)) ?: return false
+        }
+        var added = false
+        edit("Create masks") {
+            val layer = index.layerRaw(target) ?: return@edit
+            val masks = layer.arr("masksProperties") ?: JsonArr().also { layer["masksProperties"] = it }
+            paths.forEach { path ->
+                val mask = obj(
+                    "mode" to str("a"),
+                    "pt" to staticPathProp(path),
+                    "o" to staticProp(100.0),
+                    "x" to staticProp(0.0),
+                    "nm" to str("Mask ${masks.items.size + 1}"),
+                ).also { it.putBool("inv", inverted) }
+                masks.items.add(mask)
+            }
+            added = true
+        }
+        return added
+    }
+
     /** Inversion flags for masks on a layer. Mask geometry stays in the original Lottie document tree. */
     fun maskInversions(ref: LayerRef): List<Boolean> =
         index.layerRaw(ref)?.arr("masksProperties")?.items?.filterIsInstance<JsonObj>()?.map { it.bool("inv") ?: false }.orEmpty()
+
+    fun maskModes(ref: LayerRef): List<String> =
+        index.layerRaw(ref)?.arr("masksProperties")?.items?.filterIsInstance<JsonObj>()?.map { it.string("mode") ?: "a" }.orEmpty()
+
+    fun setMaskMode(ref: LayerRef, maskIndex: Int, mode: String) = edit("Mask mode") {
+        if (mode !in setOf("a", "s", "i", "f")) return@edit
+        val mask = index.layerRaw(ref)?.arr("masksProperties")?.items?.getOrNull(maskIndex) as? JsonObj ?: return@edit
+        mask.putString("mode", mode)
+    }
 
     fun setMaskInverted(ref: LayerRef, maskIndex: Int, inverted: Boolean) = edit("Invert mask") {
         val mask = index.layerRaw(ref)?.arr("masksProperties")?.items?.getOrNull(maskIndex) as? JsonObj ?: return@edit
