@@ -361,7 +361,11 @@ fun EffectsPanel(state: EditorState) {
                     Switch(params.loop, { params = params.copy(loop = it) }, colors = SwitchDefaults.colors(checkedTrackColor = StudioColors.Accent))
                 }
                 if (kind.directional) {
-                    val labels = if (kind == EffectKind.ROTATE) listOf(tr("Anticlockwise", "پادساعتگرد"), tr("Clockwise", "ساعتگرد")) else listOf(tr("From left", "از چپ"), tr("From right", "از راست"), tr("From top", "از بالا"), tr("From bottom", "از پایین"))
+                    val labels = when (kind) {
+                        EffectKind.ROTATE -> listOf(tr("Anticlockwise", "پادساعتگرد"), tr("Clockwise", "ساعتگرد"))
+                        EffectKind.SWING -> listOf(tr("Swing left", "تاب به چپ"), tr("Swing right", "تاب به راست"))
+                        else -> listOf(tr("From left", "از چپ"), tr("From right", "از راست"), tr("From top", "از بالا"), tr("From bottom", "از پایین"))
+                    }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { labels.forEachIndexed { i, l -> Chip(l, params.direction == i) { params = params.copy(direction = i) } } }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
