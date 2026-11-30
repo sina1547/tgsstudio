@@ -815,7 +815,6 @@ class EditorSession(val doc: LottieDocument) {
             putString("nm", name.substringBeforeLast('.').ifBlank { "Image" }); putInt("sr", 1); putString("refId", id)
             this["ks"] = transform; putInt("ao", 0); putDouble("ip", doc.inPoint); putDouble("op", doc.outPoint)
             putInt("st", 0); putInt("bm", 0); putInt("sw", width); putInt("sh", height)
-            putDouble("op", minOf(doc.outPoint, doc.inPoint + durationUs / 1_000_000.0 * doc.frameRate))
         }
         edit("Import image") { assets.items.add(asset); doc.root.arr("layers")?.items?.add(0, layer) }
         val ref = LayerRef(null, 0)
@@ -842,6 +841,7 @@ class EditorSession(val doc: LottieDocument) {
             putString("nm", name.substringBeforeLast('.').ifBlank { "Video" }); putInt("sr", 1); putString("refId", id)
             this["ks"] = transform; putInt("ao", 0); putDouble("ip", doc.inPoint); putDouble("op", doc.outPoint)
             putInt("st", 0); putInt("bm", 0); putInt("sw", width); putInt("sh", height)
+            putDouble("op", minOf(doc.outPoint, doc.inPoint + durationUs / 1_000_000.0 * doc.frameRate))
         }
         edit("Import video") { assets.items.add(asset); doc.root.arr("layers")?.items?.add(0, layer) }
         val ref = LayerRef(null, 0)
