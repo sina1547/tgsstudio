@@ -47,6 +47,7 @@ import ir.sina.tgsstudio.editor.EffectNote
 import ir.sina.tgsstudio.editor.EffectParams
 import ir.sina.tgsstudio.editor.EffectPreset
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 import ir.sina.tgsstudio.editor.EffectResult
 
