@@ -3,6 +3,7 @@ package ir.sina.tgsstudio.editor
 import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.document.ShapeRef
 import ir.sina.tgsstudio.renderer.Rgba
+import ir.sina.tgsstudio.renderer.SceneBuilder
 import kotlin.test.*
 
 class SessionTest {
@@ -131,6 +132,36 @@ class SessionTest {
         assertEquals(layer.layer, LayerRef(null, 0))
         assertEquals(1, host.doc.precomps.single().layers.size)
         assertTrue(host.doc.precomps.single().id!!.startsWith("import_"))
+    }
+
+    @Test fun importedTgsMapsSourceFpsAndNonZeroInPointToHostTimeline() {
+        val imported = Creator.blankDocument("Timed sticker", frameRate = 30.0)
+        imported.root.putInt("ip", 12)
+        imported.root.putInt("op", 72)
+        val sourceLayer = Creator.shapeLayer(
+            imported, imported.root.arr("layers"), "Source artwork", 256.0, 256.0,
+            Creator.group("Artwork", Creator.rectItem(40.0, 40.0)),
+        ).also { it.putInt("ip", 12); it.putInt("op", 72) }
+        imported.root.arr("layers")!!.items.add(sourceLayer)
+
+        val host = session() // 60 FPS, in=0, out=180
+        val target = host.addTgsComposition(imported)!!
+        val layer = host.index.layerRaw(target.layer)!!
+
+        // 30 source frames per second in a 60 FPS host means 2 host frames per source frame.
+        assertEquals(2.0, layer.double("sr"))
+        assertEquals(-24.0, layer.double("st"))
+        assertEquals(0.0, layer.double("ip"))
+        assertEquals(120.0, layer.double("op"))
+
+        val precomp = host.doc.precomps.single()
+        assertEquals(12.0, precomp.layers.single().inPoint)
+        assertEquals(72.0, precomp.layers.single().outPoint)
+
+        // The native export scene must render the imported layer at host frame 0,
+        // then stop drawing it exactly at its mapped host out-point.
+        assertTrue(SceneBuilder(host.doc).build(0.0).layers.single().children.isNotEmpty())
+        assertTrue(SceneBuilder(host.doc).build(120.0).layers.isEmpty())
     }
 
     @Test fun reusesIdenticalEmbeddedImagesAcrossImportedTgsCompositions() {
