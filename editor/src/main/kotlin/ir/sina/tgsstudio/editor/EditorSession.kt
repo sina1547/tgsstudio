@@ -741,7 +741,7 @@ class EditorSession(val doc: LottieDocument) {
         val hostFps = doc.frameRate.takeIf { it.isFinite() && it > 0.0 } ?: sourceFps
         val timeStretch = (hostFps / sourceFps).takeIf { it.isFinite() && it > 0.0 } ?: 1.0
         val layerStart = doc.inPoint - imported.inPoint * timeStretch
-        val layerEnd = minOf(doc.outPoint, layerStart + (imported.outPoint - imported.inPoint).coerceAtLeast(0.0) * timeStretch)
+        val layerEnd = minOf(doc.outPoint, layerStart + imported.outPoint.coerceAtLeast(imported.inPoint) * timeStretch)
         val layer = JsonObj().apply {
             putInt("ddd", 0)
             putInt("ind", Creator.nextIndex(doc.root.arr("layers")))
