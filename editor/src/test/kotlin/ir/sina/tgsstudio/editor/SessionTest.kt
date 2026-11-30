@@ -172,6 +172,26 @@ class SessionTest {
         assertNotEquals(session.index.shapeRaw(sourceRef)!!.obj("ks"), session.index.shapeRaw(targetRef)!!.obj("ks"))
     }
 
+    @Test fun replacesPathGeometryFromExternalSvgAndKeepsDestinationAppearance() {
+        val doc = Creator.blankDocument("External SVG path")
+        val original = ir.sina.tgsstudio.renderer.Bezier(false, doubleArrayOf(0.0, 0.0, 12.0, 0.0), DoubleArray(4), DoubleArray(4))
+        val imported = ir.sina.tgsstudio.renderer.Bezier(true, doubleArrayOf(0.0, 0.0, 24.0, 0.0, 24.0, 24.0), DoubleArray(6), DoubleArray(6))
+        val layer = Creator.shapeLayer(doc, doc.root.arr("layers"), "Destination", 128.0, 128.0,
+            Creator.group("Destination group", Creator.pathItem(original, "Keep this name"), Creator.fill(Rgba(1.0, 0.0, 0.0, 1.0))))
+        Creator.insertLayer(doc, null, layer)
+        val session = EditorSession(doc)
+        val target = ShapeRef(LayerRef(null, 0), listOf(0, 0))
+        val incomingGeometry = Creator.pathItem(imported, "Imported SVG path").obj("ks")!!
+        val fillBefore = session.index.shapeRaw(ShapeRef(target.layer, listOf(0, 1)))!!.obj("c")!!.toString()
+
+        assertTrue(session.replacePathGeometry(target, incomingGeometry))
+        assertEquals("Keep this name", session.index.shapeRaw(target)!!.string("nm"))
+        assertEquals(incomingGeometry, session.index.shapeRaw(target)!!.obj("ks"))
+        assertEquals(fillBefore, session.index.shapeRaw(ShapeRef(target.layer, listOf(0, 1)))!!.obj("c")!!.toString())
+        session.undo()
+        assertNotEquals(incomingGeometry, session.index.shapeRaw(target)!!.obj("ks"))
+    }
+
     @Test fun everythingSurvivesTgsRoundTrip() {
         val s = session(); s.addRect(100.0, 100.0, 40.0, 40.0); s.addStar(300.0, 300.0, 50.0)
         val bytes = ir.sina.tgsstudio.parser.TgsCodec.writeTgs(s.doc)
