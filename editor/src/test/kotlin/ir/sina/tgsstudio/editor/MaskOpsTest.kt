@@ -17,6 +17,26 @@ class MaskOpsTest {
         assertEquals(emptyList(), session.maskInversions(ref))
     }
 
+    @Test fun layerBlendModeAndTrackMatteAreUndoable() {
+        val top = layerJson(1, "Matte", ks())
+        val bottom = layerJson(2, "Target", ks())
+        val session = EditorSession(docOf("[$top,$bottom]"))
+        val source = LayerRef(null, 0)
+        val target = LayerRef(null, 1)
+
+        session.setLayerBlendMode(target, 2)
+        assertEquals(2, session.layerBlendMode(target))
+        session.undo()
+        assertEquals(0, session.layerBlendMode(target))
+
+        assertEquals(true, session.setTrackMatte(target, source, 3))
+        assertEquals(3, session.index.layerRaw(target)?.int("tt"))
+        assertEquals(1, session.index.layerRaw(source)?.int("td"))
+        session.undo()
+        assertEquals(null, session.index.layerRaw(target)?.int("tt"))
+        assertEquals(null, session.index.layerRaw(source)?.int("td"))
+    }
+
     @Test fun maskInversionAndRemovalAreUndoable() {
         val masks = """ ,"masksProperties":[{"mode":"a","inv":false},{"mode":"a","inv":true}] """
         val doc = docOf("[${layerJson(1, "Masked", ks(), extra = masks)}]")
