@@ -330,12 +330,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             title = { Text(tr("Choose SVG paths", "انتخاب مسیرهای SVG"), color = StudioColors.TextPrimary) },
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Row(
-                        Modifier.fillMaxWidth().clickable {
-                            svgPathReplaceSelection = if (selectedCount == svgPathReplaceChoices.size) emptySet() else svgPathReplaceChoices.indices.toSet()
-                        },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
                             checked = selectedCount == svgPathReplaceChoices.size,
                             onCheckedChange = { checked -> svgPathReplaceSelection = if (checked) svgPathReplaceChoices.indices.toSet() else emptySet() },
@@ -352,9 +347,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                     )
                     svgPathReplaceChoices.forEachIndexed { index, choice ->
                         Row(
-                            Modifier.fillMaxWidth().clickable {
-                                svgPathReplaceSelection = if (index in svgPathReplaceSelection) svgPathReplaceSelection - index else svgPathReplaceSelection + index
-                            },
+                            Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Checkbox(
@@ -363,7 +356,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                                     svgPathReplaceSelection = if (checked) svgPathReplaceSelection + index else svgPathReplaceSelection - index
                                 },
                             )
-                            Text(choice.label, color = StudioColors.TextPrimary, fontSize = 13.sp)
+                            Text(choice.label, color = StudioColors.TextPrimary, fontSize = 13.sp, modifier = Modifier.clickable { svgPathReplaceSelection = if (index in svgPathReplaceSelection) svgPathReplaceSelection - index else svgPathReplaceSelection + index })
                         }
                     }
                 }
