@@ -425,9 +425,9 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             }
             state.updatePanel(PanelTab.LAYERS)
             state.message = if (lang == Lang.FA) {
-                "$svgImported SVG، $imageImported تصویر، $sequenceImported توالی متحرک، $videoImported ویدئو، $audioImported صدا و $tgsImported کامپوزیشن وارد شد؛ $failed خطا" + failureDetails.firstOrNull()?.let { "\\n" + it }.orEmpty()
+                "$svgImported SVG، $imageImported تصویر، $sequenceImported توالی متحرک، $videoImported ویدئو، $audioImported صدا و $tgsImported کامپوزیشن وارد شد؛ $failed خطا" + failureDetails.firstOrNull()?.let { "\n" + it }.orEmpty()
             } else {
-                "$svgImported SVG, $imageImported image(s), $sequenceImported animated sequence(s), $videoImported video(s), $audioImported audio track(s), and $tgsImported TGS composition(s) imported; $failed failed" + failureDetails.firstOrNull()?.let { "\\n" + it }.orEmpty()
+                "$svgImported SVG, $imageImported image(s), $sequenceImported animated sequence(s), $videoImported video(s), $audioImported audio track(s), and $tgsImported TGS composition(s) imported; $failed failed" + failureDetails.firstOrNull()?.let { "\n" + it }.orEmpty()
             }
         }
     }
