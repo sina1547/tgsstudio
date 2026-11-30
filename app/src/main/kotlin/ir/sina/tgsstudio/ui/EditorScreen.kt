@@ -3,6 +3,7 @@ package ir.sina.tgsstudio.ui
 import android.app.Activity
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
 import android.widget.Toast
