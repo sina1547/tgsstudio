@@ -37,6 +37,20 @@ class MaskOpsTest {
         assertEquals(null, session.index.layerRaw(source)?.int("td"))
     }
 
+    @Test fun createsMultipleMasksFromMultipleSelectedPaths() {
+        val pathA = """{"ty":"sh","nm":"A","ks":{"a":0,"k":{"c":true,"v":[[0,0],[20,0],[20,20]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}}"""
+        val pathB = """{"ty":"sh","nm":"B","ks":{"a":0,"k":{"c":true,"v":[[30,30],[50,30],[50,50]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}}"""
+        val ref = LayerRef(null, 0)
+        val session = EditorSession(docOf("[${layerJson(1, "Masked", ks(), shapes = "$pathA,$pathB")}]"))
+        assertEquals(true, session.addMasksFromPaths(ref, listOf(
+            ir.sina.tgsstudio.document.ShapeRef(ref, listOf(0)),
+            ir.sina.tgsstudio.document.ShapeRef(ref, listOf(1)),
+        )))
+        assertEquals(listOf(false, false), session.maskInversions(ref))
+        session.undo()
+        assertEquals(emptyList(), session.maskInversions(ref))
+    }
+
     @Test fun maskInversionAndRemovalAreUndoable() {
         val masks = """ ,"masksProperties":[{"mode":"a","inv":false},{"mode":"a","inv":true}] """
         val doc = docOf("[${layerJson(1, "Masked", ks(), extra = masks)}]")
