@@ -364,29 +364,19 @@ class EditorSession(val doc: LottieDocument) {
         sources.forEach(::collect)
         if (expanded.isEmpty()) return false
 
-        val targetInverse = Spaces.selfToDoc(index, LayerTarget(target), frame).inverse() ?: return false
-        val paths = ArrayList<Bezier>(expanded.size)
+        val pathProperties = ArrayList<JsonObj>(expanded.size)
         for (ref in expanded) {
-            val raw = index.shapeRaw(ref) ?: return false
-            val localFrame = Spaces.localFrame(index, ref.layer.scope, frame)
-            val pathShape = if (raw.string("ty") == "sh") raw else {
-                val copy = raw.deepCopy() as? JsonObj ?: return false
-                val holder = JsonArr(mutableListOf<JsonValue>(copy))
-                PathEdit.convertToPath(holder, 0, localFrame) ?: return false
-            }
-            val path = PathEdit.read(pathShape, localFrame) ?: return false
-            val sourceToTarget = targetInverse * Spaces.selfToDoc(index, ShapeTarget(ref), frame)
-            paths += transformMaskPath(path, sourceToTarget)
+            pathProperties += maskPathProperty(target, ref) ?: return false
         }
 
         var added = false
         edit("Create masks from selected shapes") {
             val layer = index.layerRaw(target) ?: return@edit
             val masks = layer.arr("masksProperties") ?: JsonArr().also { layer["masksProperties"] = it }
-            paths.forEach { path ->
+            pathProperties.forEach { pathProperty ->
                 val mask = obj(
                     "mode" to str("a"),
-                    "pt" to staticPathProp(path),
+                    "pt" to pathProperty,
                     "o" to staticProp(100.0),
                     "x" to staticProp(0.0),
                     "nm" to str("Mask ${masks.items.size + 1}"),
@@ -396,6 +386,34 @@ class EditorSession(val doc: LottieDocument) {
             added = true
         }
         return added
+    }
+
+    private fun maskPathProperty(target: LayerRef, source: ShapeRef): JsonObj? {
+        val span = (doc.outPoint - doc.inPoint).coerceAtLeast(0.0)
+        val intervals = kotlin.math.ceil(span).toInt().coerceIn(1, 3600)
+        val samples = (0..intervals).map { doc.inPoint + span * it / intervals }
+        var property: JsonObj? = null
+        for ((sampleIndex, docFrame) in samples.withIndex()) {
+            val raw = index.shapeRaw(source) ?: return null
+            val sourceFrame = Spaces.localFrame(index, source.layer.scope, docFrame)
+            val pathShape = if (raw.string("ty") == "sh") raw else {
+                val copy = raw.deepCopy() as? JsonObj ?: return null
+                val holder = JsonArr(mutableListOf<JsonValue>(copy))
+                PathEdit.convertToPath(holder, 0, sourceFrame) ?: return null
+            }
+            val path = PathEdit.read(pathShape, sourceFrame) ?: return null
+            val targetInverse = Spaces.selfToDoc(index, LayerTarget(target), docFrame).inverse() ?: return null
+            val sourceToTarget = targetInverse * Spaces.selfToDoc(index, ShapeTarget(source), docFrame)
+            val localPath = transformMaskPath(path, sourceToTarget)
+            val targetFrame = Spaces.localFrame(index, target.scope, docFrame)
+            if (property == null) {
+                property = staticPathProp(localPath)
+                KeyframeOps.addAt(property, targetFrame, isPath = true)
+            } else {
+                PropWrite.setPath(property, targetFrame, localPath)
+            }
+        }
+        return property
     }
 
     private fun transformMaskPath(path: Bezier, matrix: Affine): Bezier {
