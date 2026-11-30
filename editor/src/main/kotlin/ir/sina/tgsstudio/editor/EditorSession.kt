@@ -6,6 +6,7 @@ import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.document.ShapeKind
 import ir.sina.tgsstudio.document.json.JsonArr
 import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonValue
 import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.document.ShapeRef
 import ir.sina.tgsstudio.renderer.Affine
@@ -494,6 +495,87 @@ class EditorSession(val doc: LottieDocument) {
         ParentOps.releaseChildren(index, hit.layer, frame)
         LayerOps.delete(index, hit.layer)
         selection = emptyList(); touch()
+        return true
+    }
+
+    /**
+     * Imports a complete Lottie/TGS composition as a native precomposition layer.
+     * Asset ids are namespaced so image and nested-precomp references cannot collide with the host project.
+     */
+    fun addTgsComposition(imported: LottieDocument): LayerTarget? {
+        val sourceLayers = imported.root.arr("layers") ?: return null
+        val assets = doc.root.arr("assets") ?: JsonArr().also { doc.root["assets"] = it }
+        val namespace = "import_" + java.util.UUID.randomUUID().toString().replace("-", "") + "_"
+        val idMap = linkedMapOf<String, String>()
+        imported.root.arr("assets")?.items?.filterIsInstance<JsonObj>()?.forEachIndexed { i, asset ->
+            val old = asset.string("id") ?: "asset_$i"
+            idMap[old] = namespace + old
+        }
+        val compId = namespace + "composition"
+
+        fun remap(value: JsonValue) {
+            when (value) {
+                is JsonObj -> {
+                    value.string("refId")?.let { old -> idMap[old]?.let { value.putString("refId", it) } }
+                    value.fields.values.forEach(::remap)
+                }
+                is JsonArr -> value.items.forEach(::remap)
+                else -> Unit
+            }
+        }
+
+        val copiedAssets = imported.root.arr("assets")?.items.orEmpty().filterIsInstance<JsonObj>().map { original ->
+            (original.deepCopy() as JsonObj).also { copy ->
+                val old = original.string("id") ?: ""
+                copy.putString("id", idMap[old] ?: namespace + old)
+                remap(copy)
+            }
+        }
+        val copiedLayers = sourceLayers.deepCopy() as JsonArr
+        remap(copiedLayers)
+        val assetWidth = imported.width.coerceAtLeast(1)
+        val assetHeight = imported.height.coerceAtLeast(1)
+        val fit = minOf(doc.width.toDouble() / assetWidth, doc.height.toDouble() / assetHeight).coerceIn(0.01, 100.0)
+        val layer = JsonObj().apply {
+            putInt("ddd", 0)
+            putInt("ind", Creator.nextIndex(doc.root.arr("layers")))
+            putInt("ty", 0)
+            putString("nm", imported.name?.takeIf { it.isNotBlank() } ?: "Imported TGS")
+            putInt("sr", 1)
+            putString("refId", compId)
+            this["ks"] = Creator.defaultKs(doc.width / 2.0, doc.height / 2.0).also {
+                it["s"] = staticProp(fit * 100.0, fit * 100.0, 100.0)
+            }
+            putInt("ao", 0)
+            putDouble("ip", doc.inPoint)
+            putDouble("op", doc.outPoint)
+            putInt("st", 0)
+            putInt("bm", 0)
+        }
+        edit("Import TGS composition") {
+            copiedAssets.forEach { assets.items.add(it) }
+            assets.items.add(JsonObj().apply {
+                putString("id", compId)
+                putString("nm", imported.name ?: "Imported TGS")
+                putInt("w", assetWidth)
+                putInt("h", assetHeight)
+                this["layers"] = copiedLayers
+            })
+            doc.root.arr("layers")?.items?.add(0, layer)
+        }
+        val ref = LayerRef(null, 0)
+        return if (index.layerRaw(ref) != null) LayerTarget(ref).also { select(listOf(it)) } else null
+    }
+
+    /** Replaces only the path geometry/keyframes; destination group transforms and paint styles remain intact. */
+    fun replacePathGeometry(target: ShapeRef, source: ShapeRef): Boolean {
+        val destination = index.shapeRaw(target)?.takeIf { it.string("ty") == "sh" } ?: return false
+        val origin = index.shapeRaw(source)?.takeIf { it.string("ty") == "sh" } ?: return false
+        val geometry = origin.obj("ks")?.deepCopy() ?: return false
+        edit("Replace path geometry") {
+            index.shapeRaw(target)?.let { it["ks"] = geometry }
+        }
+        select(listOf(ShapeTarget(target)))
         return true
     }
 

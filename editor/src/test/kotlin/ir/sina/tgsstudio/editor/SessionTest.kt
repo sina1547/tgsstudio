@@ -108,6 +108,54 @@ class SessionTest {
         s.undo(); assertEquals(2, s.index.layerRaw(ref)!!.arr("shapes")!!.items.size)
     }
 
+    @Test fun importsTgsAsEditablePrecomposition() {
+        val imported = Creator.blankDocument("Sticker")
+        val artwork = Creator.group(
+            "Artwork",
+            Creator.pathItem(
+                ir.sina.tgsstudio.renderer.Bezier(
+                    true,
+                    doubleArrayOf(0.0, 0.0, 20.0, 0.0, 20.0, 20.0),
+                    DoubleArray(6),
+                    DoubleArray(6),
+                ),
+            ),
+        )
+        val stickerLayer = Creator.shapeLayer(imported, imported.root.arr("layers"), "Sticker artwork", 256.0, 256.0, artwork)
+        imported.root.arr("layers")!!.items.add(stickerLayer)
+
+        val host = session()
+        val layer = host.addTgsComposition(imported)!!
+        assertEquals(1, host.doc.precomps.size)
+        assertEquals(0, host.doc.layers.single().type.code)
+        assertEquals(layer.layer, LayerRef(null, 0))
+        assertEquals(1, host.doc.precomps.single().layers.size)
+        assertTrue(host.doc.precomps.single().id!!.startsWith("import_"))
+    }
+
+    @Test fun replacesPathGeometryAcrossProjectScopesAndKeepsDestinationStyling() {
+        val doc = Creator.blankDocument("Paths")
+        val first = ir.sina.tgsstudio.renderer.Bezier(false, doubleArrayOf(0.0, 0.0, 10.0, 0.0), DoubleArray(4), DoubleArray(4))
+        val second = ir.sina.tgsstudio.renderer.Bezier(true, doubleArrayOf(0.0, 0.0, 30.0, 0.0, 30.0, 30.0), DoubleArray(6), DoubleArray(6))
+        val destination = Creator.shapeLayer(doc, doc.root.arr("layers"), "Destination", 100.0, 100.0,
+            Creator.group("Destination group", Creator.pathItem(first, "Destination path"), Creator.fill(ir.sina.tgsstudio.renderer.Rgba(1.0, 0.0, 0.0, 1.0))))
+        val source = Creator.shapeLayer(doc, doc.root.arr("layers"), "Source", 200.0, 200.0,
+            Creator.group("Source group", Creator.pathItem(second, "Source path"), Creator.fill(ir.sina.tgsstudio.renderer.Rgba(0.0, 0.0, 1.0, 1.0))))
+        Creator.insertLayer(doc, null, destination)
+        Creator.insertLayer(doc, null, source)
+        val session = EditorSession(doc)
+        val targetRef = ShapeRef(LayerRef(null, 1), listOf(0, 0))
+        val sourceRef = ShapeRef(LayerRef(null, 0), listOf(0, 0))
+        val destinationFillBefore = session.index.shapeRaw(ShapeRef(targetRef.layer, listOf(0, 1)))!!.obj("c")!!.toString()
+
+        assertTrue(session.replacePathGeometry(targetRef, sourceRef))
+        assertEquals("Destination path", session.index.shapeRaw(targetRef)!!.string("nm"))
+        assertEquals(session.index.shapeRaw(sourceRef)!!.obj("ks"), session.index.shapeRaw(targetRef)!!.obj("ks"))
+        assertEquals(destinationFillBefore, session.index.shapeRaw(ShapeRef(targetRef.layer, listOf(0, 1)))!!.obj("c")!!.toString())
+        session.undo()
+        assertNotEquals(session.index.shapeRaw(sourceRef)!!.obj("ks"), session.index.shapeRaw(targetRef)!!.obj("ks"))
+    }
+
     @Test fun everythingSurvivesTgsRoundTrip() {
         val s = session(); s.addRect(100.0, 100.0, 40.0, 40.0); s.addStar(300.0, 300.0, 50.0)
         val bytes = ir.sina.tgsstudio.parser.TgsCodec.writeTgs(s.doc)
