@@ -5,9 +5,13 @@ package ir.sina.tgsstudio.ui
  * fallback. FFmpeg's encoder listing is advisory: runtime initialization is verified separately.
  */
 internal fun selectMp4EncoderCandidates(availableOutput: String, querySucceeded: Boolean): List<String> {
-    val preferred = listOf("h264_mediacodec", "libopenh264")
+    // Prefer portable software H.264 first. Hardware MediaCodec encoders vary by device
+    // and may initialize successfully but produce streams that some Android players reject.
+    val preferred = listOf("libx264", "libopenh264", "h264_mediacodec")
     val detected = if (querySucceeded) preferred.filter { encoder ->
-        availableOutput.lineSequence().any { line -> line.contains(encoder) }
+        availableOutput.lineSequence().any { line ->
+            line.trimStart().startsWith("V") && line.contains(encoder)
+        }
     } else emptyList()
     return (detected + "mpeg4").distinct()
 }
