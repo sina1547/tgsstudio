@@ -72,6 +72,28 @@ class EditorSession(val doc: LottieDocument) {
         return root
     }
 
+    /** Pastes the copied subtree as a child of [parent], after its existing descendants. */
+    fun pasteLayerAsChild(parent: LayerRef): LayerRef? {
+        val clip = layerClipboard ?: return null
+        if (clip.scope != parent.scope) return null
+        val parentRaw = index.layerRaw(parent) ?: return null
+        val parentId = parentRaw.int("ind") ?: return null
+        val lastDescendant = ParentOps.descendants(index, parent).maxOfOrNull { it.index } ?: parent.index
+        val insertAt = maxOf(parent.index, lastDescendant) + 1
+        var root: LayerRef? = null
+        edit("Paste layer subtree as child") {
+            val result = LayerOps.pasteSubtree(index, parent.scope, clip.layers, insertAt)
+            val base = (result as? OpResult.Ok)?.ref as? LayerRef ?: return@edit
+            root = LayerRef(base.scope, base.index + clip.rootOffset)
+            index.layerRaw(root!!)?.let { layer ->
+                layer.putString("nm", (layer.string("nm") ?: "Layer") + " copy")
+                layer.putInt("parent", parentId)
+            }
+        }
+        root?.let { select(listOf(LayerTarget(it))) }
+        return root
+    }
+
     /** Bumped on any change of document, selection or frame; UI observes it. */
     var revision: Int = 0
         private set

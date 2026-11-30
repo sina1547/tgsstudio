@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -79,6 +80,10 @@ fun TimelinePanel(state: EditorState) {
     val target = state.session.selection.firstOrNull()
     val splitHint = tr("Move the playhead inside the selected layer.", "نشانگر زمان را داخل لایهٔ انتخاب‌شده قرار دهید.")
     val rows = remember(tick, target) { if (target == null) emptyList() else state.session.animatedProps(target) }
+    LaunchedEffect(target) {
+        state.selectedKey = null
+        state.selectedKeys = emptySet()
+    }
     val scope = target?.layer?.scope
     val density = LocalDensity.current.density
     val ppf = state.timelinePxPerFrame
@@ -151,26 +156,13 @@ fun TimelinePanel(state: EditorState) {
         ) {
             val sk = state.selectedKey
             val selEntry = sk?.let { rows.getOrNull(it.first) }
-            LayerTracks(state, contentWidthDp, hScroll)
+            LayerTracks(state, contentWidthDp, hScroll, rows, scope)
 
             if (selEntry != null && sk != null) KeyframeBar(state, selEntry, sk.second)
 
             if (target == null || rows.isEmpty()) {
                 Text(tr("Select a layer or shape to see its animatable properties.", "یک لایه یا شکل را انتخاب کنید تا ویژگی‌های قابل انیمیشنش را ببینید."), color = StudioColors.TextMuted, modifier = Modifier.padding(16.dp))
                 return@Column
-            }
-            Row(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                Column(Modifier.width(LABEL_W)) {
-                    Box(Modifier.height(28.dp), contentAlignment = Alignment.CenterStart) {
-                        Text(tr("Properties", "ویژگی‌ها"), color = StudioColors.TextMuted, fontSize = 10.sp, modifier = Modifier.padding(start = 8.dp))
-                    }
-                    rows.forEach { r -> Row(Modifier.height(ROW_H).padding(start = (4 + r.depth * 8).dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${propLabel(r.key, r.owner)}", color = StudioColors.TextPrimary, fontSize = 12.sp, maxLines = 1)
-                    } }
-                }
-                Box(Modifier.weight(1f).horizontalScroll(hScroll)) {
-                    TimelineCanvas(state, rows, scope, contentWidthDp)
-                }
             }
         }
     }
@@ -179,13 +171,20 @@ fun TimelinePanel(state: EditorState) {
 /** Composition-level layer tracks. Selecting a clip focuses that layer's animatable property tracks below. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp, scroll: androidx.compose.foundation.ScrollState) {
+private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp, scroll: androidx.compose.foundation.ScrollState, rows: List<PropEntry>, scope: String?) {
     val layers = state.session.doc.layers
     val doc = state.session.doc
     val density = LocalDensity.current.density
     val ppf = state.timelinePxPerFrame
     val rulerPx = 28f * density
     val rowPx = 42f * density
+    val selectedIndex = state.session.selection.firstOrNull()?.layer?.takeIf { it.scope == null }?.index
+        ?: layers.lastIndex
+    val hasInlineProperties = selectedIndex in layers.indices && rows.isNotEmpty()
+    val propertyBlockDp = if (hasInlineProperties) 28.dp + ROW_H * rows.size else 0.dp
+    val propertyBlockPx = with(LocalDensity.current) { propertyBlockDp.toPx() }
+    val insertTopDp = 28.dp + 42.dp * (selectedIndex + 1)
+    val insertTopPx = rulerPx + (selectedIndex + 1) * rowPx
     fun selectLayer(index: Int) {
         val target = LayerTarget(LayerRef(null, index))
         val next = if (state.multiSelect) {
@@ -235,6 +234,16 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                             modifier = Modifier.weight(1f).padding(end = 3.dp),
                         )
                     }
+                    if (index == selectedIndex && rows.isNotEmpty()) {
+                        Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.CenterStart) {
+                            Text(tr("Properties", "ویژگی‌ها"), color = StudioColors.TextMuted, fontSize = 10.sp, modifier = Modifier.padding(start = 8.dp))
+                        }
+                        rows.forEach { property ->
+                            Row(Modifier.height(ROW_H).padding(start = (4 + property.depth * 8).dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("${propLabel(property.key, property.owner)}", color = StudioColors.TextPrimary, fontSize = 12.sp, maxLines = 1)
+                            }
+                        }
+                    }
                 }
             }
             Box(
@@ -257,8 +266,8 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                 }
             ) {
                 Canvas(
-                    Modifier.width(widthDp).height((28 + 42 * layers.size).dp).background(StudioColors.Panel)
-                        .pointerInput(ppf) {
+                    Modifier.width(widthDp).height((28 + 42 * layers.size).dp + propertyBlockDp).background(StudioColors.Panel)
+                        .pointerInput(ppf, selectedIndex, propertyBlockPx) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 if (down.position.y < rulerPx) {
@@ -273,7 +282,11 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                                         change.consume()
                                     }
                                 } else {
-                                    val row = ((down.position.y - rulerPx) / rowPx).toInt()
+                                    if (hasInlineProperties && down.position.y >= insertTopPx && down.position.y < insertTopPx + propertyBlockPx) {
+                                        return@awaitEachGesture
+                                    }
+                                    val mappedY = if (hasInlineProperties && down.position.y >= insertTopPx + propertyBlockPx) down.position.y - propertyBlockPx else down.position.y
+                                    val row = ((mappedY - rulerPx) / rowPx).toInt()
                                     if (row in state.session.doc.layers.indices) {
                                         val layer = state.session.doc.layers[row]
                                         val ref = LayerRef(null, row)
@@ -360,7 +373,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                         f += step
                     }
                     layers.forEachIndexed { index, layer ->
-                        val top = rulerPx + index * rowPx
+                        val top = rulerPx + index * rowPx + if (hasInlineProperties && index > selectedIndex) propertyBlockPx else 0f
                         if (index % 2 == 1) drawRect(StudioColors.PanelRaised.copy(alpha = 0.28f), Offset(0f, top), Size(size.width, rowPx))
                         drawLine(StudioColors.Divider, Offset(0f, top + rowPx), Offset(size.width, top + rowPx), 1f)
                         val start = (layer.inPoint - doc.inPoint).coerceAtLeast(0.0)
@@ -387,6 +400,11 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                     val px = ((state.frame - doc.inPoint) * ppf).toFloat()
                     drawLine(StudioColors.Warning, Offset(px, 0f), Offset(px, size.height), 1.5f * density)
                     drawCircle(StudioColors.Warning, 5f * density, Offset(px, rulerPx / 2f))
+                }
+                if (hasInlineProperties) {
+                    Box(Modifier.offset(y = insertTopDp)) {
+                        TimelineCanvas(state, rows, scope, widthDp)
+                    }
                 }
             }
         }

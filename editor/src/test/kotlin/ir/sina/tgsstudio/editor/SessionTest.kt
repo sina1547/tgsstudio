@@ -218,6 +218,38 @@ class SessionTest {
         assertEquals(2, session.doc.layers.size)
     }
 
+    @Test fun copyAndPasteNestedLayerAsChildUsesNewParentAndKeepsDescendants() {
+        val doc = Creator.blankDocument("Nested layer clipboard")
+        val layers = doc.root.arr("layers")
+        val parentA = Creator.shapeLayer(doc, layers, "Parent A", 100.0, 100.0, Creator.group("A", Creator.rectItem(20.0, 20.0)))
+        Creator.insertLayer(doc, null, parentA)
+        val parentB = Creator.shapeLayer(doc, layers, "Parent B", 140.0, 140.0, Creator.group("B", Creator.ellipseItem(20.0, 20.0)))
+        Creator.insertLayer(doc, null, parentB)
+        val child = Creator.shapeLayer(doc, layers, "Child", 160.0, 160.0, Creator.group("Child", Creator.ellipseItem(12.0, 12.0)))
+        Creator.insertLayer(doc, null, child)
+        val grandchild = Creator.shapeLayer(doc, layers, "Grandchild", 180.0, 180.0, Creator.group("Grandchild", Creator.rectItem(8.0, 8.0)))
+        Creator.insertLayer(doc, null, grandchild)
+        val session = EditorSession(doc)
+        // insertLayer inserts at the top, so document order is the reverse of insertion order.
+        val parentARef = LayerRef(null, 3)
+        val parentBRef = LayerRef(null, 2)
+        val childRef = LayerRef(null, 1)
+        val grandchildRef = LayerRef(null, 0)
+        assertTrue(session.setParent(listOf(childRef), parentARef).refused == null)
+        assertTrue(session.setParent(listOf(grandchildRef), childRef).refused == null)
+
+        assertTrue(session.copyLayer(childRef))
+        val pasted = session.pasteLayerAsChild(parentBRef)!!
+        val pastedGrandchild = LayerRef(null, pasted.index - 1)
+        assertEquals(parentBRef, session.parentOf(pasted))
+        assertEquals(pasted, session.parentOf(pastedGrandchild))
+        assertEquals("Child copy", session.index.layerRaw(pasted)!!.string("nm"))
+        assertEquals("Grandchild", session.index.layerRaw(pastedGrandchild)!!.string("nm"))
+        assertEquals(6, session.doc.layers.size)
+        session.undo()
+        assertEquals(4, session.doc.layers.size)
+    }
+
     @Test fun replacesPathGeometryFromExternalSvgAndKeepsDestinationAppearance() {
         val doc = Creator.blankDocument("External SVG path")
         val original = ir.sina.tgsstudio.renderer.Bezier(false, doubleArrayOf(0.0, 0.0, 12.0, 0.0), DoubleArray(4), DoubleArray(4))
