@@ -78,7 +78,8 @@ class EditorSession(val doc: LottieDocument) {
         if (clip.scope != parent.scope) return null
         val parentRaw = index.layerRaw(parent) ?: return null
         val parentId = parentRaw.int("ind") ?: return null
-        val insertAt = (ParentOps.descendants(index, parent).maxOfOrNull { it.index } ?: parent.index) + 1
+        val lastDescendant = ParentOps.descendants(index, parent).maxOfOrNull { it.index } ?: parent.index
+        val insertAt = maxOf(parent.index, lastDescendant) + 1
         var root: LayerRef? = null
         edit("Paste layer subtree as child") {
             val result = LayerOps.pasteSubtree(index, parent.scope, clip.layers, insertAt)
