@@ -92,9 +92,10 @@ object AnimationExporter {
             }
             check(encoded.isFile && encoded.length() > 0L) { "Encoder did not create an output file." }
 
-            // Verify each container with a reader that understands its animation structure.
+            // Verify container structure, transparency and complete decoding before exposing the file.
             when (output) {
                 AnimationOutput.WEBP -> verifyAnimatedWebp(encoded)
+                AnimationOutput.GIF -> verifyGifTransparency(encoded)
                 AnimationOutput.WEBM -> {
                     val probe = FFprobeKit.executeWithArguments(arrayOf(
                         "-v", "error", "-show_entries", "stream=codec_name,pix_fmt:stream_tags=alpha_mode",
@@ -102,19 +103,15 @@ object AnimationExporter {
                     ))
                     val details = probe.output.orEmpty()
                     check(ReturnCode.isSuccess(probe.returnCode) && details.contains("codec_name=vp9", ignoreCase = true)) {
-                        "The WebM file could not be verified as VP9. ${details.takeLast(1200)}"
+                        "The WebM file could not be verified as VP9. " + details.takeLast(1200)
                     }
                     check(details.contains("alpha_mode=1", ignoreCase = true)) {
                         "The WebM encoder did not mark the VP9 stream as alpha-capable."
                     }
                 }
-                else -> {
-                    val verify = FFmpegKit.executeWithArguments(arrayOf("-v", "error", "-i", encoded.absolutePath, "-frames:v", "1", "-f", "null", "-"))
-                    if (!ReturnCode.isSuccess(verify.returnCode)) {
-                        error("The exported file failed its decode check. ${verify.output.orEmpty().takeLast(1200)}")
-                    }
-                }
+                AnimationOutput.MP4 -> verifyFrameCount(encoded, frameCount, "MP4")
             }
+            verifyDecoded(encoded)
 
             context.contentResolver.openOutputStream(destination, "w")?.use { sink ->
                 encoded.inputStream().use { source -> source.copyTo(sink) }
@@ -136,6 +133,7 @@ object AnimationExporter {
                 "Output is not a valid RIFF/WebP file."
             }
             var animationFlag = false
+            var alphaFlag = false
             var frameChunks = 0
             while (input.filePointer + 8L <= input.length()) {
                 val nameBytes = ByteArray(4)
@@ -151,12 +149,48 @@ object AnimationExporter {
                 val next = payloadStart + size + (size and 1L)
                 require(next <= input.length()) { "WebP chunk extends beyond the file." }
                 when (name) {
-                    "VP8X" -> if (size >= 1L) animationFlag = (input.readUnsignedByte() and 0x02) != 0
+                    "VP8X" -> if (size >= 1L) {
+                        val flags = input.readUnsignedByte()
+                        animationFlag = (flags and 0x02) != 0
+                        alphaFlag = (flags and 0x10) != 0
+                    }
                     "ANMF" -> frameChunks++
                 }
                 input.seek(next)
             }
             require(animationFlag && frameChunks > 0) { "The WebP file does not contain animated frames." }
+            require(alphaFlag) { "The WebP file does not contain an alpha channel." }
+        }
+    }
+
+    private fun verifyGifTransparency(file: File) {
+        RandomAccessFile(file, "r").use { input ->
+            var transparent = false
+            while (input.filePointer + 5L < input.length()) {
+                if (input.readUnsignedByte() == 0x21 && input.readUnsignedByte() == 0xF9 && input.readUnsignedByte() == 0x04) {
+                    val flags = input.readUnsignedByte()
+                    if ((flags and 0x01) != 0) transparent = true
+                }
+            }
+            check(transparent) { "The GIF output does not contain a transparent color index." }
+        }
+    }
+
+    private fun verifyFrameCount(file: File, expectedFrames: Int, format: String) {
+        val probe = FFprobeKit.executeWithArguments(arrayOf(
+            "-v", "error", "-count_frames", "-select_streams", "v:0",
+            "-show_entries", "stream=nb_read_frames", "-of", "default=noprint_wrappers=1", file.absolutePath,
+        ))
+        val count = Regex("nb_read_frames=(\\d+)").find(probe.output.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
+        check(ReturnCode.isSuccess(probe.returnCode) && count != null && count >= expectedFrames) {
+            "$format frame verification failed: expected at least $expectedFrames, found ${count ?: "unknown"}."
+        }
+    }
+
+    private fun verifyDecoded(file: File) {
+        val verify = FFmpegKit.executeWithArguments(arrayOf("-v", "error", "-i", file.absolutePath, "-f", "null", "-"))
+        check(ReturnCode.isSuccess(verify.returnCode)) {
+            "The exported file failed its full decode check. " + verify.output.orEmpty().takeLast(1200)
         }
     }
 
