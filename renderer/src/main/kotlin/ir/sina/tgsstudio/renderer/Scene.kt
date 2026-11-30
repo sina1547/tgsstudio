@@ -46,6 +46,8 @@ class SceneLayer(
     val children: List<SceneLayer>,
     val masks: List<SceneMask>,
     val matte: Matte?,
+    /** Lottie layer blend mode code (0 = Normal). */
+    val blendMode: Int = 0,
 )
 
 class Scene(val width: Int, val height: Int, val layers: List<SceneLayer>, val unsupported: Set<String>)
