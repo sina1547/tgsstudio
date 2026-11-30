@@ -908,7 +908,7 @@ class EditorSession(val doc: LottieDocument) {
         val layer = JsonObj().apply {
             putInt("ddd", 0); putInt("ind", Creator.nextIndex(doc.root.arr("layers"))); putInt("ty", 2)
             putString("nm", name.substringBeforeLast('.').ifBlank { "Video" }); putInt("sr", 1); putString("refId", id)
-            this["ks"] = transform; putInt("ao", 0); putDouble("ip", doc.inPoint); putDouble("op", doc.outPoint)
+            this["ks"] = transform; putInt("ao", 0); putDouble("ip", doc.inPoint)
             putInt("st", 0); putInt("bm", 0); putInt("sw", width); putInt("sh", height)
             putDouble("op", minOf(doc.outPoint, doc.inPoint + durationUs / 1_000_000.0 * doc.frameRate))
             putDouble("sinaStartFrame", doc.inPoint)
