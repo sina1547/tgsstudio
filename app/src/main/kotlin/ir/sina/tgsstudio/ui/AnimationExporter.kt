@@ -67,6 +67,7 @@ object AnimationExporter {
             val builder = SceneBuilder(doc)
             val mp4Background = documentBackground(doc)
             val audioTracks = readAudioTracks(doc)
+            var expectsAlpha = false
             for (index in 0 until frameCount) {
                 val frame = (doc.inPoint + index * sourceFps / fps).coerceAtMost(doc.outPoint - 0.0001)
                 val scene = builder.build(frame)
@@ -77,6 +78,7 @@ object AnimationExporter {
                     val renderer = fallbackRenderer ?: LottieFrameRenderer(doc, width, height).also { fallbackRenderer = it }
                     renderer.render(frame, background)
                 }
+                if (index == 0) expectsAlpha = hasTransparentPixels(image)
                 val frameFile = File(workDir, String.format(Locale.US, "frame-%06d.png", index))
                 check(frameFile.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }) { "Could not write frame $index." }
                 image.recycle()
@@ -94,9 +96,9 @@ object AnimationExporter {
 
             // Verify container structure, transparency and complete decoding before exposing the file.
             when (output) {
-                AnimationOutput.WEBP -> verifyAnimatedWebp(encoded)
+                AnimationOutput.WEBP -> verifyAnimatedWebp(encoded, expectsAlpha)
                 AnimationOutput.GIF -> {
-                    verifyGifTransparency(encoded)
+                    verifyGifTransparency(encoded, expectsAlpha)
                     verifyFrameCount(encoded, frameCount, "GIF")
                 }
                 AnimationOutput.WEBM -> {
@@ -127,7 +129,7 @@ object AnimationExporter {
         }
     }
 
-    private fun verifyAnimatedWebp(file: File) {
+    private fun verifyAnimatedWebp(file: File, requireAlpha: Boolean) {
         RandomAccessFile(file, "r").use { input ->
             require(input.length() >= 30L) { "Animated WebP output is too small." }
             val header = ByteArray(12)
@@ -163,11 +165,12 @@ object AnimationExporter {
                 input.seek(next)
             }
             require(animationFlag && frameChunks > 0) { "The WebP file does not contain animated frames." }
-            require(alphaFlag) { "The WebP file does not contain an alpha channel." }
+            if (requireAlpha) require(alphaFlag) { "The WebP file lost the source alpha channel." }
         }
     }
 
-    private fun verifyGifTransparency(file: File) {
+    private fun verifyGifTransparency(file: File, requireAlpha: Boolean) {
+        if (!requireAlpha) return
         RandomAccessFile(file, "r").use { input ->
             var transparent = false
             while (input.filePointer + 4L <= input.length()) {
@@ -184,6 +187,17 @@ object AnimationExporter {
             }
             check(transparent) { "The GIF output does not contain a transparent color index." }
         }
+    }
+
+    private fun hasTransparentPixels(bitmap: Bitmap): Boolean {
+        val stepX = (bitmap.width / 128).coerceAtLeast(1)
+        val stepY = (bitmap.height / 128).coerceAtLeast(1)
+        for (y in 0 until bitmap.height step stepY) {
+            for (x in 0 until bitmap.width step stepX) {
+                if ((bitmap.getPixel(x, y) ushr 24) < 255) return true
+            }
+        }
+        return false
     }
 
     private fun verifyFrameCount(file: File, expectedFrames: Int, format: String) {
