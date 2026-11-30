@@ -53,7 +53,7 @@ class ExportTest {
         val session = EditorSession(Creator.blankDocument("layers"))
         session.addRect(120.0, 120.0, 80.0, 80.0)
         session.addEllipse(340.0, 340.0, 90.0, 90.0, ir.sina.tgsstudio.renderer.Rgba(0.0, 0.0, 1.0, 1.0))
-        val selected = ir.sina.tgsstudio.document.LayerRef(null, 0)
+        val selected = ir.sina.tgsstudio.document.LayerRef(null, 1)
 
         val json = Exporter.lottieJsonLayer(session.doc, selected)
         val jsonDoc = TgsCodec.fromJson(json)
