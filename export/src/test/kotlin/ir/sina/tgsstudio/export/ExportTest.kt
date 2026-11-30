@@ -49,6 +49,25 @@ class ExportTest {
         assertTrue("expressions" in feats && "texts" in feats, feats.toString())
     }
 
+    @Test fun exportsOnlyTheSelectedLayerInAllThreeFormats() {
+        val session = EditorSession(Creator.blankDocument("layers"))
+        session.addRect(120.0, 120.0, 80.0, 80.0)
+        session.addEllipse(340.0, 340.0, 90.0, 90.0, ir.sina.tgsstudio.renderer.Rgba(0.0, 0.0, 1.0, 1.0))
+        val selected = ir.sina.tgsstudio.document.LayerRef(null, 0)
+
+        val json = Exporter.lottieJsonLayer(session.doc, selected)
+        val jsonDoc = TgsCodec.fromJson(json)
+        assertEquals(1, jsonDoc.layers.size)
+
+        val tgsDoc = TgsCodec.read(Exporter.tgsLayer(session.doc, selected))
+        assertEquals(1, tgsDoc.layers.size)
+
+        val svg = Exporter.svgLayerFrame(session.doc, 0.0, selected)
+        assertTrue(svg.startsWith("<svg"))
+        assertFalse(svg.contains("#0000ff"))
+        javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(svg)))
+    }
+
     @Test fun contentOutsideCanvasIsNotReportedAsTelegramRejection() {
         val s = EditorSession(Creator.blankDocument("x")); s.addRect(600.0, 256.0, 100.0, 100.0)
         assertFalse("outside_canvas" in codes(s.doc, Severity.WARNING))
