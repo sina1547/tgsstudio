@@ -41,7 +41,7 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
     HOP("hop", "Hop", EffectWork.TRANSFORM, periodic = true),
     ORBIT("orbit", "Orbit", EffectWork.TRANSFORM, periodic = true),
     FLIP("flip", "Flip", EffectWork.TRANSFORM, periodic = true),
-    ZOOM_POP("zoom_pop", "Zoom Pop", EffectWork.TRANSFORM),
+    ZOOM_POP("zoom_pop", "Zoom Pop", EffectWork.OPACITY),
     DRAW_ON("draw_on", "Draw On", EffectWork.TRIM),
     DRAW_OFF("draw_off", "Draw Off", EffectWork.TRIM),
     GLOW("glow", "Glow", EffectWork.GLOW, periodic = true),
@@ -255,11 +255,6 @@ object EffectEngine {
             EffectKind.FLIP -> scaleKeys(ks, cycles(tl) { t0, d ->
                 listOf(Key(t0, scaleXY(100.0, 100.0)), Key(t0 + d * 0.25, scaleXY(3.0, 104.0)), Key(t0 + d * 0.5, scaleXY(100.0, 100.0)), Key(t0 + d * 0.75, scaleXY(3.0, 104.0)), Key(t0 + d, scaleXY(100.0, 100.0)))
             })
-            EffectKind.ZOOM_POP -> {
-                val d = tl.period; val t0 = tl.start
-                scaleKeys(ks, listOf(Key(t0, scale(35.0), easeOut), Key(t0 + d * 0.28, scale(108.0), easeOut), Key(t0 + d * 0.55, scale(100.0)), Key(t0 + d, scale(100.0))))
-                write(ks.obj("o")!!, listOf(Key(t0, doubleArrayOf(0.0)), Key(t0 + d * 0.18, doubleArrayOf(100.0), easeOut), Key(t0 + d, doubleArrayOf(100.0)))) { it.v }
-            }
             EffectKind.ROTATE -> {
                 val sign = if (p.direction == 0) -1.0 else 1.0
                 rotationKeys(ks, (0..tl.cycles).map { k -> Key(tl.start + tl.period * k, doubleArrayOf(sign * 360.0 * str * k), Easing.LINEAR) })
@@ -335,6 +330,17 @@ object EffectEngine {
         val ks = layer.obj("ks") ?: Creator.defaultKs().also { layer["ks"] = it }
         val o = ks.obj("o") ?: staticProp(100.0).also { ks["o"] = it }
         val str = (p.strength / 100.0).coerceIn(0.0, 3.0)
+        if (kind == EffectKind.ZOOM_POP) {
+            val d = tl.period; val t0 = tl.start
+            scaleKeys(ks, listOf(
+                Key(t0, scale(max(5.0, 35.0 - 10.0 * (str - 1.0))), easeOut),
+                Key(t0 + d * 0.28, scale(100.0 + 8.0 * str), easeOut),
+                Key(t0 + d * 0.55, scale(100.0)),
+                Key(tl.end, scale(100.0)),
+            ))
+            composeOpacity(o, listOf(t0 to 0.0, (t0 + d * 0.18) to 1.0, tl.end to 1.0), easeOut)
+            return
+        }
         val dip = (0.7 * str).coerceIn(0.0, 1.0)
         val f: List<Pair<Double, Double>> = when (kind) {
             EffectKind.FADE_IN -> listOf(tl.start to 0.0, tl.end to 1.0)
