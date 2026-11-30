@@ -133,6 +133,22 @@ class SessionTest {
         assertTrue(host.doc.precomps.single().id!!.startsWith("import_"))
     }
 
+    @Test fun reusesIdenticalEmbeddedImagesAcrossImportedTgsCompositions() {
+        fun importedSticker(name: String): ir.sina.tgsstudio.document.LottieDocument {
+            val d = Creator.blankDocument(name)
+            d.root["assets"] = ir.sina.tgsstudio.document.json.JsonParser.parse(
+                """[{"id":"image_0","w":1,"h":1,"u":"","p":"data:image/png;base64,AAAA","e":1}]"""
+            ) as ir.sina.tgsstudio.document.json.JsonArr
+            return d
+        }
+        val host = session()
+        host.addTgsComposition(importedSticker("A"))
+        host.addTgsComposition(importedSticker("B"))
+        val assets = host.doc.root.arr("assets")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
+        assertEquals(1, assets.count { it.arr("layers") == null && it.string("p") == "data:image/png;base64,AAAA" })
+        assertEquals(2, assets.count { it.arr("layers") != null })
+    }
+
     @Test fun replacesPathGeometryAcrossProjectScopesAndKeepsDestinationStyling() {
         val doc = Creator.blankDocument("Paths")
         val first = ir.sina.tgsstudio.renderer.Bezier(false, doubleArrayOf(0.0, 0.0, 10.0, 0.0), DoubleArray(4), DoubleArray(4))

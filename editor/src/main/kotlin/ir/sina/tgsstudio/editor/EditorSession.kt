@@ -507,9 +507,28 @@ class EditorSession(val doc: LottieDocument) {
         val assets = doc.root.arr("assets") ?: JsonArr().also { doc.root["assets"] = it }
         val namespace = "import_" + java.util.UUID.randomUUID().toString().replace("-", "") + "_"
         val idMap = linkedMapOf<String, String>()
-        imported.root.arr("assets")?.items?.filterIsInstance<JsonObj>()?.forEachIndexed { i, asset ->
-            val old = asset.string("id") ?: "asset_$i"
-            idMap[old] = namespace + old
+        val copiedAssets = mutableListOf<JsonObj>()
+        val importedAssets = imported.root.arr("assets")?.items?.filterIsInstance<JsonObj>().orEmpty()
+        importedAssets.forEachIndexed { i, original ->
+            val old = original.string("id") ?: "asset_$i"
+            val embeddedData = original.string("p")?.takeIf { it.startsWith("data:") }
+            val duplicateImage = if (original.arr("layers") == null && embeddedData != null) {
+                (assets.items.filterIsInstance<JsonObj>() + copiedAssets).firstOrNull { existing ->
+                    existing.arr("layers") == null &&
+                        existing.string("p") == embeddedData &&
+                        existing.string("u").orEmpty() == original.string("u").orEmpty() &&
+                        existing.int("w") == original.int("w") &&
+                        existing.int("h") == original.int("h") &&
+                        existing.int("e") == original.int("e")
+                }
+            } else null
+            if (duplicateImage != null) {
+                idMap[old] = duplicateImage.string("id") ?: (namespace + old)
+            } else {
+                val newId = namespace + old
+                idMap[old] = newId
+                copiedAssets += (original.deepCopy() as JsonObj).also { it.putString("id", newId) }
+            }
         }
         val compId = namespace + "composition"
 
@@ -524,13 +543,7 @@ class EditorSession(val doc: LottieDocument) {
             }
         }
 
-        val copiedAssets = imported.root.arr("assets")?.items.orEmpty().filterIsInstance<JsonObj>().map { original ->
-            (original.deepCopy() as JsonObj).also { copy ->
-                val old = original.string("id") ?: ""
-                copy.putString("id", idMap[old] ?: namespace + old)
-                remap(copy)
-            }
-        }
+        copiedAssets.forEach(::remap)
         val copiedLayers = sourceLayers.deepCopy() as JsonArr
         remap(copiedLayers)
         val assetWidth = imported.width.coerceAtLeast(1)

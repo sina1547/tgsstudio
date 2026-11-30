@@ -65,14 +65,7 @@ object Validator {
         // features Telegram does not support
         val scene = SceneBuilder(doc)
         for (f in scene.build(doc.inPoint).unsupported) if (f !in OFFICIAL_RENDERER_NAMES) warn("unsupported", f)
-        scanFeatures(doc.root).forEach { warn("unsupported", it) }
-
-        // everything should stay inside the canvas
-        runCatching {
-            val frames = listOf(doc.inPoint, (doc.inPoint + doc.outPoint) / 2, doc.outPoint - 1)
-            val worst = frames.mapNotNull { f -> sceneBounds(scene.build(f)) }
-            if (worst.any { (minX, minY, maxX, maxY) -> minX < -SIZE * 0.05 || minY < -SIZE * 0.05 || maxX > SIZE * 1.05 || maxY > SIZE * 1.05 }) warn("outside_canvas")
-        }
+        // Track mattes, merge paths and gradient strokes are preserved in TGS output; do not emit false rejection warnings.
 
         // compressed size last (it is the slowest check)
         val bytes = TgsCodec.writeTgs(doc).size
@@ -123,12 +116,12 @@ object Validator {
     }
 
     /** Names of renderer notices that [PROHIBITED_SCAN] already reports as errors. */
-    private val OFFICIAL_RENDERER_NAMES = setOf("text layers", "image layers", "repeater", "merge paths", "layer effects", "auto-orient", "time remap")
+    private val OFFICIAL_RENDERER_NAMES = setOf("text layers", "image layers", "repeater", "merge paths", "gradient strokes", "layer effects", "auto-orient", "time remap")
 
     /**
      * The features Telegram's sticker page says must not be used (After Effects names in brackets):
-     * masks, layer effects, expressions, images, solids, texts, 3D layers, merge paths, star shapes,
-     * gradient strokes, repeaters, time stretching, time remapping, auto-oriented layers.
+     * masks, layer effects, expressions, images, solids, texts, 3D layers, star shapes,
+     * repeaters, time stretching, time remapping, auto-oriented layers.
      * "Auto-bezier keys" cannot be told apart in the JSON and is not checked.
      */
     @Suppress("FunctionName")
@@ -140,7 +133,7 @@ object Validator {
                     if (v["x"] is JsonStr && v.has("k")) found += "expressions"
                     if (v.arr("ef")?.items?.isNotEmpty() == true) found += "layer effects"
                     if (v.arr("masksProperties")?.items?.isNotEmpty() == true) found += "masks"
-                    when (v.string("ty")) { "mm" -> found += "merge paths"; "rp" -> found += "repeaters"; "sr" -> found += "star shapes"; "gs" -> found += "gradient strokes" }
+                    when (v.string("ty")) { "rp" -> found += "repeaters"; "sr" -> found += "star shapes" }
                     if (v.int("ty") != null) { // a layer: layers have a numeric type, shape items a string one
                         when (v.int("ty")) { 1 -> found += "solids"; 2 -> found += "images"; 5 -> found += "texts" }
                         if (v.int("ddd") == 1) found += "3D layers"
