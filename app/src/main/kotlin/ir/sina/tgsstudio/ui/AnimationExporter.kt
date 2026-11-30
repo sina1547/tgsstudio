@@ -507,8 +507,9 @@ object AnimationExporter {
                 common += listOf("-f", "webm", destination)
             }
             AnimationOutput.WEBP -> common += listOf(
-                "-c:v", "libwebp_anim", "-lossless", "0", "-quality", "82",
-                "-compression_level", "5", "-loop", "0", "-f", "webp", destination,
+                "-c:v", "libwebp_anim", "-pix_fmt", "yuva420p",
+                "-lossless", "0", "-quality", "90", "-alpha_quality", "100",
+                "-compression_level", "4", "-loop", "0", "-f", "webp", destination,
             )
         }
         return common.toTypedArray()
