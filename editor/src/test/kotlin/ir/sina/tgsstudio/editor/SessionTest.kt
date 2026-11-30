@@ -3,6 +3,7 @@ package ir.sina.tgsstudio.editor
 import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.document.ShapeRef
 import ir.sina.tgsstudio.renderer.Rgba
+import ir.sina.tgsstudio.renderer.SceneBuilder
 import kotlin.test.*
 
 class SessionTest {
@@ -156,6 +157,11 @@ class SessionTest {
         val precomp = host.doc.precomps.single()
         assertEquals(12.0, precomp.layers.single().inPoint)
         assertEquals(72.0, precomp.layers.single().outPoint)
+
+        // The native export scene must render the imported layer at host frame 0,
+        // then stop drawing it exactly at its mapped host out-point.
+        assertTrue(SceneBuilder(host.doc).build(0.0).layers.single().children.isNotEmpty())
+        assertTrue(SceneBuilder(host.doc).build(120.0).layers.isEmpty())
     }
 
     @Test fun reusesIdenticalEmbeddedImagesAcrossImportedTgsCompositions() {
