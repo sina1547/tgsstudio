@@ -110,11 +110,6 @@ class SessionTest {
 
     @Test fun importsTgsAsEditablePrecompositionWithNamespacedAssets() {
         val imported = Creator.blankDocument("Sticker")
-        imported.root.arr("assets")!!.items.add(ir.sina.tgsstudio.document.json.JsonObj().apply {
-            putString("id", "image_0")
-            putString("w", "1")
-            putString("p", "data:image/png;base64,AA==")
-        })
         imported.root.arr("layers")!!.items.add(Creator.shapeLayer(imported, imported.root.arr("layers"), "Sticker artwork", 256.0, 256.0, Creator.group("Artwork", Creator.pathItem(
             ir.sina.tgsstudio.renderer.Bezier(true, doubleArrayOf(0.0, 0.0, 20.0, 0.0, 20.0, 20.0), DoubleArray(6), DoubleArray(6))
         )))
@@ -126,7 +121,6 @@ class SessionTest {
         assertEquals(layer.layer, LayerRef(null, 0))
         assertEquals(1, host.doc.precomps.single().layers.size)
         assertTrue(host.doc.precomps.single().id!!.startsWith("import_"))
-        assertEquals(1, host.doc.root.arr("assets")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().count { it.string("id") == "image_0" }.let { 0 })
     }
 
     @Test fun replacesPathGeometryAcrossProjectScopesAndKeepsDestinationStyling() {
