@@ -21,7 +21,7 @@ class EffectsTest {
     private fun nullsOf(s: EditorSession) = s.effectNullsOf(s.box())
 
     @Test fun everySupportedEffectProducesValidKeyframesAndEntranceEffectsEndAtRest() {
-        val returnsToRest = setOf(EffectKind.ZOOM_IN, EffectKind.SHAKE, EffectKind.BOUNCE, EffectKind.PULSE, EffectKind.ROTATE, EffectKind.SLIDE_IN, EffectKind.FLOAT, EffectKind.FADE_IN, EffectKind.OPACITY, EffectKind.GLOW)
+        val returnsToRest = setOf(EffectKind.ZOOM_IN, EffectKind.SHAKE, EffectKind.BOUNCE, EffectKind.PULSE, EffectKind.ROTATE, EffectKind.SLIDE_IN, EffectKind.FLOAT, EffectKind.WIGGLE, EffectKind.SWING, EffectKind.BREATHE, EffectKind.JELLY, EffectKind.FADE_IN, EffectKind.OPACITY, EffectKind.GLOW)
         for (k in EffectKind.entries.filter { it.supported && it.work != EffectWork.TRIM }) {
             val (s, _) = session(); val rest = s.world("box", 0.0)
             val r = apply(s, k)
@@ -76,6 +76,21 @@ class EffectsTest {
         assertTrue(KeyframeOps.times(s.animatedProps(LayerTarget(nullsOf(s).single())).first { it.key == "s" && it.depth == 0 }.prop).last() <= 179.0)
         val (f, _) = session(); apply(f, EffectKind.FLOAT, EffectParams(0.0, 60.0, loop = true))
         near(246.0, f.bounds(15.0)!!.centerY, 0.1); near(266.0, f.bounds(45.0)!!.centerY, 0.1); near(256.0, f.bounds(60.0)!!.centerY, 0.1); near(256.0, f.bounds(120.0)!!.centerY, 0.1)
+    }
+
+    @Test fun organicMotionEffectsAnimateAndReturnToRest() {
+        for (kind in listOf(EffectKind.WIGGLE, EffectKind.SWING, EffectKind.BREATHE, EffectKind.JELLY)) {
+            val (s, _) = session()
+            val rest = s.world("box", 0.0)
+            apply(s, kind, EffectParams(0.0, 40.0, strength = 100.0, loop = true))
+            clean(s)
+            val animated = s.world("box", 10.0)
+            assertTrue(
+                kotlin.math.abs(animated.a - rest.a) > 1e-4 || kotlin.math.abs(animated.d - rest.d) > 1e-4,
+                "${kind.id} should visibly animate",
+            )
+            same(rest, s.world("box", 179.0), 1e-6)
+        }
     }
 
     @Test fun rotationTurnsAboutTheCentreInTheChosenDirection() {
