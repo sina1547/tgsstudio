@@ -321,7 +321,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                             state.act { addTgsComposition(document) } ?: error("Could not add TGS composition")
                             tgsImported++
                         }
-                        else -> error("Unsupported media type: " + mime.ifBlank { name.substringAfterLast('.', "unknown") })
+                        else -> error("Unsupported media type: " + mime.ifBlank { name.substringAfterLast('.').ifBlank { "unknown" } })
                     }
                 }.onFailure { failed++ }
             }
