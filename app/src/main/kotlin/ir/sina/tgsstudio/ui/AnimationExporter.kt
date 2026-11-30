@@ -154,7 +154,7 @@ object AnimationExporter {
     private fun verifyOutput(file: File, output: AnimationOutput, expectsAlpha: Boolean, frameCount: Int) {
         check(file.isFile && file.length() > 0L) { "Encoder did not create an output file." }
         when (output) {
-            AnimationOutput.WEBP -> verifyAnimatedWebp(file, expectsAlpha)
+            AnimationOutput.WEBP -> verifyAnimatedWebp(file, expectsAlpha, frameCount)
             AnimationOutput.GIF -> {
                 verifyGifTransparency(file, expectsAlpha)
                 verifyFrameCount(file, frameCount, "GIF")
@@ -172,14 +172,76 @@ object AnimationExporter {
                     "The WebM encoder did not mark the VP9 stream as alpha-capable."
                 }
                 verifyFrameCount(file, frameCount, "WebM")
+                if (expectsAlpha) verifyWebmDecodedAlpha(file)
             }
-            AnimationOutput.MP4 -> verifyFrameCount(file, frameCount, "MP4")
+            AnimationOutput.MP4 -> {
+                verifyMp4Container(file)
+                verifyFrameCount(file, frameCount, "MP4")
+            }
         }
         verifyDecoded(file, output)
         verifyAndroidPlayback(file, output)
     }
 
-    private fun verifyAnimatedWebp(file: File, requireAlpha: Boolean) {
+    private fun verifyMp4Container(file: File) {
+        val probe = FFprobeKit.executeWithArguments(arrayOf(
+            "-v", "error",
+            "-show_entries", "stream=codec_name,pix_fmt,width,height:format=format_name,duration",
+            "-of", "default=noprint_wrappers=1",
+            file.absolutePath,
+        ))
+        val details = probe.output.orEmpty()
+        val codec = Regex("codec_name=([^\\r\\n]+)").find(details)?.groupValues?.getOrNull(1)
+        val pixelFormat = Regex("pix_fmt=([^\\r\\n]+)").find(details)?.groupValues?.getOrNull(1)
+        val container = Regex("format_name=([^\\r\\n]+)").find(details)?.groupValues?.getOrNull(1)
+        val duration = Regex("duration=([0-9.]+)").find(details)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+        check(ReturnCode.isSuccess(probe.returnCode) &&
+            (codec == "h264" || codec == "mpeg4") &&
+            pixelFormat == "yuv420p" &&
+            container?.split(",")?.any { it == "mp4" || it == "mov" } == true &&
+            duration != null && duration > 0.0
+        ) {
+            "MP4 stream is not a compatible, timed video (codec=$codec, pixel_format=$pixelFormat, container=$container, duration=$duration). " +
+                details.takeLast(1200)
+        }
+    }
+
+    /**
+     * VP9's alpha_mode metadata alone is not proof that transparent pixels survived encoding.
+     * Decode the saved WebM with libvpx and inspect its actual alpha plane.
+     */
+    private fun verifyWebmDecodedAlpha(file: File) {
+        val alphaFile = File(file.parentFile, file.nameWithoutExtension + "-alpha-check.raw")
+        try {
+            val decode = FFmpegKit.executeWithArguments(arrayOf(
+                "-v", "error", "-c:v", "libvpx-vp9", "-i", file.absolutePath,
+                "-an", "-sn", "-vf", "alphaextract", "-f", "rawvideo", "-pix_fmt", "gray",
+                alphaFile.absolutePath,
+            ))
+            check(ReturnCode.isSuccess(decode.returnCode) && alphaFile.isFile && alphaFile.length() > 0L) {
+                "VP9 alpha plane could not be decoded. " + decode.output.orEmpty().takeLast(1000)
+            }
+            var hasTransparency = false
+            alphaFile.inputStream().buffered().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (!hasTransparency) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    for (index in 0 until count) {
+                        if ((buffer[index].toInt() and 0xff) < 250) {
+                            hasTransparency = true
+                            break
+                        }
+                    }
+                }
+            }
+            check(hasTransparency) { "VP9 stream declares alpha but decoded pixels are fully opaque." }
+        } finally {
+            alphaFile.delete()
+        }
+    }
+
+    private fun verifyAnimatedWebp(file: File, requireAlpha: Boolean, expectedFrames: Int) {
         RandomAccessFile(file, "r").use { input ->
             require(input.length() >= 30L) { "Animated WebP output is too small." }
             val header = ByteArray(12)
@@ -214,7 +276,10 @@ object AnimationExporter {
                 }
                 input.seek(next)
             }
-            require(animationFlag && frameChunks > 0) { "The WebP file does not contain animated frames." }
+            val minimumFrames = if (expectedFrames > 1) 2 else 1
+            require(animationFlag && frameChunks >= minimumFrames) {
+                "The WebP file is missing animation frames: expected at least $minimumFrames, found $frameChunks."
+            }
             if (requireAlpha) require(alphaFlag) { "The WebP file lost the source alpha channel." }
         }
     }
@@ -405,9 +470,27 @@ object AnimationExporter {
             AnimationOutput.MP4 -> {
                 val codec = mp4Codec ?: error("An MP4 encoder was not selected.")
                 common += listOf("-c:v", codec, "-pix_fmt", "yuv420p", "-r", fps.toString())
-                if (codec == "mpeg4") common += listOf("-q:v", "3") else common += listOf("-b:v", "6M")
+                common += listOf("-vf", "format=yuv420p", "-fps_mode", "cfr")
+                when (codec) {
+                    "libx264" -> common += listOf(
+                        "-preset", "veryfast", "-crf", "20",
+                        "-profile:v", "baseline", "-level:v", "3.1",
+                    )
+                    "libopenh264" -> common += listOf(
+                        "-b:v", "6M", "-profile:v", "baseline", "-level:v", "3.1",
+                    )
+                    "h264_mediacodec" -> common += listOf(
+                        "-b:v", "6M", "-profile:v", "baseline", "-level:v", "3.1",
+                    )
+                    else -> common += listOf("-q:v", "3")
+                }
+                if (codec != "mpeg4") common += listOf("-tag:v", "avc1")
                 if (audioEnabled) common += listOf("-c:a", "aac", "-b:a", "192k")
-                common += listOf("-movflags", "+faststart", "-f", "mp4", destination)
+                common += listOf(
+                    "-video_track_timescale", "90000",
+                    "-avoid_negative_ts", "make_zero",
+                    "-movflags", "+faststart", "-f", "mp4", destination,
+                )
             }
             AnimationOutput.GIF -> common += listOf(
                 "-filter_complex",
@@ -424,8 +507,9 @@ object AnimationExporter {
                 common += listOf("-f", "webm", destination)
             }
             AnimationOutput.WEBP -> common += listOf(
-                "-c:v", "libwebp_anim", "-lossless", "0", "-quality", "82",
-                "-compression_level", "5", "-loop", "0", "-f", "webp", destination,
+                "-c:v", "libwebp_anim", "-pix_fmt", "yuva420p",
+                "-lossless", "0", "-quality", "90",
+                "-compression_level", "4", "-loop", "0", "-f", "webp", destination,
             )
         }
         return common.toTypedArray()
