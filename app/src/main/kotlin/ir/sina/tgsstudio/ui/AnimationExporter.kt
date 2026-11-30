@@ -1,0 +1,209 @@
+package ir.sina.tgsstudio.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.FFprobeKit
+import com.arthenica.ffmpegkit.ReturnCode
+import ir.sina.tgsstudio.document.LottieDocument
+import ir.sina.tgsstudio.renderer.SceneBuilder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+
+enum class AnimationOutput { MP4, GIF, WEBM, WEBP }
+
+data class AnimationExportResult(val bytes: Long, val frames: Int, val width: Int, val height: Int, val fps: Int)
+
+/**
+ * Offline animation exporter. Frames are drawn by the same Compose scene renderer used by the editor,
+ * then encoded locally with FFmpegKit. Transparent formats never paint the document's editor background.
+ */
+object AnimationExporter {
+    private const val MAX_EDGE = 2048
+    private const val MAX_FRAMES = 1800
+
+    suspend fun export(
+        context: Context,
+        doc: LottieDocument,
+        output: AnimationOutput,
+        destination: Uri,
+    ): AnimationExportResult = withContext(Dispatchers.IO) {
+        require(doc.width > 0 && doc.height > 0) { "Canvas dimensions are invalid." }
+        val sourceFps = doc.frameRate.coerceIn(1.0, 120.0)
+        val fps = sourceFps.roundToInt().coerceIn(1, 60)
+        val duration = ((doc.outPoint - doc.inPoint) / sourceFps).coerceAtLeast(1.0 / fps)
+        val frameCount = ceil(duration * fps).toInt().coerceAtLeast(1)
+        require(frameCount <= MAX_FRAMES) { "Animation is too long for on-device export ($frameCount frames; limit $MAX_FRAMES)." }
+
+        val fit = minOf(1.0, MAX_EDGE.toDouble() / maxOf(doc.width, doc.height))
+        var width = (doc.width * fit).roundToInt().coerceAtLeast(2)
+        var height = (doc.height * fit).roundToInt().coerceAtLeast(2)
+        if (width % 2 != 0) width--
+        if (height % 2 != 0) height--
+
+        val workDir = File(context.cacheDir, "tgs-animation-${System.currentTimeMillis()}").apply { mkdirs() }
+        try {
+            val builder = SceneBuilder(doc)
+            val mp4Background = documentBackground(doc)
+            for (index in 0 until frameCount) {
+                val frame = (doc.inPoint + index * sourceFps / fps).coerceAtMost(doc.outPoint - 0.0001)
+                val scene = builder.build(frame)
+                require(scene.unsupported.isEmpty()) {
+                    "Cannot render this animation yet: ${scene.unsupported.sorted().joinToString(", ")}."
+                }
+                val image = renderFrame(scene, width, height, if (output == AnimationOutput.MP4) mp4Background else null, doc.width, doc.height)
+                val frameFile = File(workDir, String.format(Locale.US, "frame-%06d.png", index))
+                check(frameFile.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }) { "Could not write frame $index." }
+                image.recycle()
+            }
+
+            val encoded = File(workDir, "animation.${output.name.lowercase()}")
+            val input = File(workDir, "frame-%06d.png").absolutePath
+            val args = command(output, fps, input, encoded.absolutePath)
+            val session = FFmpegKit.executeWithArguments(args)
+            if (!ReturnCode.isSuccess(session.returnCode)) {
+                val detail = session.output.orEmpty().takeLast(1600)
+                error("Encoding ${output.name} failed. $detail")
+            }
+            check(encoded.isFile && encoded.length() > 0L) { "Encoder did not create an output file." }
+
+            // Verify each container with a reader that understands its animation structure.
+            when (output) {
+                AnimationOutput.WEBP -> verifyAnimatedWebp(encoded)
+                AnimationOutput.WEBM -> {
+                    val probe = FFprobeKit.executeWithArguments(arrayOf(
+                        "-v", "error", "-show_entries", "stream=codec_name,pix_fmt:stream_tags=alpha_mode",
+                        "-of", "default=noprint_wrappers=1", encoded.absolutePath,
+                    ))
+                    val details = probe.output.orEmpty()
+                    check(ReturnCode.isSuccess(probe.returnCode) && details.contains("codec_name=vp9", ignoreCase = true)) {
+                        "The WebM file could not be verified as VP9. ${details.takeLast(1200)}"
+                    }
+                    check(details.contains("alpha_mode=1", ignoreCase = true)) {
+                        "The WebM encoder did not mark the VP9 stream as alpha-capable."
+                    }
+                }
+                else -> {
+                    val verify = FFmpegKit.executeWithArguments(arrayOf("-v", "error", "-i", encoded.absolutePath, "-frames:v", "1", "-f", "null", "-"))
+                    if (!ReturnCode.isSuccess(verify.returnCode)) {
+                        error("The exported file failed its decode check. ${verify.output.orEmpty().takeLast(1200)}")
+                    }
+                }
+            }
+
+            context.contentResolver.openOutputStream(destination, "w")?.use { sink ->
+                encoded.inputStream().use { source -> source.copyTo(sink) }
+            } ?: error("Could not open the selected destination.")
+            AnimationExportResult(encoded.length(), frameCount, width, height, fps)
+        } finally {
+            workDir.deleteRecursively()
+        }
+    }
+
+    private fun verifyAnimatedWebp(file: File) {
+        RandomAccessFile(file, "r").use { input ->
+            require(input.length() >= 30L) { "Animated WebP output is too small." }
+            val header = ByteArray(12)
+            input.readFully(header)
+            require(String(header, 0, 4, StandardCharsets.US_ASCII) == "RIFF" &&
+                String(header, 8, 4, StandardCharsets.US_ASCII) == "WEBP") {
+                "Output is not a valid RIFF/WebP file."
+            }
+            var animationFlag = false
+            var frameChunks = 0
+            while (input.filePointer + 8L <= input.length()) {
+                val nameBytes = ByteArray(4)
+                val sizeBytes = ByteArray(4)
+                input.readFully(nameBytes)
+                input.readFully(sizeBytes)
+                val name = String(nameBytes, StandardCharsets.US_ASCII)
+                val size = (sizeBytes[0].toLong() and 0xffL) or
+                    ((sizeBytes[1].toLong() and 0xffL) shl 8) or
+                    ((sizeBytes[2].toLong() and 0xffL) shl 16) or
+                    ((sizeBytes[3].toLong() and 0xffL) shl 24)
+                val payloadStart = input.filePointer
+                val next = payloadStart + size + (size and 1L)
+                require(next <= input.length()) { "WebP chunk extends beyond the file." }
+                when (name) {
+                    "VP8X" -> if (size >= 1L) animationFlag = (input.readUnsignedByte() and 0x02) != 0
+                    "ANMF" -> frameChunks++
+                }
+                input.seek(next)
+            }
+            require(animationFlag && frameChunks > 0) { "The WebP file does not contain animated frames." }
+        }
+    }
+
+    private fun renderFrame(
+        scene: ir.sina.tgsstudio.renderer.Scene,
+        width: Int,
+        height: Int,
+        background: Int?,
+        documentWidth: Int,
+        documentHeight: Int,
+    ): Bitmap {
+        val image = ImageBitmap(width, height)
+        CanvasDrawScope().draw(
+            Density(1f),
+            LayoutDirection.Ltr,
+            Canvas(image),
+            Size(width.toFloat(), height.toFloat()),
+        ) {
+            if (background != null) drawRect(Color(background), size = Size(width.toFloat(), height.toFloat()))
+            scale(width.toFloat() / documentWidth.coerceAtLeast(1), height.toFloat() / documentHeight.coerceAtLeast(1), Offset.Zero) {
+                drawScene(scene)
+            }
+        }
+        return image.asAndroidBitmap()
+    }
+
+    private fun documentBackground(doc: LottieDocument): Int {
+        val value = doc.root.string("bg")?.removePrefix("#")?.takeIf { it.matches(Regex("^[0-9A-Fa-f]{6}$")) }
+        return runCatching { android.graphics.Color.parseColor("#${value ?: "000000"}") }.getOrDefault(android.graphics.Color.BLACK)
+    }
+
+    private fun command(output: AnimationOutput, fps: Int, input: String, destination: String): Array<String> {
+        val common = arrayListOf("-hide_banner", "-y", "-framerate", fps.toString(), "-start_number", "0", "-i", input, "-an")
+        when (output) {
+            AnimationOutput.MP4 -> {
+                val encoders = FFmpegKit.executeWithArguments(arrayOf("-hide_banner", "-encoders"))
+                val codec = if (ReturnCode.isSuccess(encoders.returnCode) && encoders.output.orEmpty().contains("libopenh264")) "libopenh264" else "mpeg4"
+                common += listOf("-c:v", codec, "-pix_fmt", "yuv420p")
+                if (codec == "libopenh264") common += listOf("-b:v", "6M") else common += listOf("-q:v", "3")
+                common += listOf("-movflags", "+faststart", "-f", "mp4", destination)
+            }
+            AnimationOutput.GIF -> common += listOf(
+                "-filter_complex",
+                "[0:v]split[base][paletteSource];[paletteSource]palettegen=reserve_transparent=1:transparency_color=ffffff[palette];[base][palette]paletteuse=alpha_threshold=128",
+                "-loop", "0", "-f", "gif", destination,
+            )
+            AnimationOutput.WEBM -> common += listOf(
+                "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0",
+                "-b:v", "0", "-crf", "30", "-deadline", "good", "-cpu-used", "4",
+                "-metadata:s:v:0", "alpha_mode=1", "-f", "webm", destination,
+            )
+            AnimationOutput.WEBP -> common += listOf(
+                "-c:v", "libwebp_anim", "-lossless", "0", "-quality", "82",
+                "-compression_level", "5", "-loop", "0", "-f", "webp", destination,
+            )
+        }
+        return common.toTypedArray()
+    }
+}

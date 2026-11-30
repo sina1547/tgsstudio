@@ -66,7 +66,7 @@ fun issueText(i: Issue): String = when (i.code) {
 }
 
 // TGS payload is gzip-compressed, but its document filename must remain .tgs. Avoid application/gzip because some SAF providers append .gz.
-enum class ExportKind(val mime: String, val ext: String) { TGS("application/octet-stream", "tgs"), JSON("application/json", "json"), SVG("image/svg+xml", "svg") }
+enum class ExportKind(val mime: String, val ext: String) { TGS("application/octet-stream", "tgs"), JSON("application/json", "json"), SVG("image/svg+xml", "svg"), MP4("video/mp4", "mp4"), GIF("image/gif", "gif"), WEBM("video/webm", "webm"), WEBP("image/webp", "webp"); val animated: Boolean get() = this == MP4 || this == GIF || this == WEBM || this == WEBP }
 
 /** Checks the document against Telegram's sticker limits, shows every problem, and lets the user export anyway. */
 @Composable
@@ -123,6 +123,20 @@ fun ExportDialog(
                         SmallButton("Lottie JSON", { onExport(ExportKind.JSON) })
                         SmallButton(tr("SVG (frame)", "SVG (فریم)"), { onExport(ExportKind.SVG) })
                     }
+                    Text(tr("Animation exports", "خروجی‌های متحرک"), color = StudioColors.TextPrimary, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmallButton("MP4", { onExport(ExportKind.MP4) }, ic = Ic.Export)
+                        SmallButton("GIF", { onExport(ExportKind.GIF) })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmallButton("WebM · α", { onExport(ExportKind.WEBM) })
+                        SmallButton("WebP · α", { onExport(ExportKind.WEBP) })
+                    }
+                    Text(
+                        tr("MP4 is opaque. GIF supports only on/off transparency, so soft edges may look jagged. WebM (VP9) and animated WebP retain alpha transparency.",
+                           "MP4 پس‌زمینهٔ شفاف ندارد. شفافیت GIF فقط صفر و یک است و ممکن است لبه‌ها دندانه‌دار شوند. WebM (VP9) و WebP متحرک کانال آلفا را حفظ می‌کنند."),
+                        color = StudioColors.TextMuted, fontSize = 11.sp,
+                    )
                     SmallButton(
                         tr("Export selected layer…", "خروجی از لایه انتخاب‌شده…"),
                         { chooseSelected = true },

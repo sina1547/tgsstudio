@@ -47,6 +47,7 @@ import ir.sina.tgsstudio.editor.EffectNote
 import ir.sina.tgsstudio.editor.EffectParams
 import ir.sina.tgsstudio.editor.EffectPreset
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 import ir.sina.tgsstudio.editor.EffectResult
 
@@ -65,6 +66,17 @@ fun kindLabel(k: EffectKind): String = when (k) {
     EffectKind.SLIDE_OUT -> tr("Slide Out", "خروج با لغزش")
     EffectKind.OPACITY -> tr("Opacity", "تغییر شفافیت")
     EffectKind.FLOAT -> tr("Float (loop)", "شناور (حلقه)")
+    EffectKind.WIGGLE -> tr("Wiggle", "لرزش نرم")
+    EffectKind.SWING -> tr("Swing", "تاب‌خوردن")
+    EffectKind.BREATHE -> tr("Breathe", "تنفس")
+    EffectKind.JELLY -> tr("Jelly", "ژله‌ای")
+    EffectKind.HEARTBEAT -> tr("Heartbeat", "ضربان قلب")
+    EffectKind.WOBBLE -> tr("Wobble", "تلوتلو")
+    EffectKind.TADA -> tr("Tada", "تادا")
+    EffectKind.HOP -> tr("Hop", "پرش")
+    EffectKind.ORBIT -> tr("Orbit", "مدار")
+    EffectKind.FLIP -> tr("Flip", "وارونه")
+    EffectKind.ZOOM_POP -> tr("Zoom Pop", "بزرگ‌نمایی جهشی")
     EffectKind.DRAW_ON -> tr("Draw On", "رسم تدریجی")
     EffectKind.DRAW_OFF -> tr("Draw Off", "جمع شدن مسیر")
     EffectKind.GLOW -> tr("Glow", "درخشش")
@@ -81,7 +93,9 @@ private fun effectCategories() = listOf(
     EffectCategoryUi("blur", "Blur", "محو و بلور", listOf(EffectKind.BLUR)),
     EffectCategoryUi("move", "Move / Transform", "حرکت و تبدیل", listOf(EffectKind.ZOOM_IN, EffectKind.ZOOM_OUT, EffectKind.SCALE, EffectKind.ROTATE, EffectKind.SLIDE_IN, EffectKind.SLIDE_OUT)),
     EffectCategoryUi("opacity", "Opacity / Visibility", "شفافیت و نمایش", listOf(EffectKind.FADE_IN, EffectKind.FADE_OUT, EffectKind.OPACITY)),
-    EffectCategoryUi("repeat", "Procedural / Repeat", "رویه‌ای و تکرار", listOf(EffectKind.PULSE, EffectKind.FLOAT)),
+    EffectCategoryUi("repeat", "Procedural / Repeat", "رویه‌ای و تکرار", listOf(EffectKind.PULSE, EffectKind.FLOAT, EffectKind.BREATHE)),
+    EffectCategoryUi("organic", "Organic Motion", "حرکت طبیعی", listOf(EffectKind.WIGGLE, EffectKind.SWING, EffectKind.JELLY, EffectKind.WOBBLE, EffectKind.HOP, EffectKind.ORBIT)),
+    EffectCategoryUi("dynamic", "Dynamic / Impact", "حرکت ضربه‌ای", listOf(EffectKind.HEARTBEAT, EffectKind.TADA, EffectKind.FLIP, EffectKind.ZOOM_POP)),
 )
 
 @Composable
@@ -165,6 +179,17 @@ private fun EffectMotionPreview(effect: EffectKind) {
             EffectKind.SLIDE_OUT -> dx = phase * size.width * 0.22f
             EffectKind.OPACITY -> alpha = 0.18f + phase * 0.82f
             EffectKind.FLOAT -> dy = wave * size.height * 0.12f
+            EffectKind.WIGGLE -> angle = sin(phase * 25.13f) * 11f
+            EffectKind.SWING -> angle = sin(phase * 6.28318f) * 18f
+            EffectKind.BREATHE -> scale = 0.94f + abs(wave) * 0.12f
+            EffectKind.JELLY -> scale = 0.88f + abs(wave) * 0.2f
+            EffectKind.HEARTBEAT -> scale = if (phase < 0.25f || phase in 0.4f..0.65f) 1.16f else 1f
+            EffectKind.WOBBLE -> { angle = sin(phase * 18.85f) * 7f; scale = 1f + sin(phase * 18.85f + 1.57f) * 0.04f }
+            EffectKind.TADA -> { angle = sin(phase * 25.13f) * 7f; scale = 1f + abs(wave) * 0.1f }
+            EffectKind.HOP -> { dy = -abs(sin(phase * 18.85f)) * size.height * 0.18f; angle = sin(phase * 18.85f) * 5f }
+            EffectKind.ORBIT -> { dx = cos(phase * 6.28318f) * size.width * 0.12f; dy = sin(phase * 6.28318f) * size.height * 0.12f }
+            EffectKind.FLIP -> scale = maxOf(0.08f, abs(cos(phase * 6.28318f)))
+            EffectKind.ZOOM_POP -> { scale = if (phase < 0.28f) 0.45f + phase * 2.2f else 1f; alpha = phase.coerceIn(0.1f, 1f) }
             EffectKind.DRAW_ON, EffectKind.DRAW_OFF, EffectKind.GLOW, EffectKind.BLUR -> Unit
         }
         val w = 30f * scale
@@ -352,7 +377,11 @@ fun EffectsPanel(state: EditorState) {
                     Switch(params.loop, { params = params.copy(loop = it) }, colors = SwitchDefaults.colors(checkedTrackColor = StudioColors.Accent))
                 }
                 if (kind.directional) {
-                    val labels = if (kind == EffectKind.ROTATE) listOf(tr("Anticlockwise", "پادساعتگرد"), tr("Clockwise", "ساعتگرد")) else listOf(tr("From left", "از چپ"), tr("From right", "از راست"), tr("From top", "از بالا"), tr("From bottom", "از پایین"))
+                    val labels = when (kind) {
+                        EffectKind.ROTATE -> listOf(tr("Anticlockwise", "پادساعتگرد"), tr("Clockwise", "ساعتگرد"))
+                        EffectKind.SWING -> listOf(tr("Swing left", "تاب به چپ"), tr("Swing right", "تاب به راست"))
+                        else -> listOf(tr("From left", "از چپ"), tr("From right", "از راست"), tr("From top", "از بالا"), tr("From bottom", "از پایین"))
+                    }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { labels.forEachIndexed { i, l -> Chip(l, params.direction == i) { params = params.copy(direction = i) } } }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
