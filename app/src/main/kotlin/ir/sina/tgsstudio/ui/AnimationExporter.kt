@@ -95,7 +95,10 @@ object AnimationExporter {
             // Verify container structure, transparency and complete decoding before exposing the file.
             when (output) {
                 AnimationOutput.WEBP -> verifyAnimatedWebp(encoded)
-                AnimationOutput.GIF -> verifyGifTransparency(encoded)
+                AnimationOutput.GIF -> {
+                    verifyGifTransparency(encoded)
+                    verifyFrameCount(encoded, frameCount, "GIF")
+                }
                 AnimationOutput.WEBM -> {
                     val probe = FFprobeKit.executeWithArguments(arrayOf(
                         "-v", "error", "-show_entries", "stream=codec_name,pix_fmt:stream_tags=alpha_mode",
@@ -108,6 +111,7 @@ object AnimationExporter {
                     check(details.contains("alpha_mode=1", ignoreCase = true)) {
                         "The WebM encoder did not mark the VP9 stream as alpha-capable."
                     }
+                    verifyFrameCount(encoded, frameCount, "WebM")
                 }
                 AnimationOutput.MP4 -> verifyFrameCount(encoded, frameCount, "MP4")
             }
@@ -166,10 +170,16 @@ object AnimationExporter {
     private fun verifyGifTransparency(file: File) {
         RandomAccessFile(file, "r").use { input ->
             var transparent = false
-            while (input.filePointer + 5L < input.length()) {
-                if (input.readUnsignedByte() == 0x21 && input.readUnsignedByte() == 0xF9 && input.readUnsignedByte() == 0x04) {
+            while (input.filePointer + 4L <= input.length()) {
+                val position = input.filePointer
+                val first = input.readUnsignedByte()
+                val second = input.readUnsignedByte()
+                val third = input.readUnsignedByte()
+                if (first == 0x21 && second == 0xF9 && third == 0x04) {
                     val flags = input.readUnsignedByte()
                     if ((flags and 0x01) != 0) transparent = true
+                } else {
+                    input.seek(position + 1L)
                 }
             }
             check(transparent) { "The GIF output does not contain a transparent color index." }
