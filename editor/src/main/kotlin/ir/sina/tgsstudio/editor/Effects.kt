@@ -31,6 +31,10 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
     SLIDE_OUT("slide_out", "Slide Out", EffectWork.TRANSFORM, directional = true),
     OPACITY("opacity", "Opacity", EffectWork.OPACITY, periodic = true),
     FLOAT("float", "Float", EffectWork.TRANSFORM, periodic = true),
+    WIGGLE("wiggle", "Wiggle", EffectWork.TRANSFORM, periodic = true),
+    SWING("swing", "Swing", EffectWork.TRANSFORM, periodic = true),
+    BREATHE("breathe", "Breathe", EffectWork.TRANSFORM, periodic = true),
+    JELLY("jelly", "Jelly", EffectWork.TRANSFORM, periodic = true),
     DRAW_ON("draw_on", "Draw On", EffectWork.TRIM),
     DRAW_OFF("draw_off", "Draw Off", EffectWork.TRIM),
     GLOW("glow", "Glow", EffectWork.GLOW, periodic = true),
@@ -50,7 +54,10 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
             PULSE -> EffectParams(start, sec(0.8), loop = true)
             ROTATE -> EffectParams(start, sec(1.5), loop = true, direction = 1)
             OPACITY -> EffectParams(start, sec(1.0), loop = true)
-            FLOAT -> EffectParams(start, sec(2.0), loop = true)
+            FLOAT, BREATHE -> EffectParams(start, sec(2.0), loop = true)
+            WIGGLE -> EffectParams(start, sec(0.7), loop = true)
+            SWING -> EffectParams(start, sec(1.2), loop = true)
+            JELLY -> EffectParams(start, sec(0.9), loop = true)
             DRAW_ON, DRAW_OFF -> EffectParams(start, sec(1.0))
             GLOW -> EffectParams(start, sec(1.5), loop = false)
             BLUR -> EffectParams(start, sec(1.0))
@@ -174,6 +181,29 @@ object EffectEngine {
             EffectKind.ZOOM_OUT -> scaleKeys(ks, listOf(Key(tl.start, scale(100.0), easeIn), Key(tl.end, scale(max(5.0, 100 - 80 * min(str, 1.2))))))
             EffectKind.SCALE -> scaleKeys(ks, listOf(Key(tl.start, scale(100.0), easeInOut), Key(tl.end, scale(max(5.0, 100 + 50 * str)))))
             EffectKind.PULSE -> scaleKeys(ks, cycles(tl) { t0, d -> listOf(Key(t0, scale(100.0)), Key(t0 + d / 2, scale(100 + 15 * str)), Key(t0 + d, scale(100.0))) })
+            EffectKind.BREATHE -> scaleKeys(ks, cycles(tl) { t0, d ->
+                listOf(Key(t0, scale(100.0)), Key(t0 + d * 0.5, scale(100 + 10 * str)), Key(t0 + d, scale(100.0)))
+            })
+            EffectKind.JELLY -> scaleKeys(ks, cycles(tl) { t0, d ->
+                listOf(
+                    Key(t0, scaleXY(100.0, 100.0)),
+                    Key(t0 + d * 0.25, scaleXY(100 + 22 * str, 100 - 12 * str), easeOut),
+                    Key(t0 + d * 0.5, scaleXY(100 - 8 * str, 100 + 8 * str), easeInOut),
+                    Key(t0 + d * 0.75, scaleXY(100 + 5 * str, 100 - 5 * str), easeOut),
+                    Key(t0 + d, scaleXY(100.0, 100.0)),
+                )
+            })
+            EffectKind.WIGGLE, EffectKind.SWING -> rotationKeys(ks, cycles(tl) { t0, d ->
+                val amplitude = (if (kind == EffectKind.WIGGLE) 11.0 else 20.0) * str
+                val sign = if (kind == EffectKind.WIGGLE || p.direction == 0) 1.0 else -1.0
+                listOf(
+                    Key(t0, doubleArrayOf(0.0)),
+                    Key(t0 + d * 0.25, doubleArrayOf(sign * amplitude), easeOut),
+                    Key(t0 + d * 0.5, doubleArrayOf(0.0), easeInOut),
+                    Key(t0 + d * 0.75, doubleArrayOf(-sign * amplitude * 0.7), easeOut),
+                    Key(t0 + d, doubleArrayOf(0.0)),
+                )
+            })
             EffectKind.ROTATE -> {
                 val sign = if (p.direction == 0) -1.0 else 1.0
                 rotationKeys(ks, (0..tl.cycles).map { k -> Key(tl.start + tl.period * k, doubleArrayOf(sign * 360.0 * str * k), Easing.LINEAR) })
@@ -199,6 +229,7 @@ object EffectEngine {
     }
 
     private fun scale(v: Double) = doubleArrayOf(v, v, 100.0)
+    private fun scaleXY(x: Double, y: Double) = doubleArrayOf(x, y, 100.0)
     private fun off(dx: Double, dy: Double) = doubleArrayOf(dx, dy)
 
     private fun cycles(tl: Timeline, one: (Double, Double) -> List<Key>): List<Key> {
