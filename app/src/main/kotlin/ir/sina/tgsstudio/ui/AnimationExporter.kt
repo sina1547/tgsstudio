@@ -172,6 +172,7 @@ object AnimationExporter {
                     "The WebM encoder did not mark the VP9 stream as alpha-capable."
                 }
                 verifyFrameCount(file, frameCount, "WebM")
+                if (expectsAlpha) verifyWebmDecodedAlpha(file)
             }
             AnimationOutput.MP4 -> {
                 verifyMp4Container(file)
@@ -202,6 +203,41 @@ object AnimationExporter {
         ) {
             "MP4 stream is not a compatible, timed video (codec=$codec, pixel_format=$pixelFormat, container=$container, duration=$duration). " +
                 details.takeLast(1200)
+        }
+    }
+
+    /**
+     * VP9's alpha_mode metadata alone is not proof that transparent pixels survived encoding.
+     * Decode the saved WebM with libvpx and inspect its actual alpha plane.
+     */
+    private fun verifyWebmDecodedAlpha(file: File) {
+        val alphaFile = File(file.parentFile, file.nameWithoutExtension + "-alpha-check.raw")
+        try {
+            val decode = FFmpegKit.executeWithArguments(arrayOf(
+                "-v", "error", "-c:v", "libvpx-vp9", "-i", file.absolutePath,
+                "-an", "-sn", "-vf", "alphaextract", "-f", "rawvideo", "-pix_fmt", "gray",
+                alphaFile.absolutePath,
+            ))
+            check(ReturnCode.isSuccess(decode.returnCode) && alphaFile.isFile && alphaFile.length() > 0L) {
+                "VP9 alpha plane could not be decoded. " + decode.output.orEmpty().takeLast(1000)
+            }
+            var hasTransparency = false
+            alphaFile.inputStream().buffered().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (!hasTransparency) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    for (index in 0 until count) {
+                        if ((buffer[index].toInt() and 0xff) < 250) {
+                            hasTransparency = true
+                            break
+                        }
+                    }
+                }
+            }
+            check(hasTransparency) { "VP9 stream declares alpha but decoded pixels are fully opaque." }
+        } finally {
+            alphaFile.delete()
         }
     }
 
