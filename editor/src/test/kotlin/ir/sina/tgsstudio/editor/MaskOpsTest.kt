@@ -1,6 +1,7 @@
 package ir.sina.tgsstudio.editor
 
 import ir.sina.tgsstudio.document.LayerRef
+import ir.sina.tgsstudio.document.json.JsonObj
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
