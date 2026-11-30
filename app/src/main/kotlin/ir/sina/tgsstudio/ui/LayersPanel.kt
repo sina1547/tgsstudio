@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +45,8 @@ import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.document.LayerType
 import ir.sina.tgsstudio.document.ShapeKind
 import ir.sina.tgsstudio.document.ShapeRef
+import ir.sina.tgsstudio.document.json.JsonArr
+import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.editor.LayerTarget
 import ir.sina.tgsstudio.editor.OpResult
 import ir.sina.tgsstudio.editor.ShapeTarget
@@ -97,6 +100,7 @@ fun LayersPanel(state: EditorState) {
     var renaming by remember { mutableStateOf<Target?>(null) }
     var menuFor by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf<List<LayerRef>?>(null) }
+    var pathPickingFor by remember { mutableStateOf<ShapeRef?>(null) }
     val selectedLayers = state.session.selection.filterIsInstance<LayerTarget>().map { it.layer }
     val rowHeight = 48.dp
     val rowPx = with(LocalDensity.current) { rowHeight.toPx() }
@@ -159,23 +163,11 @@ fun LayersPanel(state: EditorState) {
                                 if (sel.any { state.session.parentOf(it) != null }) item(tr("Detach from parent", "جدا کردن از والد")) { reportParent(state, state.act { setParent(sel, null) }, expanded, null) }
                                 item(tr("Create parent (Null)", "ساخت والد (Null)")) { state.act { createNullParent(sel) } }
                             }
-                            if (row.target is LayerTarget && row.target.layer in selectedLayers && selectedLayers.size == 2) {
-                                val source = selectedLayers.first { it != row.target.layer }
-                                item(tr("Replace contents from other selected layer", "جایگزینی محتوا از لایه انتخاب‌شده دیگر")) {
-                                    handleResult(state, state.act { replaceLayerContents(row.target.layer, source) })
-                                }
-                            }
                             item(tr("Duplicate", "تکثیر")) { state.act { select(listOf(row.target)); duplicateSelection() } }
                             item(tr("Move up", "بالا بردن")) { state.act { move(row.target, -1) } }
                             item(tr("Move down", "پایین بردن")) { state.act { move(row.target, 1) } }
                             if (row.target is ShapeTarget && state.session.index.shapeRaw(row.target.ref)?.string("ty") == "sh") {
-                                val selectedPaths = state.session.selection.filterIsInstance<ShapeTarget>()
-                                    .filter { state.session.index.shapeRaw(it.ref)?.string("ty") == "sh" }
-                                val source = selectedPaths.singleOrNull { it.ref != row.target.ref }
-                                if (source != null) item(tr("Replace path from selected path", "جایگزینی مسیر از مسیر انتخاب‌شده")) {
-                                    val ok = state.act { replacePathGeometry(row.target.ref, source.ref) }
-                                    state.message = if (ok) { if (state.isFa) "هندسه مسیر جایگزین شد؛ ظاهر و تبدیل‌های مقصد حفظ شدند." else "Path geometry replaced; destination styling and transforms were kept." } else { if (state.isFa) "جایگزینی مسیر ناموفق بود." else "Path replacement failed." }
-                                }
+                                item(tr("Replace Path…", "جایگزینی Path…")) { pathPickingFor = row.target.ref }
                             }
                             if (row.target is ShapeTarget) {
                                 if (row.icon == Ic.Folder) item(tr("Ungroup", "خارج کردن از گروه")) { state.act { select(listOf(row.target)); handleResult(state, ungroupSelection()) } }
@@ -196,6 +188,35 @@ fun LayersPanel(state: EditorState) {
             picking = null
             reportParent(state, state.act { setParent(kids, parent) }, expanded, parent)
         }, onDismiss = { picking = null })
+    }
+
+    pathPickingFor?.let { destination ->
+        val choices = remember(destination, state.tick) { allPathChoices(state).filter { it.first != destination } }
+        AlertDialog(
+            onDismissRequest = { pathPickingFor = null },
+            containerColor = StudioColors.Panel,
+            title = { Text(tr("Replace Path", "جایگزینی Path"), color = StudioColors.TextPrimary) },
+            text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    if (choices.isEmpty()) {
+                        Text(tr("No other Path is available in this project.", "Path دیگری در این پروژه وجود ندارد."), color = StudioColors.TextMuted)
+                    } else choices.forEach { (source, label) ->
+                        TextButton(
+                            onClick = {
+                                val ok = state.act { replacePathGeometry(destination, source) }
+                                state.message = if (ok) {
+                                    if (state.isFa) "هندسه Path جایگزین شد؛ ظاهر و تبدیل‌های مقصد حفظ شدند."
+                                    else "Path geometry replaced; destination styling and transforms were preserved."
+                                } else if (state.isFa) "جایگزینی Path انجام نشد." else "Path replacement failed."
+                                pathPickingFor = null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(label, color = StudioColors.TextPrimary) }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ pathPickingFor = null }) { Text(tr("Cancel", "انصراف"), color = StudioColors.TextMuted) } },
+        )
     }
 
     renaming?.let { t ->
@@ -273,4 +294,38 @@ private fun ParentPickerDialog(state: EditorState, children: List<LayerRef>, onP
         confirmButton = {},
         dismissButton = { TextButton(onDismiss) { Text(tr("Cancel", "انصراف"), color = StudioColors.TextMuted) } },
     )
+}
+
+/** Lists editable path nodes across the main composition and imported precompositions. */
+private fun allPathChoices(state: EditorState): List<Pair<ShapeRef, String>> {
+    val result = mutableListOf<Pair<ShapeRef, String>>()
+    fun scanShapes(layer: LayerRef, items: JsonArr?, prefix: List<Int>, label: String) {
+        items?.items?.forEachIndexed { index, value ->
+            val shape = value as? JsonObj ?: return@forEachIndexed
+            val path = prefix + index
+            val name = shape.string("nm")?.takeIf { it.isNotBlank() } ?: when (shape.string("ty")) {
+                "sh" -> "Path"
+                "gr" -> "Group"
+                else -> shape.string("ty") ?: "Shape"
+            }
+            when (shape.string("ty")) {
+                "sh" -> result += ShapeRef(layer, path) to "$label / $name"
+                "gr" -> scanShapes(layer, shape.arr("it"), path, "$label / $name")
+            }
+        }
+    }
+    fun scanLayers(scope: String?, layers: JsonArr?, scopeLabel: String) {
+        layers?.items?.forEachIndexed { index, value ->
+            val layer = value as? JsonObj ?: return@forEachIndexed
+            if (layer.int("ty") == 4) {
+                val name = layer.string("nm")?.takeIf { it.isNotBlank() } ?: "Layer ${index + 1}"
+                scanShapes(LayerRef(scope, index), layer.arr("shapes"), emptyList(), "$scopeLabel / $name")
+            }
+        }
+    }
+    scanLayers(null, state.session.doc.root.arr("layers"), "Main")
+    state.session.doc.precomps.forEach { precomp ->
+        scanLayers(precomp.id, precomp.raw.arr("layers"), precomp.raw.string("nm") ?: precomp.id ?: "Precomp")
+    }
+    return result
 }

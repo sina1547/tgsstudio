@@ -35,12 +35,17 @@ class ValidatorRulesTest {
             "time stretching" to layer("").replace(""""sr":1""", """"sr":2"""),
             "auto-oriented layers" to layer("").replace(""""ao":0""", """"ao":1"""),
             "time remapping" to layer(",\"tm\":{\"a\":0,\"k\":0},\"refId\":\"c\"", ty = 0),
-            "merge paths" to layer("", shapes = """{"ty":"gr","it":[{"ty":"mm","mm":1},{"ty":"tr"}]}"""),
             "repeaters" to layer("", shapes = """{"ty":"gr","it":[{"ty":"rp","c":{"a":0,"k":3}},{"ty":"tr"}]}"""),
-            "gradient strokes" to layer("", shapes = """{"ty":"gr","it":[{"ty":"gs"},{"ty":"tr"}]}"""),
             "star shapes" to layer("", shapes = """{"ty":"gr","it":[{"ty":"sr","sy":1},{"ty":"tr"}]}"""),
         )
         for ((name, l) in cases) assertTrue(name in prohibited(doc("[$l]")), "$name not reported; got ${prohibited(doc("[$l]"))}")
+    }
+
+    @Test fun telegramAcceptedVectorFeaturesAreNotFlagged() {
+        val shapes = """{"ty":"gr","it":[{"ty":"mm","mm":1},{"ty":"gs"},{"ty":"tr"}]}"""
+        val withTrackMatte = layer(""","tt":1""", shapes = shapes)
+        val issues = Validator.validate(doc("[$withTrackMatte]"), asExported = false)
+        assertFalse(issues.any { it.code == "prohibited" || (it.code == "unsupported" && it.detail == "track mattes") }, issues.toString())
     }
 
     @Test fun ordinaryContentIsNotFlagged() {

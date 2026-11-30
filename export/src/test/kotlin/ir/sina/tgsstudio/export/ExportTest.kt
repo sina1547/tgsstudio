@@ -49,9 +49,9 @@ class ExportTest {
         assertTrue("expressions" in feats && "texts" in feats, feats.toString())
     }
 
-    @Test fun warnsWhenContentLeavesTheCanvas() {
+    @Test fun contentOutsideCanvasIsNotReportedAsTelegramRejection() {
         val s = EditorSession(Creator.blankDocument("x")); s.addRect(600.0, 256.0, 100.0, 100.0)
-        assertTrue("outside_canvas" in codes(s.doc, Severity.WARNING))
+        assertFalse("outside_canvas" in codes(s.doc, Severity.WARNING))
     }
 
     @Test fun exportsOpenInTheParserAndAsSvg() {
