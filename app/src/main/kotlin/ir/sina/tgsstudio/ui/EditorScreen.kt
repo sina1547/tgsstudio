@@ -66,6 +66,7 @@ import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.editor.PathOps
 import ir.sina.tgsstudio.editor.SvgImport
 import ir.sina.tgsstudio.editor.Creator
+import ir.sina.tgsstudio.editor.RasterFrameAsset
 import ir.sina.tgsstudio.export.Exporter
 import ir.sina.tgsstudio.parser.TgsCodec
 import kotlinx.coroutines.delay
@@ -87,6 +88,33 @@ private fun parseSvgPathReplacementChoices(svg: String): List<SvgPathReplacement
             SvgPathReplacementChoice("$groupName / $pathName", geometry)
         }
     }
+
+private suspend fun readRasterFrame(context: Context, uri: android.net.Uri): RasterFrameAsset {
+    val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "frame.png"
+    val bytes = withContext(Dispatchers.IO) {
+        context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read PNG sequence frame.")
+    }
+    require(bytes.size <= 32 * 1024 * 1024) { "PNG sequence frame exceeds the 32 MB import limit." }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Invalid PNG sequence frame: $name" }
+    return RasterFrameAsset(name, "image/png", bounds.outWidth, bounds.outHeight, Base64.encodeToString(bytes, Base64.NO_WRAP), 1)
+}
+
+private fun naturalCompare(left: String, right: String): Int {
+    val partsA = Regex("\\d+|\\D+").findAll(left).map { it.value }.toList()
+    val partsB = Regex("\\d+|\\D+").findAll(right).map { it.value }.toList()
+    for (i in 0 until minOf(partsA.size, partsB.size)) {
+        val a = partsA[i]; val b = partsB[i]
+        val numericA = a.all(Char::isDigit); val numericB = b.all(Char::isDigit)
+        val result = if (numericA && numericB) {
+            a.trimStart('0').ifEmpty { "0" }.length.compareTo(b.trimStart('0').ifEmpty { "0" }.length).takeIf { it != 0 }
+                ?: a.trimStart('0').ifEmpty { "0" }.compareTo(b.trimStart('0').ifEmpty { "0" })
+        } else a.compareTo(b, ignoreCase = true)
+        if (result != 0) return result
+    }
+    return partsA.size.compareTo(partsB.size)
+}
 
 @Composable
 fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: () -> Unit) {
@@ -270,7 +298,19 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             var imageImported = 0
             var videoImported = 0
             var audioImported = 0
+            var sequenceImported = 0
             var failed = 0
+            val isPngSequence = uris.size > 1 && uris.all { uri ->
+                val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':').orEmpty()
+                name.endsWith(".png", true) || context.contentResolver.getType(uri).orEmpty().equals("image/png", true)
+            }
+            if (isPngSequence) {
+                runCatching {
+                    val frames = uris.map { readRasterFrame(context, it) }.sortedWith { a, b -> naturalCompare(a.name, b.name) }
+                    state.act { addImageSequence("PNG Sequence", frames) } ?: error("Could not create PNG sequence layer")
+                    sequenceImported++
+                }.onFailure { failed++ }
+            } else {
             uris.forEach { uri ->
                 runCatching {
                     val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "Media"
@@ -297,6 +337,32 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                             val imported = MediaFileImporter.audio(context, uri, name)
                             state.act { addAudioTrack(name, imported.path, imported.durationUs) } ?: error("Could not add audio track")
                             audioImported++
+                        }
+                        name.endsWith(".gif", true) || name.endsWith(".webp", true) -> {
+                            val importedFrames = MediaFileImporter.animatedImage(context, uri, name)
+                            if (importedFrames.size > 1) {
+                                val frames = importedFrames.map { frame ->
+                                    RasterFrameAsset(frame.name, "image/png", frame.width, frame.height, frame.base64,
+                                        (frame.durationUs * doc.frameRate / 1_000_000.0).toInt().coerceAtLeast(1))
+                                }
+                                state.act { addImageSequence(name, frames) } ?: error("Could not add animated image sequence")
+                                sequenceImported++
+                            } else if (importedFrames.size == 1) {
+                                val frame = importedFrames.single()
+                                state.act { addImageAsset(name, "image/png", frame.width, frame.height, frame.base64) }
+                                    ?: error("Could not add animated image frame")
+                                imageImported++
+                            } else if (name.endsWith(".webp", true)) {
+                                val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream") }
+                                require(bytes.size <= 32 * 1024 * 1024) { "Image is larger than the 32 MB import limit." }
+                                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Invalid WebP image." }
+                                val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                                state.act { addImageAsset(name, "image/webp", bounds.outWidth, bounds.outHeight, encoded) }
+                                    ?: error("Could not add WebP image")
+                                imageImported++
+                            }
                         }
                         name.endsWith(".png", true) || name.endsWith(".jpg", true) || name.endsWith(".jpeg", true) ||
                             name.endsWith(".webp", true) || mime in setOf("image/png", "image/jpeg", "image/webp") -> {
@@ -325,11 +391,12 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                     }
                 }.onFailure { failed++ }
             }
+            }
             state.updatePanel(PanelTab.LAYERS)
             state.message = if (lang == Lang.FA) {
-                "$svgImported SVG، $imageImported تصویر، $videoImported ویدئو، $audioImported صدا و $tgsImported کامپوزیشن وارد شد؛ $failed خطا"
+                "$svgImported SVG، $imageImported تصویر، $sequenceImported توالی متحرک، $videoImported ویدئو، $audioImported صدا و $tgsImported کامپوزیشن وارد شد؛ $failed خطا"
             } else {
-                "$svgImported SVG, $imageImported image(s), $videoImported video(s), $audioImported audio track(s), and $tgsImported TGS composition(s) imported; $failed failed"
+                "$svgImported SVG, $imageImported image(s), $sequenceImported animated sequence(s), $videoImported video(s), $audioImported audio track(s), and $tgsImported TGS composition(s) imported; $failed failed"
             }
         }
     }
