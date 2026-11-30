@@ -364,15 +364,41 @@ class EditorSession(val doc: LottieDocument) {
         return added
     }
 
-    /** Creates one Add mask per selected path in a single undoable operation. */
+    /**
+     * Creates masks from selected vector shapes in any layer or nested group.
+     * Geometry is evaluated at the current playhead and converted from source document
+     * coordinates into the target layer's local mask coordinates.
+     */
     fun addMasksFromPaths(target: LayerRef, sources: List<ShapeRef>, inverted: Boolean = false): Boolean {
-        if (sources.isEmpty() || sources.any { it.layer != target || it.path.size != 1 }) return false
-        val paths = sources.map { source ->
-            val shape = index.shapeRaw(source)?.takeIf { it.string("ty") == "sh" } ?: return false
-            PathEdit.read(shape, Spaces.localFrame(index, target.scope, frame)) ?: return false
+        if (sources.isEmpty() || index.layerRaw(target) == null) return false
+        val expanded = linkedSetOf<ShapeRef>()
+        fun collect(ref: ShapeRef) {
+            val raw = index.shapeRaw(ref) ?: return
+            when (raw.string("ty")) {
+                "gr" -> raw.arr("it")?.items?.indices?.forEach { collect(ShapeRef(ref.layer, ref.path + it)) }
+                "sh", "rc", "el", "sr" -> expanded += ref
+            }
         }
+        sources.forEach(::collect)
+        if (expanded.isEmpty()) return false
+
+        val targetInverse = Spaces.selfToDoc(index, LayerTarget(target), frame).inverse() ?: return false
+        val paths = ArrayList<Bezier>(expanded.size)
+        for (ref in expanded) {
+            val raw = index.shapeRaw(ref) ?: return false
+            val localFrame = Spaces.localFrame(index, ref.layer.scope, frame)
+            val pathShape = if (raw.string("ty") == "sh") raw else {
+                val copy = raw.deepCopy() as? JsonObj ?: return false
+                val holder = JsonArr(mutableListOf<JsonValue>(copy))
+                PathEdit.convertToPath(holder, 0, localFrame) ?: return false
+            }
+            val path = PathEdit.read(pathShape, localFrame) ?: return false
+            val sourceToTarget = targetInverse * Spaces.selfToDoc(index, ShapeTarget(ref), frame)
+            paths += transformMaskPath(path, sourceToTarget)
+        }
+
         var added = false
-        edit("Create masks") {
+        edit("Create masks from selected shapes") {
             val layer = index.layerRaw(target) ?: return@edit
             val masks = layer.arr("masksProperties") ?: JsonArr().also { layer["masksProperties"] = it }
             paths.forEach { path ->
@@ -388,6 +414,20 @@ class EditorSession(val doc: LottieDocument) {
             added = true
         }
         return added
+    }
+
+    private fun transformMaskPath(path: Bezier, matrix: Affine): Bezier {
+        fun points(source: DoubleArray, vectors: Boolean): DoubleArray {
+            val result = DoubleArray(source.size)
+            var i = 0
+            while (i + 1 < source.size) {
+                result[i] = if (vectors) matrix.mapVectorX(source[i], source[i + 1]) else matrix.mapX(source[i], source[i + 1])
+                result[i + 1] = if (vectors) matrix.mapVectorY(source[i], source[i + 1]) else matrix.mapY(source[i], source[i + 1])
+                i += 2
+            }
+            return result
+        }
+        return Bezier(path.closed, points(path.v, false), points(path.inT, true), points(path.outT, true))
     }
 
     /** Inversion flags for masks on a layer. Mask geometry stays in the original Lottie document tree. */
