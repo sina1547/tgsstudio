@@ -102,15 +102,29 @@ private fun Int.toComposeBlendMode(): BlendMode = when (this) {
 
 private fun DrawScope.drawLayerBody(l: SceneLayer) {
     withTransform({ transform(l.matrix.toMatrix()) }) {
-        val add = l.masks.filter { !it.inverted }
-        val inv = l.masks.filter { it.inverted }
         val body: DrawScope.() -> Unit = {
             for (item in l.items) drawItem(item)
             for (child in l.children) drawSceneLayer(child)
         }
         var content: DrawScope.() -> Unit = body
-        if (add.isNotEmpty()) { val clip = add.flatMap { it.contours }.toPath(); val inner = content; content = { clipPath(clip) { inner() } } }
-        for (m in inv) { val clip = m.contours.toPath(); val inner = content; content = { clipPath(clip, ClipOp.Difference) { inner() } } }
+        val additive = l.masks.filter { it.mode == "a" && !it.inverted }
+        if (additive.isNotEmpty()) {
+            val clip = additive.flatMap { it.contours }.toPath()
+            val inner = content
+            content = { clipPath(clip) { inner() } }
+        }
+        l.masks.filterNot { it in additive }.forEach { mask ->
+            val clip = mask.contours.toPath()
+            val op = when {
+                mask.mode == "i" && !mask.inverted -> ClipOp.Intersect
+                mask.mode == "s" && !mask.inverted -> ClipOp.Difference
+                mask.mode == "a" && mask.inverted -> ClipOp.Difference
+                mask.mode == "s" && mask.inverted -> ClipOp.Intersect
+                else -> ClipOp.Difference
+            }
+            val inner = content
+            content = { clipPath(clip, op) { inner() } }
+        }
         content()
     }
 }
