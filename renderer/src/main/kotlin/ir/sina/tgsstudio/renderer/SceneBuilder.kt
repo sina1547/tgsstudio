@@ -71,6 +71,8 @@ class SceneBuilder(private val doc: LottieDocument) {
         var imageData: String? = null
         var imageWidth = 0
         var imageHeight = 0
+        var videoPath: String? = null
+        var videoTimeUs = 0L
         when (l.type) {
             LayerType.SHAPE -> shapeContent(l.shapes, frame, Affine.IDENTITY, 1.0, items, emptyList())
             LayerType.SOLID -> solidItem(l)?.let(items::add)
@@ -89,12 +91,20 @@ class SceneBuilder(private val doc: LottieDocument) {
                 imageData = asset?.string("p")?.takeIf { it.startsWith("data:image/") && it.contains(";base64,") }
                 imageWidth = asset?.int("w") ?: l.raw.int("sw") ?: 0
                 imageHeight = asset?.int("h") ?: l.raw.int("sh") ?: 0
-                if (imageData == null) unsupported += "image asset ${l.refId ?: "(missing)"}"
+                videoPath = asset?.string("sinaVideoPath")?.takeIf { it.isNotBlank() }
+                if (videoPath != null) {
+                    val speed = l.raw.double("sr")?.takeIf { it > 0.0 } ?: 1.0
+                    val sourceStartUs = asset?.double("sinaSourceStartUs")?.toLong() ?: 0L
+                    val elapsedUs = (((frame - l.startTime).coerceAtLeast(0.0) / doc.frameRate.coerceAtLeast(1.0)) / speed * 1_000_000.0).toLong()
+                    videoTimeUs = sourceStartUs + elapsedUs
+                }
+                if (imageData == null && videoPath == null) unsupported += "image asset ${l.refId ?: "(missing)"}"
             }
+            LayerType.AUDIO -> Unit
             LayerType.TEXT -> unsupported += "text layers"
             else -> unsupported += "layer type ${l.typeCode}"
         }
-        return SceneLayer(ref, l.name, matrix, opacity, items, children, masksOf(l, frame), null, (l.raw.int("bm") ?: 0).coerceIn(0, 15), imageData, imageWidth, imageHeight)
+        return SceneLayer(ref, l.name, matrix, opacity, items, children, masksOf(l, frame), null, (l.raw.int("bm") ?: 0).coerceIn(0, 15), imageData, imageWidth, imageHeight, videoPath, videoTimeUs)
     }
 
     private fun solidItem(l: Layer): PaintItem? {
