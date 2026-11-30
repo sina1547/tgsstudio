@@ -125,7 +125,7 @@ class SceneBuilderTest {
             {"mode":"a","pt":{"a":0,"k":{"c":true,"v":[[0,0],[20,0],[20,20]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}},
             {"mode":"s","pt":{"a":0,"k":{"c":true,"v":[[5,5],[15,5],[15,15]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}},
             {"mode":"i","pt":{"a":0,"k":{"c":true,"v":[[1,1],[19,1],[19,19]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}}
-        ]""")
+        ]"""
         val layer = shapeLayer(1, "Masked", ks(), group(rect, fill, tr), masks)
         val scene = SceneBuilder(doc("[$layer]")).build(0.0)
         assertEquals(listOf("a", "s", "i"), scene.layers.single().masks.map { it.mode })
