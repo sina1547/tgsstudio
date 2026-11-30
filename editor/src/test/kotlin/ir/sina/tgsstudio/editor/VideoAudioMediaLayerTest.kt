@@ -13,7 +13,7 @@ class VideoAudioMediaLayerTest {
         val session = EditorSession(doc)
 
         assertNotNull(session.addVideoAsset("clip.mp4", "/private/media/clip.mp4", 128, 72, "aGVsbG8=", 2_000_000L))
-        session.seek(15.0)
+        session.frame = 15.0
         val scene = session.scene()
         val video = scene.layers.single { it.videoPath != null }
         assertEquals("/private/media/clip.mp4", video.videoPath)
