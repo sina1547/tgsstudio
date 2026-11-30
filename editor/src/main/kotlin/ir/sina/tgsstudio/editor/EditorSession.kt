@@ -833,8 +833,8 @@ class EditorSession(val doc: LottieDocument) {
         }
         val fit = minOf(doc.width.toDouble() / width, doc.height.toDouble() / height, 1.0).coerceAtLeast(0.01)
         val transform = Creator.defaultKs(doc.width / 2.0, doc.height / 2.0).also {
-            it["a"] = JsonParser.parse("""{"a":0,"k":[\${width / 2.0},\${height / 2.0},0]}""") as JsonObj
-            it["s"] = JsonParser.parse("""{"a":0,"k":[\${fit * 100.0},\${fit * 100.0},100]}""") as JsonObj
+            it["a"] = JsonParser.parse("""{"a":0,"k":[${width / 2.0},${height / 2.0},0]}""") as JsonObj
+            it["s"] = JsonParser.parse("""{"a":0,"k":[${fit * 100.0},${fit * 100.0},100]}""") as JsonObj
         }
         val layer = JsonObj().apply {
             putInt("ddd", 0); putInt("ind", Creator.nextIndex(doc.root.arr("layers"))); putInt("ty", 2)
