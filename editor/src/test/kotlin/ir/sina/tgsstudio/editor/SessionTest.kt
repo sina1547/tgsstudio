@@ -218,6 +218,36 @@ class SessionTest {
         assertEquals(2, session.doc.layers.size)
     }
 
+    @Test fun copyAndPasteNestedLayerAsChildUsesNewParentAndKeepsDescendants() {
+        val doc = Creator.blankDocument("Nested layer clipboard")
+        val parentA = Creator.shapeLayer(doc, doc.root.arr("layers"), "Parent A", 100.0, 100.0, Creator.group("A", Creator.rectItem(20.0, 20.0)))
+        val parentB = Creator.shapeLayer(doc, doc.root.arr("layers"), "Parent B", 140.0, 140.0, Creator.group("B", Creator.ellipseItem(20.0, 20.0)))
+        val child = Creator.shapeLayer(doc, doc.root.arr("layers"), "Child", 160.0, 160.0, Creator.group("Child", Creator.ellipseItem(12.0, 12.0)))
+        val grandchild = Creator.shapeLayer(doc, doc.root.arr("layers"), "Grandchild", 180.0, 180.0, Creator.group("Grandchild", Creator.rectItem(8.0, 8.0)))
+        Creator.insertLayer(doc, null, parentA)
+        Creator.insertLayer(doc, null, parentB)
+        Creator.insertLayer(doc, null, child)
+        Creator.insertLayer(doc, null, grandchild)
+        val session = EditorSession(doc)
+        val a = LayerRef(null, 0)
+        val b = LayerRef(null, 1)
+        val c = LayerRef(null, 2)
+        val d = LayerRef(null, 3)
+        assertTrue(session.setParent(listOf(c), a).refused == null)
+        assertTrue(session.setParent(listOf(d), c).refused == null)
+
+        assertTrue(session.copyLayer(c))
+        val pasted = session.pasteLayerAsChild(b)!!
+        val pastedGrandchild = LayerRef(null, pasted.index + 1)
+        assertEquals(b, session.parentOf(pasted))
+        assertEquals(pasted, session.parentOf(pastedGrandchild))
+        assertEquals("Child copy", session.index.layerRaw(pasted)!!.string("nm"))
+        assertEquals("Grandchild", session.index.layerRaw(pastedGrandchild)!!.string("nm"))
+        assertEquals(6, session.doc.layers.size)
+        session.undo()
+        assertEquals(4, session.doc.layers.size)
+    }
+
     @Test fun replacesPathGeometryFromExternalSvgAndKeepsDestinationAppearance() {
         val doc = Creator.blankDocument("External SVG path")
         val original = ir.sina.tgsstudio.renderer.Bezier(false, doubleArrayOf(0.0, 0.0, 12.0, 0.0), DoubleArray(4), DoubleArray(4))
