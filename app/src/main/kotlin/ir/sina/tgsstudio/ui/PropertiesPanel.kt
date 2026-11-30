@@ -164,7 +164,7 @@ private fun MaskSection(state: EditorState, target: LayerTarget) {
                         IconBtn(Ic.Trash, { state.act { removeMask(target.layer, index) } }, size = 34.dp, iconSize = 17.dp)
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf("a" to "Add", "s" to "Subtract", "i" to "Intersect").forEach { (mode, label) ->
+                        listOf("a" to "Add", "s" to "Subtract", "i" to "Intersect", "f" to "Difference").forEach { (mode, label) ->
                             SmallButton(label, { state.act { setMaskMode(target.layer, index, mode) } }, primary = modes.getOrNull(index) == mode)
                         }
                     }
