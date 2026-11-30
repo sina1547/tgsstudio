@@ -392,8 +392,8 @@ class EditorSession(val doc: LottieDocument) {
         val span = (doc.outPoint - doc.inPoint).coerceAtLeast(0.0)
         val intervals = kotlin.math.ceil(span).toInt().coerceIn(1, 3600)
         val samples = (0..intervals).map { doc.inPoint + span * it / intervals }
-        var property: JsonObj? = null
-        for ((sampleIndex, docFrame) in samples.withIndex()) {
+        val sampledPaths = ArrayList<Pair<Double, Bezier>>(samples.size)
+        for (docFrame in samples) {
             val raw = index.shapeRaw(source) ?: return null
             val sourceFrame = Spaces.localFrame(index, source.layer.scope, docFrame)
             val pathShape = if (raw.string("ty") == "sh") raw else {
@@ -405,14 +405,21 @@ class EditorSession(val doc: LottieDocument) {
             val targetInverse = Spaces.selfToDoc(index, LayerTarget(target), docFrame).inverse() ?: return null
             val sourceToTarget = targetInverse * Spaces.selfToDoc(index, ShapeTarget(source), docFrame)
             val localPath = transformMaskPath(path, sourceToTarget)
-            val targetFrame = Spaces.localFrame(index, target.scope, docFrame)
-            if (property == null) {
-                property = staticPathProp(localPath)
-                KeyframeOps.addAt(property, targetFrame, isPath = true)
-            } else {
-                PropWrite.setPath(property, targetFrame, localPath)
-            }
+            sampledPaths += Spaces.localFrame(index, target.scope, docFrame) to localPath
         }
+
+        val firstPath = sampledPaths.firstOrNull()?.second ?: return null
+        val isStatic = sampledPaths.all { (_, path) ->
+            path.closed == firstPath.closed &&
+                path.v.contentEquals(firstPath.v) &&
+                path.inT.contentEquals(firstPath.inT) &&
+                path.outT.contentEquals(firstPath.outT)
+        }
+        if (isStatic) return staticPathProp(firstPath)
+
+        val property = staticPathProp(firstPath)
+        KeyframeOps.addAt(property, sampledPaths.first().first, isPath = true)
+        sampledPaths.drop(1).forEach { (frame, path) -> PropWrite.setPath(property, frame, path) }
         return property
     }
 
