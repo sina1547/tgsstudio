@@ -76,7 +76,7 @@ class ExportTest {
         val childRef = ir.sina.tgsstudio.document.LayerRef(null, 0)
         val parentIndex = session.index.layerRaw(parentRef)?.int("ind") ?: error("parent layer missing")
         session.edit("Link child to parent") {
-            index.layerRaw(childRef)?.putInt("parent", parentIndex)
+            session.index.layerRaw(childRef)?.putInt("parent", parentIndex)
         }
 
         val exported = TgsCodec.fromJson(Exporter.lottieJsonLayer(session.doc, childRef))
