@@ -23,8 +23,8 @@ android {
         applicationId = "ir.sina.tgsstudio"
         minSdk = 24
         targetSdk = 35
-        versionCode = 57
-        versionName = "0.38.6"
+        versionCode = 58
+        versionName = "0.39.0"
     }
 
     signingConfigs {
@@ -63,6 +63,8 @@ dependencies {
     implementation(project(":renderer"))
     implementation(project(":editor"))
     implementation(project(":export"))
+    // LGPL FFmpeg build: libvpx VP9 alpha, libwebp animation and native GIF/MP4 muxing.
+    implementation("dev.ffmpegkit-maintained:ffmpeg-kit-video:7.1.6")
 
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
