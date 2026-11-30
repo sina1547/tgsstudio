@@ -27,11 +27,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,12 +54,29 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import ir.sina.tgsstudio.data.ProjectStore
+import ir.sina.tgsstudio.document.ShapeRef
+import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.editor.PathOps
+import ir.sina.tgsstudio.editor.SvgImport
 import ir.sina.tgsstudio.editor.Creator
 import ir.sina.tgsstudio.export.Exporter
 import ir.sina.tgsstudio.parser.TgsCodec
 import kotlinx.coroutines.delay
 import kotlin.math.max
+
+private data class SvgPathReplacementChoice(val label: String, val geometry: JsonObj)
+
+private fun parseSvgPathReplacementChoices(svg: String): List<SvgPathReplacementChoice> =
+    SvgImport.parse(svg).groups.flatMap { group ->
+        val groupName = group.string("nm")?.takeIf { it.isNotBlank() } ?: "SVG"
+        group.arr("it")?.items.orEmpty().mapNotNull { item ->
+            val shape = item as? JsonObj ?: return@mapNotNull null
+            if (shape.string("ty") != "sh") return@mapNotNull null
+            val geometry = shape.obj("ks") ?: return@mapNotNull null
+            val pathName = shape.string("nm")?.takeIf { it.isNotBlank() } ?: "Path"
+            SvgPathReplacementChoice("$groupName / $pathName", geometry)
+        }
+    }
 
 @Composable
 fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: () -> Unit) {
@@ -91,6 +110,8 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     var showCanvasSize by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var pendingKind by remember { mutableStateOf<ExportKind?>(null) }
+    var svgPathReplaceTarget by remember { mutableStateOf<ShapeRef?>(null) }
+    var svgPathReplaceChoices by remember { mutableStateOf<List<SvgPathReplacementChoice>>(emptyList()) }
 
     fun save() {
         runCatching { store.save(state.projectId, doc, renderThumbnail(doc)) }
@@ -114,6 +135,38 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     val tgsExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportKind.TGS.mime)) { writeExport(it, ExportKind.TGS) }
     val jsonExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportKind.JSON.mime)) { writeExport(it, ExportKind.JSON) }
     val svgExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportKind.SVG.mime)) { writeExport(it, ExportKind.SVG) }
+    fun applySvgPathReplacement(target: ShapeRef, choice: SvgPathReplacementChoice) {
+        val ok = state.act { replacePathGeometry(target, choice.geometry) }
+        state.message = if (ok) {
+            if (lang == Lang.FA) "هندسه Path از SVG جایگزین شد؛ ظاهر و تبدیل‌های قبلی حفظ شدند."
+            else "Path geometry replaced from SVG; existing appearance and transforms were preserved."
+        } else if (lang == Lang.FA) "جایگزینی Path انجام نشد." else "Path replacement failed."
+        svgPathReplaceTarget = null
+        svgPathReplaceChoices = emptyList()
+    }
+    val svgPathReplacePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val target = svgPathReplaceTarget
+        if (uri == null || target == null) {
+            svgPathReplaceTarget = null
+        } else {
+            runCatching {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream")
+                parseSvgPathReplacementChoices(bytes.toString(Charsets.UTF_8))
+            }.onSuccess { choices ->
+                when {
+                    choices.isEmpty() -> {
+                        state.message = if (lang == Lang.FA) "هیچ Path قابل ویرایشی در فایل SVG پیدا نشد." else "No editable paths were found in this SVG."
+                        svgPathReplaceTarget = null
+                    }
+                    choices.size == 1 -> applySvgPathReplacement(target, choices.single())
+                    else -> svgPathReplaceChoices = choices
+                }
+            }.onFailure { error ->
+                state.message = (if (lang == Lang.FA) "خواندن فایل SVG ناموفق بود: " else "Could not read SVG: ") + (error.message ?: "")
+                svgPathReplaceTarget = null
+            }
+        }
+    }
     fun launchExport(kind: ExportKind) {
         val name = "${state.projectName}.${kind.ext}"
         when (kind) {
@@ -226,13 +279,39 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                         when (state.panel ?: PanelTab.TIMELINE) {
                             PanelTab.TIMELINE -> TimelinePanel(state)
                             PanelTab.EFFECTS -> EffectsPanel(state)
-                            PanelTab.LAYERS -> LayersPanel(state)
+                            PanelTab.LAYERS -> LayersPanel(state) { target ->
+                                svgPathReplaceTarget = target
+                                svgPathReplacePicker.launch(arrayOf("image/svg+xml", "image/svg", "application/xml", "text/xml", "*/*"))
+                            }
                             PanelTab.PROPERTIES -> PropertiesPanel(state)
                         }
                     }
                 }
             }
         }
+    }
+
+    if (svgPathReplaceTarget != null && svgPathReplaceChoices.isNotEmpty()) {
+        val target = svgPathReplaceTarget!!
+        AlertDialog(
+            onDismissRequest = { svgPathReplaceTarget = null; svgPathReplaceChoices = emptyList() },
+            containerColor = StudioColors.Panel,
+            title = { Text(tr("Choose an SVG Path", "انتخاب Path از SVG"), color = StudioColors.TextPrimary) },
+            text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    svgPathReplaceChoices.forEach { choice ->
+                        TextButton(onClick = { applySvgPathReplacement(target, choice) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(choice.label, color = StudioColors.TextPrimary)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { svgPathReplaceTarget = null; svgPathReplaceChoices = emptyList() }) {
+                    Text(tr("Cancel", "انصراف"), color = StudioColors.TextMuted)
+                }
+            },
+        )
     }
 
     if (showExport) ExportDialog(doc, { kind -> showExport = false; launchExport(kind) }, { showExport = false })
