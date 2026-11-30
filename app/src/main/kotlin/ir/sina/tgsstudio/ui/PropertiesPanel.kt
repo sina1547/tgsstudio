@@ -126,7 +126,7 @@ fun PropertiesPanel(state: EditorState) {
                 "path" -> {
                     PathSection(state, target)
                     maskTarget?.let { MaskSection(state, it) }
-                    if (target is LayerTarget) TrackMatteSection(state, target)
+                    maskTarget?.let { TrackMatteSection(state, it) }
                 }
                 else -> TransformSection(state, target)
             }
