@@ -139,7 +139,7 @@ object Exporter {
                     val layer = copiedLayers?.items?.getOrNull(filteredIndex) as? JsonObj
                     if (layer != null && layer.int("ty") != 0 && layer.int("ty") != 3) {
                         layer.putInt("ty", 3)
-                        listOf("shapes", "refId", "sc", "sw", "sh", "ef", "t").forEach(layer::remove)
+                        listOf("shapes", "refId", "sc", "sw", "sh", "ef", "t").forEach { key -> layer.remove(key) }
                     }
                 }
             }
