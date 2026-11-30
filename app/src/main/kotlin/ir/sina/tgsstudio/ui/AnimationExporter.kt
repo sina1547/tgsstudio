@@ -100,48 +100,90 @@ object AnimationExporter {
 
             val encoded = File(workDir, "animation.${output.name.lowercase()}")
             val input = File(workDir, "frame-%06d.png").absolutePath
-            val args = command(output, fps, input, encoded.absolutePath, audioTracks)
-            val session = FFmpegKit.executeWithArguments(args)
-            if (!ReturnCode.isSuccess(session.returnCode)) {
-                val detail = session.output.orEmpty().takeLast(1600)
-                error("Encoding ${output.name} failed. $detail")
-            }
-            check(encoded.isFile && encoded.length() > 0L) { "Encoder did not create an output file." }
+            val encoderCandidates = if (output == AnimationOutput.MP4) mp4EncoderCandidates() else listOf(null)
+            val failures = mutableListOf<String>()
+            var verified = false
 
-            // Verify container structure, transparency and complete decoding before exposing the file.
-            when (output) {
-                AnimationOutput.WEBP -> verifyAnimatedWebp(encoded, expectsAlpha)
-                AnimationOutput.GIF -> {
-                    verifyGifTransparency(encoded, expectsAlpha)
-                    verifyFrameCount(encoded, frameCount, "GIF")
+            // FFmpeg may list a hardware encoder that this device cannot initialize.
+            // Retry compatible encoders and validate each result before accepting it.
+            for (codec in encoderCandidates) {
+                encoded.delete()
+                val session = FFmpegKit.executeWithArguments(
+                    command(output, fps, input, encoded.absolutePath, audioTracks, codec)
+                )
+                if (!ReturnCode.isSuccess(session.returnCode) || !encoded.isFile || encoded.length() == 0L) {
+                    failures += "${codec ?: output.name}: " + session.output.orEmpty().takeLast(900)
+                    continue
                 }
-                AnimationOutput.WEBM -> {
-                    val probe = FFprobeKit.executeWithArguments(arrayOf(
-                        "-v", "error", "-show_entries", "stream=codec_name,pix_fmt:stream_tags=alpha_mode",
-                        "-of", "default=noprint_wrappers=1", encoded.absolutePath,
-                    ))
-                    val details = probe.output.orEmpty()
-                    check(ReturnCode.isSuccess(probe.returnCode) && details.contains("codec_name=vp9", ignoreCase = true)) {
-                        "The WebM file could not be verified as VP9. " + details.takeLast(1200)
-                    }
-                    check(details.contains("alpha_mode=1", ignoreCase = true)) {
-                        "The WebM encoder did not mark the VP9 stream as alpha-capable."
-                    }
-                    verifyFrameCount(encoded, frameCount, "WebM")
+                try {
+                    verifyOutput(encoded, output, expectsAlpha, frameCount)
+                    verified = true
+                    break
+                } catch (failure: Throwable) {
+                    failures += "${codec ?: output.name} validation: " + (failure.message ?: failure.javaClass.simpleName)
                 }
-                AnimationOutput.MP4 -> verifyFrameCount(encoded, frameCount, "MP4")
             }
-            verifyDecoded(encoded, output)
-            verifyAndroidPlayback(encoded, output)
+            check(verified) {
+                "No playable ${output.name} output could be produced. " + failures.joinToString(" | ").takeLast(2400)
+            }
 
             context.contentResolver.openOutputStream(destination, "w")?.use { sink ->
                 encoded.inputStream().use { source -> source.copyTo(sink) }
+                sink.flush()
             } ?: error("Could not open the selected destination.")
-            AnimationExportResult(encoded.length(), frameCount, width, height, fps)
+
+            // Reopen the destination and validate the exact file saved through the document provider.
+            val copied = File(workDir, "saved-output.${output.name.lowercase()}")
+            context.contentResolver.openInputStream(destination)?.use { source ->
+                copied.outputStream().use { sink -> source.copyTo(sink) }
+            } ?: error("Could not reopen the exported file for verification.")
+            check(copied.length() == encoded.length()) {
+                "The saved ${output.name} file is incomplete: expected ${encoded.length()} bytes, found ${copied.length()}."
+            }
+            verifyOutput(copied, output, expectsAlpha, frameCount)
+            AnimationExportResult(copied.length(), frameCount, width, height, fps)
         } finally {
             fallbackRenderer?.close()
             workDir.deleteRecursively()
         }
+    }
+
+    private fun mp4EncoderCandidates(): List<String> {
+        val session = FFmpegKit.executeWithArguments(arrayOf("-hide_banner", "-encoders"))
+        val available = session.output.orEmpty()
+        val preferred = listOf("h264_mediacodec", "libopenh264", "mpeg4")
+        val found = if (ReturnCode.isSuccess(session.returnCode)) preferred.filter { encoder ->
+            available.lineSequence().any { line -> line.contains(encoder) }
+        } else emptyList()
+        return found.ifEmpty { listOf("mpeg4") }
+    }
+
+    private fun verifyOutput(file: File, output: AnimationOutput, expectsAlpha: Boolean, frameCount: Int) {
+        check(file.isFile && file.length() > 0L) { "Encoder did not create an output file." }
+        when (output) {
+            AnimationOutput.WEBP -> verifyAnimatedWebp(file, expectsAlpha)
+            AnimationOutput.GIF -> {
+                verifyGifTransparency(file, expectsAlpha)
+                verifyFrameCount(file, frameCount, "GIF")
+            }
+            AnimationOutput.WEBM -> {
+                val probe = FFprobeKit.executeWithArguments(arrayOf(
+                    "-v", "error", "-show_entries", "stream=codec_name,pix_fmt:stream_tags=alpha_mode",
+                    "-of", "default=noprint_wrappers=1", file.absolutePath,
+                ))
+                val details = probe.output.orEmpty()
+                check(ReturnCode.isSuccess(probe.returnCode) && details.contains("codec_name=vp9", ignoreCase = true)) {
+                    "The WebM file could not be verified as VP9. " + details.takeLast(1200)
+                }
+                check(details.contains("alpha_mode=1", ignoreCase = true)) {
+                    "The WebM encoder did not mark the VP9 stream as alpha-capable."
+                }
+                verifyFrameCount(file, frameCount, "WebM")
+            }
+            AnimationOutput.MP4 -> verifyFrameCount(file, frameCount, "MP4")
+        }
+        verifyDecoded(file, output)
+        verifyAndroidPlayback(file, output)
     }
 
     private fun verifyAnimatedWebp(file: File, requireAlpha: Boolean) {
@@ -347,7 +389,7 @@ object AnimationExporter {
         }.filter { File(it.path).isFile }
     }
 
-    private fun command(output: AnimationOutput, fps: Int, input: String, destination: String, audioTracks: List<AudioInput>): Array<String> {
+    private fun command(output: AnimationOutput, fps: Int, input: String, destination: String, audioTracks: List<AudioInput>, mp4Codec: String? = null): Array<String> {
         val common = arrayListOf("-hide_banner", "-y", "-framerate", fps.toString(), "-start_number", "0", "-i", input)
         val audioEnabled = output in setOf(AnimationOutput.MP4, AnimationOutput.WEBM) && audioTracks.isNotEmpty()
         if (audioEnabled) {
@@ -368,16 +410,8 @@ object AnimationExporter {
         }
         when (output) {
             AnimationOutput.MP4 -> {
-                val encoders = FFmpegKit.executeWithArguments(arrayOf("-hide_banner", "-encoders"))
-                val available = if (ReturnCode.isSuccess(encoders.returnCode)) encoders.output.orEmpty() else ""
-                // Prefer H.264 through Android MediaCodec for broad MP4 player compatibility.
-                // Keep software and MPEG-4 fallbacks for devices/builds without that encoder.
-                val codec = when {
-                    available.contains("h264_mediacodec") -> "h264_mediacodec"
-                    available.contains("libopenh264") -> "libopenh264"
-                    else -> "mpeg4"
-                }
-                common += listOf("-c:v", codec, "-pix_fmt", "yuv420p")
+                val codec = mp4Codec ?: error("An MP4 encoder was not selected.")
+                common += listOf("-c:v", codec, "-pix_fmt", "yuv420p", "-r", fps.toString())
                 if (codec == "mpeg4") common += listOf("-q:v", "3") else common += listOf("-b:v", "6M")
                 if (audioEnabled) common += listOf("-c:a", "aac", "-b:a", "192k")
                 common += listOf("-movflags", "+faststart", "-f", "mp4", destination)
