@@ -134,6 +134,7 @@ fun PropertiesPanel(state: EditorState) {
 @Composable
 private fun MaskSection(state: EditorState, target: LayerTarget) {
     val masks = state.session.maskInversions(target.layer)
+    val modes = state.session.maskModes(target.layer)
     val selectedPaths = state.session.selection.filterIsInstance<ShapeTarget>()
         .filter { it.layer == target.layer && it.ref.path.size == 1 }
         .map { it.ref }
@@ -153,6 +154,9 @@ private fun MaskSection(state: EditorState, target: LayerTarget) {
             masks.forEachIndexed { index, inverted ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${tr("Mask", "ماسک")} ${index + 1}", color = StudioColors.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    listOf("a" to "Add", "s" to "Subtract", "i" to "Intersect").forEach { (mode, label) ->
+                        SmallButton(label, { state.act { setMaskMode(target.layer, index, mode) } }, primary = modes.getOrNull(index) == mode)
+                    }
                     Text(tr("Invert", "معکوس"), color = StudioColors.TextMuted, fontSize = 11.sp)
                     Switch(
                         checked = inverted,
