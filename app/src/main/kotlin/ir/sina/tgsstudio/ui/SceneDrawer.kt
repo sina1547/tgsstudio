@@ -54,10 +54,13 @@ fun DrawScope.drawScene(scene: Scene) {
 }
 
 private fun DrawScope.drawSceneLayer(l: SceneLayer) {
-    val needsLayer = l.opacity < 0.999 || l.matte != null
+    val needsLayer = l.opacity < 0.999 || l.matte != null || l.blendMode != 0
     if (!needsLayer) { drawLayerBody(l); return }
     drawIntoCanvas { canvas ->
-        canvas.saveLayer(BIG, Paint().apply { alpha = l.opacity.toFloat().coerceIn(0f, 1f) })
+        canvas.saveLayer(BIG, Paint().apply {
+            alpha = l.opacity.toFloat().coerceIn(0f, 1f)
+            blendMode = l.blendMode.toComposeBlendMode()
+        })
         drawLayerBody(l)
         l.matte?.let { m ->
             canvas.saveLayer(BIG, Paint().apply { blendMode = if (m.inverted) BlendMode.DstOut else BlendMode.DstIn })
@@ -66,6 +69,25 @@ private fun DrawScope.drawSceneLayer(l: SceneLayer) {
         }
         canvas.restore()
     }
+}
+
+private fun Int.toComposeBlendMode(): BlendMode = when (this) {
+    1 -> BlendMode.Multiply
+    2 -> BlendMode.Screen
+    3 -> BlendMode.Overlay
+    4 -> BlendMode.Darken
+    5 -> BlendMode.Lighten
+    6 -> BlendMode.ColorDodge
+    7 -> BlendMode.ColorBurn
+    8 -> BlendMode.Hardlight
+    9 -> BlendMode.Softlight
+    10 -> BlendMode.Difference
+    11 -> BlendMode.Exclusion
+    12 -> BlendMode.Hue
+    13 -> BlendMode.Saturation
+    14 -> BlendMode.Color
+    15 -> BlendMode.Luminosity
+    else -> BlendMode.SrcOver
 }
 
 private fun DrawScope.drawLayerBody(l: SceneLayer) {
