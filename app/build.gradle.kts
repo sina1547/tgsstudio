@@ -23,8 +23,8 @@ android {
         applicationId = "ir.sina.tgsstudio"
         minSdk = 24
         targetSdk = 35
-        versionCode = 61
-        versionName = "0.39.3"
+        versionCode = 62
+        versionName = "0.39.4"
     }
 
     signingConfigs {
@@ -67,6 +67,8 @@ dependencies {
     implementation("dev.ffmpegkit-maintained:ffmpeg-kit-video:7.1.7")
     // Standards-compliant Lottie fallback for features not represented by the native scene renderer.
     implementation("com.airbnb.android:lottie:6.6.7")
+
+    testImplementation("junit:junit:4.13.2")
 
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
