@@ -52,7 +52,7 @@ class SceneBuilder(private val doc: LottieDocument) {
                         } else unsupported += "luma matte"
                     }
                 }
-                out += if (matte != null) SceneLayer(built.ref, built.name, built.matrix, built.opacity, built.items, built.children, built.masks, matte) else built
+                out += if (matte != null) SceneLayer(built.ref, built.name, built.matrix, built.opacity, built.items, built.children, built.masks, matte, built.blendMode) else built
             } catch (e: RuntimeException) {
                 unsupported += "malformed layer \"${l.name}\""
             }
@@ -63,7 +63,6 @@ class SceneBuilder(private val doc: LottieDocument) {
     private fun buildLayer(l: Layer, matrix: Affine, frame: Double, depth: Int, ref: LayerRef): SceneLayer {
         val ks = l.raw.obj("ks")
         val opacity = (PropEval.number(ks?.obj("o"), frame, 100.0) / 100.0).coerceIn(0.0, 1.0)
-        if ((l.raw.int("bm") ?: 0) != 0) unsupported += "blend modes"
         if (l.raw.arr("ef")?.items?.isNotEmpty() == true) unsupported += "layer effects"
         if (l.raw.bool("ao") == true) unsupported += "auto-orient"
 
@@ -86,7 +85,7 @@ class SceneBuilder(private val doc: LottieDocument) {
             LayerType.TEXT -> unsupported += "text layers"
             else -> unsupported += "layer type ${l.typeCode}"
         }
-        return SceneLayer(ref, l.name, matrix, opacity, items, children, masksOf(l, frame), null)
+        return SceneLayer(ref, l.name, matrix, opacity, items, children, masksOf(l, frame), null, (l.raw.int("bm") ?: 0).coerceIn(0, 15))
     }
 
     private fun solidItem(l: Layer): PaintItem? {
