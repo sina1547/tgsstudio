@@ -55,6 +55,7 @@ import ir.sina.tgsstudio.data.ProjectStore
 import ir.sina.tgsstudio.editor.PathOps
 import ir.sina.tgsstudio.editor.Creator
 import ir.sina.tgsstudio.export.Exporter
+import ir.sina.tgsstudio.parser.TgsCodec
 import kotlinx.coroutines.delay
 import kotlin.math.max
 
@@ -140,24 +141,32 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         }
     }
 
-    val svgPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<android.net.Uri> ->
+    val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<android.net.Uri> ->
         if (uris.isNotEmpty()) {
-            var imported = 0
-            var unsupported = 0
+            var svgImported = 0
+            var tgsImported = 0
             var failed = 0
             uris.forEach { uri ->
                 runCatching {
-                    val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("no stream")
-                    state.act { addSvg(text) }
-                }.onSuccess { result ->
-                    if (result == null || result.groups.isEmpty()) unsupported++ else imported++
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream")
+                    val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "Media"
+                    val isSvg = name.endsWith(".svg", true) || context.contentResolver.getType(uri)?.contains("svg", true) == true
+                    if (isSvg) {
+                        val result = state.act { addSvg(bytes.toString(Charsets.UTF_8)) }
+                        if (result == null || result.groups.isEmpty()) error("No supported vector paths in SVG")
+                        svgImported++
+                    } else {
+                        val document = TgsCodec.read(bytes)
+                        val layer = state.act { addTgsComposition(document) } ?: error("Could not add TGS composition")
+                        tgsImported++
+                    }
                 }.onFailure { failed++ }
             }
-            state.updatePanel(PanelTab.PROPERTIES)
+            state.updatePanel(PanelTab.LAYERS)
             state.message = if (lang == Lang.FA) {
-                "$imported فایل SVG وارد شد؛ $unsupported بدون شکل برداری؛ $failed خطا"
+                "$svgImported فایل SVG و $tgsImported کامپوزیشن TGS وارد شد؛ $failed خطا"
             } else {
-                "$imported SVG imported; $unsupported contained no supported vectors; $failed failed"
+                "$svgImported SVG and $tgsImported editable TGS composition(s) imported; $failed failed"
             }
         }
     }
@@ -199,7 +208,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         Column(Modifier.fillMaxSize()) {
             if (!state.previewMode) Ltr { TopBar(state, { if (state.dirty) showLeave = true else onExit() }, ::save, { showExport = true }, { menu = true }, menu, { menu = false }, { state.previewMode = true }, { showRename = true }, { showCanvasSize = true }) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                CanvasArea(state, { showText = true }, { svgPicker.launch(arrayOf("*/*")) })
+                CanvasArea(state, { showText = true }, { mediaPicker.launch(arrayOf("image/svg+xml", "application/gzip", "application/json", "application/octet-stream", "*/*")) })
 
                 state.message?.let { m ->
                     Text(m, color = Color.White, fontSize = 13.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp, start = 12.dp, end = 12.dp).clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelHigh).padding(horizontal = 14.dp, vertical = 8.dp))
