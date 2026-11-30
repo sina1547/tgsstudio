@@ -1,6 +1,7 @@
 package ir.sina.tgsstudio.editor
 
 import ir.sina.tgsstudio.document.LayerRef
+import ir.sina.tgsstudio.document.json.JsonObj
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -49,6 +50,19 @@ class MaskOpsTest {
         assertEquals(listOf(false, false), session.maskInversions(ref))
         session.undo()
         assertEquals(emptyList(), session.maskInversions(ref))
+    }
+
+    @Test fun createsMaskFromNestedShapeInAnotherLayer() {
+        val path = """{"ty":"sh","nm":"Nested path","ks":{"a":0,"k":{"c":true,"v":[[0,0],[20,0],[20,20]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}}"""
+        val group = """{"ty":"gr","nm":"Nested group","it":[$path,{"ty":"tr","p":{"a":0,"k":[12,8]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}]}"""
+        val source = LayerRef(null, 0)
+        val target = LayerRef(null, 1)
+        val session = EditorSession(docOf("[" + layerJson(1, "Source", ks(), shapes = group) + "," + layerJson(2, "Target", ks()) + "]"))
+        assertEquals(true, session.addMasksFromPaths(target, listOf(ir.sina.tgsstudio.document.ShapeRef(source, listOf(0, 0)))))
+        assertEquals(listOf(false), session.maskInversions(target))
+        assertEquals(0, session.index.layerRaw(target)?.arr("masksProperties")?.items?.firstOrNull()?.let { (it as? JsonObj)?.obj("pt")?.int("a") })
+        session.undo()
+        assertEquals(emptyList(), session.maskInversions(target))
     }
 
     @Test fun maskOperationModeIsUndoable() {

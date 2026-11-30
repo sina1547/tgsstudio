@@ -27,6 +27,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -76,6 +78,7 @@ fun PropertiesPanel(state: EditorState) {
     val tick = state.tick
     val sel = state.session.selection
     val target = sel.firstOrNull()
+    val maskTarget = sel.filterIsInstance<LayerTarget>().firstOrNull() ?: target?.let { LayerTarget(it.layer) }
     var activeSection by rememberSaveable { mutableStateOf("transform") }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -94,7 +97,8 @@ fun PropertiesPanel(state: EditorState) {
             "shape" to tr("Shape", "شکل"),
             "animation" to tr("Animation", "انیمیشن"),
             "effects" to tr("Effects", "افکت‌ها"),
-            "path" to tr("Path / Mask", "مسیر / ماسک"),
+            "blend" to tr("Blending Mode", "حالت ترکیب"),
+            "path" to tr("Path", "مسیر"),
         )
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 10.dp),
@@ -118,12 +122,11 @@ fun PropertiesPanel(state: EditorState) {
                 }
                 "animation" -> AnimationSection(state, target)
                 "effects" -> EffectsSection(state, target)
+                "blend" -> if (target is LayerTarget) BlendModeSection(state, target) else Text(tr("Select a layer to change its blending mode.", "برای تغییر حالت ترکیب، یک لایه انتخاب کنید."), color = StudioColors.TextMuted, fontSize = 12.sp)
                 "path" -> {
                     PathSection(state, target)
-                    if (target is LayerTarget) {
-                        MaskSection(state, target)
-                        TrackMatteSection(state, target)
-                    }
+                    maskTarget?.let { MaskSection(state, it) }
+                    maskTarget?.let { TrackMatteSection(state, it) }
                 }
                 else -> TransformSection(state, target)
             }
@@ -136,14 +139,20 @@ private fun MaskSection(state: EditorState, target: LayerTarget) {
     val masks = state.session.maskInversions(target.layer)
     val modes = state.session.maskModes(target.layer)
     val selectedPaths = state.session.selection.filterIsInstance<ShapeTarget>()
-        .filter { it.layer == target.layer && it.ref.path.size == 1 }
-        .map { it.ref }
+        .map { it.ref }.distinct()
+    var expandedMask by remember { mutableStateOf<Int?>(null) }
+    val modeOptions = listOf(
+        "a" to tr("Add", "افزودن"),
+        "s" to tr("Subtract", "تفریق"),
+        "i" to tr("Intersect", "اشتراک"),
+        "f" to tr("Difference", "تفاضل"),
+    )
     Section(tr("Masks", "ماسک‌ها"), defaultOpen = false) {
         SmallButton(
-            tr("Create from selected paths", "ساخت از مسیرهای انتخاب‌شده"),
+            tr("Create from selected shapes", "ساخت از شکل‌های انتخاب‌شده"),
             {
                 val ok = state.act { addMasksFromPaths(target.layer, selectedPaths) }
-                state.message = if (ok) (if (state.isFa) "${selectedPaths.size} ماسک ساخته شد" else "${selectedPaths.size} masks created") else (if (state.isFa) "یک یا چند مسیر مستقیم از همین لایه انتخاب کنید" else "Select one or more top-level paths in this layer")
+                state.message = if (ok) (if (state.isFa) selectedPaths.size.toString() + " شکل به ماسک تبدیل شد" else "Mask created from selected shapes") else (if (state.isFa) "یک یا چند شکل برداری انتخاب کنید." else "Select one or more vector shapes.")
             },
             enabled = selectedPaths.isNotEmpty(),
             ic = Ic.Add,
@@ -154,7 +163,21 @@ private fun MaskSection(state: EditorState, target: LayerTarget) {
             masks.forEachIndexed { index, inverted ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("${tr("Mask", "ماسک")} ${index + 1}", color = StudioColors.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text(tr("Mask", "ماسک") + " " + (index + 1), color = StudioColors.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Box {
+                            SmallButton(
+                                (modeOptions.firstOrNull { it.first == modes.getOrNull(index) }?.second ?: tr("Add", "افزودن")) + " ▾",
+                                { expandedMask = index },
+                            )
+                            DropdownMenu(expanded = expandedMask == index, onDismissRequest = { expandedMask = null }) {
+                                modeOptions.forEach { (mode, label) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label, color = StudioColors.TextPrimary) },
+                                        onClick = { state.act { setMaskMode(target.layer, index, mode) }; expandedMask = null },
+                                    )
+                                }
+                            }
+                        }
                         Text(tr("Invert", "معکوس"), color = StudioColors.TextMuted, fontSize = 11.sp)
                         Switch(
                             checked = inverted,
@@ -162,11 +185,6 @@ private fun MaskSection(state: EditorState, target: LayerTarget) {
                             colors = SwitchDefaults.colors(checkedThumbColor = StudioColors.Accent),
                         )
                         IconBtn(Ic.Trash, { state.act { removeMask(target.layer, index) } }, size = 34.dp, iconSize = 17.dp)
-                    }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf("a" to "Add", "s" to "Subtract", "i" to "Intersect", "f" to "Difference").forEach { (mode, label) ->
-                            SmallButton(label, { state.act { setMaskMode(target.layer, index, mode) } }, primary = modes.getOrNull(index) == mode)
-                        }
                     }
                 }
             }
@@ -207,6 +225,31 @@ private fun TrackMatteSection(state: EditorState, target: LayerTarget) {
         SmallButton(tr("Remove Track Matte", "حذف ترک مت"), {
             state.act { clearTrackMatte(destination ?: target.layer) }
         })
+    }
+}
+
+@Composable
+private fun BlendModeSection(state: EditorState, target: LayerTarget) {
+    val modes = listOf(
+        "Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten",
+        "Color Dodge", "Color Burn", "Hard Light", "Soft Light",
+        "Difference", "Exclusion", "Hue", "Saturation", "Color", "Luminosity",
+    )
+    val active = state.session.layerBlendMode(target.layer).coerceIn(0, modes.lastIndex)
+    var expanded by rememberSaveable(target.layer.scope, target.layer.index) { mutableStateOf(false) }
+    Section(tr("Blending mode", "حالت ترکیب"), defaultOpen = true) {
+        Text(tr("Choose how this layer combines with the layers below it.", "نحوه ترکیب این لایه با لایه‌های زیرین را انتخاب کنید."), color = StudioColors.TextMuted, fontSize = 11.sp)
+        Box {
+            SmallButton(modes[active] + " ▾", { expanded = true }, primary = true)
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                modes.forEachIndexed { index, name ->
+                    DropdownMenuItem(
+                        text = { Text(name, color = if (index == active) StudioColors.Accent else StudioColors.TextPrimary) },
+                        onClick = { state.act { setLayerBlendMode(target.layer, index) }; expanded = false },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -282,26 +325,6 @@ private fun AppearanceSection(state: EditorState, t: Target) {
             StepperField(v.opacity, { state.act { setOpacity(t, it) } }, Modifier.fillMaxWidth(), decimals = 0, suffix = "%", step = 1.0, min = 0.0, max = 100.0)
         }
 
-        if (t is LayerTarget) {
-            val modes = listOf(
-                "Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten",
-                "Color Dodge", "Color Burn", "Hard Light", "Soft Light",
-                "Difference", "Exclusion", "Hue", "Saturation", "Color", "Luminosity",
-            )
-            val active = state.session.layerBlendMode(t.layer)
-            Section(tr("Blending mode", "حالت ترکیب"), defaultOpen = false) {
-                modes.forEachIndexed { index, name ->
-                    if (index % 2 == 0) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            SmallButton(name, { state.act { setLayerBlendMode(t.layer, index) } }, primary = active == index)
-                            if (index + 1 < modes.size) {
-                                SmallButton(modes[index + 1], { state.act { setLayerBlendMode(t.layer, index + 1) } }, primary = active == index + 1)
-                            }
-                        }
-                    }
-                }
-            }
-        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tr("Fill", "پرکننده"), color = StudioColors.TextMuted, fontSize = 13.sp, modifier = Modifier.weight(1f))
             if (fill == null) SmallButton(tr("Add fill", "افزودن پرکننده"), { state.act { setFillColor(t, Rgba(0.12, 0.48, 1.0, 1.0)) } }, ic = Ic.Add)

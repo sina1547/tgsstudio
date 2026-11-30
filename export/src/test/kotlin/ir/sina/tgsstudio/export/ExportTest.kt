@@ -49,6 +49,43 @@ class ExportTest {
         assertTrue("expressions" in feats && "texts" in feats, feats.toString())
     }
 
+    @Test fun exportsOnlyTheSelectedLayerInAllThreeFormats() {
+        val session = EditorSession(Creator.blankDocument("layers"))
+        session.addRect(120.0, 120.0, 80.0, 80.0)
+        session.addEllipse(340.0, 340.0, 90.0, 90.0, ir.sina.tgsstudio.renderer.Rgba(0.0, 0.0, 1.0, 1.0))
+        val selected = ir.sina.tgsstudio.document.LayerRef(null, 1)
+
+        val json = Exporter.lottieJsonLayer(session.doc, selected)
+        val jsonDoc = TgsCodec.fromJson(json)
+        assertEquals(1, jsonDoc.layers.size)
+
+        val tgsDoc = TgsCodec.read(Exporter.tgsLayer(session.doc, selected))
+        assertEquals(1, tgsDoc.layers.size)
+
+        val svg = Exporter.svgLayerFrame(session.doc, 0.0, selected)
+        assertTrue(svg.startsWith("<svg"))
+        assertEquals(1, Regex("<path ").findAll(svg).count())
+        javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(svg)))
+    }
+
+    @Test fun selectedLayerExportKeepsParentTransformWithoutParentArtwork() {
+        val session = EditorSession(Creator.blankDocument("parent"))
+        session.addRect(240.0, 240.0, 120.0, 120.0)
+        session.addEllipse(120.0, 120.0, 60.0, 60.0)
+        val parentRef = ir.sina.tgsstudio.document.LayerRef(null, 1)
+        val childRef = ir.sina.tgsstudio.document.LayerRef(null, 0)
+        val parentIndex = session.index.layerRaw(parentRef)?.int("ind") ?: error("parent layer missing")
+        session.edit("Link child to parent") {
+            session.index.layerRaw(childRef)?.putInt("parent", parentIndex)
+        }
+
+        val exported = TgsCodec.fromJson(Exporter.lottieJsonLayer(session.doc, childRef))
+        assertEquals(2, exported.layers.size)
+        assertEquals(3, exported.layers[1].typeCode)
+        assertTrue(exported.layers[1].shapes.isEmpty())
+        assertEquals(4, exported.layers[0].typeCode)
+    }
+
     @Test fun contentOutsideCanvasIsNotReportedAsTelegramRejection() {
         val s = EditorSession(Creator.blankDocument("x")); s.addRect(600.0, 256.0, 100.0, 100.0)
         assertFalse("outside_canvas" in codes(s.doc, Severity.WARNING))
