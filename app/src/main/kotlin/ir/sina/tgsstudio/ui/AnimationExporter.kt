@@ -2,11 +2,9 @@ package ir.sina.tgsstudio.ui
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -19,6 +17,7 @@ import com.arthenica.ffmpegkit.FFprobeKit
 import com.arthenica.ffmpegkit.ReturnCode
 import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.document.LayerType
+import ir.sina.tgsstudio.renderer.Scene
 import ir.sina.tgsstudio.renderer.SceneBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -81,7 +80,7 @@ object AnimationExporter {
                     val videoOnly = scene.videoOnly()
                     if (videoOnly.layers.isNotEmpty()) {
                         val overlay = renderFrame(videoOnly, width, height, null, doc.width, doc.height)
-                        Canvas(fallback).drawBitmap(overlay, 0f, 0f, null)
+                        android.graphics.Canvas(fallback).drawBitmap(overlay, 0f, 0f, null)
                         overlay.recycle()
                     }
                     fallback
