@@ -6,6 +6,8 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
@@ -63,7 +65,15 @@ private fun DrawScope.drawSceneLayer(l: SceneLayer) {
         })
         drawLayerBody(l)
         l.matte?.let { m ->
-            canvas.saveLayer(BIG, Paint().apply { blendMode = if (m.inverted) BlendMode.DstOut else BlendMode.DstIn })
+            canvas.saveLayer(BIG, Paint().apply {
+                blendMode = if (m.inverted) BlendMode.DstOut else BlendMode.DstIn
+                if (m.luma) colorFilter = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+                    1f, 0f, 0f, 0f, 0f,
+                    0f, 1f, 0f, 0f, 0f,
+                    0f, 0f, 1f, 0f, 0f,
+                    0.2126f, 0.7152f, 0.0722f, 0f, 0f,
+                )))
+            })
             drawLayerBody(m.layer)
             canvas.restore()
         }
