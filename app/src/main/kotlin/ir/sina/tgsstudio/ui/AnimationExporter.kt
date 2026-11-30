@@ -76,6 +76,7 @@ object AnimationExporter {
                 val image = if (scene.unsupported.isEmpty()) {
                     renderFrame(scene, width, height, background, doc.width, doc.height)
                 } else {
+                    requireLottieFallbackSupport(scene.unsupported)
                     val renderer = fallbackRenderer ?: LottieFrameRenderer(doc, width, height).also { fallbackRenderer = it }
                     val fallback = renderer.render(frame, background)
                     val videoOnly = scene.videoOnly()
@@ -174,6 +175,23 @@ object AnimationExporter {
             }
             require(animationFlag && frameChunks > 0) { "The WebP file does not contain animated frames." }
             if (requireAlpha) require(alphaFlag) { "The WebP file lost the source alpha channel." }
+        }
+    }
+
+    private fun requireLottieFallbackSupport(unsupported: Set<String>) {
+        val supportedByLottie = setOf(
+            "deeply nested precomps",
+            "layer effects",
+            "auto-orient",
+            "time remap",
+            "text layers",
+            "star/polygon roundness",
+            "repeater",
+            "merge paths",
+        )
+        val notCovered = unsupported.filterNot { it in supportedByLottie }
+        require(notCovered.isEmpty()) {
+            "The export renderer cannot safely handle these features yet: " + notCovered.sorted().joinToString(", ")
         }
     }
 
