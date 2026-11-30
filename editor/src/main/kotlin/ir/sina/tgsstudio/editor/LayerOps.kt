@@ -45,6 +45,34 @@ object LayerOps {
         return OpResult.Ok(LayerRef(ref.scope, ref.index))
     }
 
+    /** Inserts a copied layer subtree above [at], remapping layer IDs and internal parent links. */
+    fun pasteSubtree(idx: DocIndex, scope: String?, source: List<JsonObj>, at: Int): OpResult {
+        if (source.isEmpty()) return OpResult.Refused(OpResult.Reason.INVALID)
+        val arr = idx.layerArray(scope) ?: return OpResult.Refused(OpResult.Reason.NOT_FOUND)
+        val insertAt = at.coerceIn(0, arr.items.size)
+        val baseId = Creator.nextIndex(arr)
+        val idMap = source.mapNotNull { it.int("ind") }.distinct().mapIndexed { offset, old -> old to (baseId + offset) }.toMap()
+        val existingIds = arr.items.filterIsInstance<JsonObj>().mapNotNull { it.int("ind") }.toSet()
+        val copies = source.mapIndexed { offset, original ->
+            val copy = original.deepCopy() as JsonObj
+            copy.putInt("ind", baseId + offset)
+            val oldParent = copy.int("parent")
+            if (oldParent != null) {
+                val mapped = idMap[oldParent]
+                if (mapped != null) copy.putInt("parent", mapped)
+                else if (oldParent !in existingIds) copy.remove("parent")
+            }
+            // Matte relationships are only safe when both adjacent partner layers are in this copied block.
+            val hasPreviousMatte = offset > 0 && source[offset - 1].int("td") == 1
+            val hasNextMatte = offset + 1 < source.size && source[offset + 1].int("tt") != null
+            if (copy.int("td") == 1 && !hasNextMatte) copy.remove("td")
+            if (copy.int("tt") != null && !hasPreviousMatte) copy.remove("tt")
+            copy
+        }
+        copies.forEachIndexed { offset, copy -> arr.items.add(insertAt + offset, copy) }
+        return OpResult.Ok(LayerRef(scope, insertAt))
+    }
+
     /**
      * Replaces only the vector artwork of a shape layer. The destination's transform, timing,
      * parenting, visibility, blend mode and identity remain untouched.

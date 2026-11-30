@@ -17,6 +17,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,11 +28,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +83,7 @@ fun PropertiesPanel(state: EditorState) {
     val target = sel.firstOrNull()
     val maskTarget = sel.filterIsInstance<LayerTarget>().firstOrNull() ?: target?.let { LayerTarget(it.layer) }
     var activeSection by rememberSaveable { mutableStateOf("transform") }
+    var showPathTools by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Ic.Props, StudioColors.Accent, 20.dp)
@@ -105,7 +109,7 @@ fun PropertiesPanel(state: EditorState) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             sections.forEach { (key, label) ->
-                SmallButton(label, { activeSection = key }, primary = activeSection == key)
+                SmallButton(label, { if (key == "path") showPathTools = true else activeSection = key }, primary = activeSection == key || (key == "path" && showPathTools))
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
@@ -123,14 +127,36 @@ fun PropertiesPanel(state: EditorState) {
                 "animation" -> AnimationSection(state, target)
                 "effects" -> EffectsSection(state, target)
                 "blend" -> if (target is LayerTarget) BlendModeSection(state, target) else Text(tr("Select a layer to change its blending mode.", "برای تغییر حالت ترکیب، یک لایه انتخاب کنید."), color = StudioColors.TextMuted, fontSize = 12.sp)
-                "path" -> {
+                "path" -> Text(
+                    tr("Path, masks and track matte are available in a separate panel.", "مسیر، ماسک و ترک مت در پنجرهٔ جداگانه قرار دارند."),
+                    color = StudioColors.TextMuted, fontSize = 12.sp,
+                )
+                else -> TransformSection(state, target)
+            }
+        }
+    }
+
+    if (showPathTools && target != null) {
+        AlertDialog(
+            onDismissRequest = { showPathTools = false; activeSection = "transform" },
+            containerColor = StudioColors.Panel,
+            title = { Text(tr("Path · Mask · Track Matte", "مسیر · ماسک · ترک مت"), color = StudioColors.TextPrimary) },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     PathSection(state, target)
                     maskTarget?.let { MaskSection(state, it) }
                     maskTarget?.let { TrackMatteSection(state, it) }
                 }
-                else -> TransformSection(state, target)
-            }
-        }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPathTools = false; activeSection = "transform" }) {
+                    Text(tr("Done", "بستن"), color = StudioColors.Accent)
+                }
+            },
+        )
     }
 }
 

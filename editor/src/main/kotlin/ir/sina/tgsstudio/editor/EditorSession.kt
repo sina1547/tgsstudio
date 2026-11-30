@@ -37,6 +37,41 @@ class EditorSession(val doc: LottieDocument) {
     /** Layers the user locked in the panel. Session-only (Lottie has no lock flag): keyed by scope and `ind`. */
     val locked = HashSet<Pair<String?, Int>>()
 
+    private data class LayerClipboard(val scope: String?, val rootOffset: Int, val layers: List<JsonObj>)
+    private var layerClipboard: LayerClipboard? = null
+
+    /** Copies a layer together with every nested child layer in its parent hierarchy. */
+    fun copyLayer(ref: LayerRef): Boolean {
+        if (index.layerRaw(ref) == null) return false
+        val refs = (ParentOps.descendants(index, ref) + ref).sortedBy { it.index }
+        val rootOffset = refs.indexOf(ref)
+        val copies = refs.mapNotNull { index.layerRaw(it)?.deepCopy() as? JsonObj }
+        if (copies.size != refs.size || rootOffset < 0) return false
+        layerClipboard = LayerClipboard(ref.scope, rootOffset, copies)
+        touch()
+        return true
+    }
+
+    fun canPasteLayer(ref: LayerRef): Boolean =
+        layerClipboard?.let { it.scope == ref.scope && index.layerRaw(ref) != null } == true
+
+    /** Pastes the copied subtree immediately above [before], retaining animation and nested parent links. */
+    fun pasteLayerAbove(before: LayerRef): LayerRef? {
+        val clip = layerClipboard ?: return null
+        if (clip.scope != before.scope || index.layerRaw(before) == null) return null
+        var root: LayerRef? = null
+        edit("Paste layer subtree") {
+            val result = LayerOps.pasteSubtree(index, before.scope, clip.layers, before.index)
+            val base = (result as? OpResult.Ok)?.ref as? LayerRef ?: return@edit
+            root = LayerRef(base.scope, base.index + clip.rootOffset)
+            index.layerRaw(root!!)?.let { layer ->
+                layer.putString("nm", (layer.string("nm") ?: "Layer") + " copy")
+            }
+        }
+        root?.let { select(listOf(LayerTarget(it))) }
+        return root
+    }
+
     /** Bumped on any change of document, selection or frame; UI observes it. */
     var revision: Int = 0
         private set
@@ -711,6 +746,29 @@ class EditorSession(val doc: LottieDocument) {
             index.shapeRaw(target)?.let { it["ks"] = geometry.deepCopy() }
         }
         select(listOf(ShapeTarget(target)))
+        return true
+    }
+
+    /** Replaces one path with one or more imported SVG paths, keeping the destination's paint stack and transforms. */
+    fun replacePathGeometries(target: ShapeRef, sources: List<Pair<String, JsonObj>>): Boolean {
+        if (sources.isEmpty()) return false
+        val destination = index.shapeRaw(target)?.takeIf { it.string("ty") == "sh" } ?: return false
+        val parentArray = index.shapeArray(target) ?: return false
+        val at = target.path.lastOrNull()?.takeIf { it in parentArray.items.indices } ?: return false
+        val template = destination.deepCopy() as? JsonObj ?: return false
+        val replacements = sources.mapIndexed { position, (name, geometry) ->
+            (template.deepCopy() as JsonObj).also { path ->
+                path["ks"] = geometry.deepCopy()
+                if (position > 0 && name.isNotBlank()) path.putString("nm", name)
+            }
+        }
+        edit("Replace path with SVG paths") {
+            val current = index.shapeArray(target) ?: return@edit
+            if (at !in current.items.indices) return@edit
+            current.items.removeAt(at)
+            replacements.forEachIndexed { offset, item -> current.items.add(at + offset, item) }
+        }
+        select(listOf(ShapeTarget(ShapeRef(target.layer, target.path.dropLast(1) + at))))
         return true
     }
 

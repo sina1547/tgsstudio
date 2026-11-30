@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Slider
@@ -113,6 +114,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     var pendingSelectedLayer by remember { mutableStateOf<LayerRef?>(null) }
     var svgPathReplaceTarget by remember { mutableStateOf<ShapeRef?>(null) }
     var svgPathReplaceChoices by remember { mutableStateOf<List<SvgPathReplacementChoice>>(emptyList()) }
+    var svgPathReplaceSelection by remember { mutableStateOf<Set<Int>>(emptySet()) }
 
     fun save() {
         runCatching { store.save(state.projectId, doc, renderThumbnail(doc)) }
@@ -146,14 +148,21 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     val tgsExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportKind.TGS.mime)) { writeExport(it, ExportKind.TGS) }
     val jsonExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportKind.JSON.mime)) { writeExport(it, ExportKind.JSON) }
     val svgExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportKind.SVG.mime)) { writeExport(it, ExportKind.SVG) }
-    fun applySvgPathReplacement(target: ShapeRef, choice: SvgPathReplacementChoice) {
-        val ok = state.act { replacePathGeometry(target, choice.geometry) }
-        state.message = if (ok) {
-            if (lang == Lang.FA) "هندسه Path از SVG جایگزین شد؛ ظاهر و تبدیل‌های قبلی حفظ شدند."
-            else "Path geometry replaced from SVG; existing appearance and transforms were preserved."
-        } else if (lang == Lang.FA) "جایگزینی Path انجام نشد." else "Path replacement failed."
+    fun clearSvgPathReplacement() {
         svgPathReplaceTarget = null
         svgPathReplaceChoices = emptyList()
+        svgPathReplaceSelection = emptySet()
+    }
+    fun applySvgPathReplacement(target: ShapeRef, choices: List<SvgPathReplacementChoice>) {
+        val selected = choices.filterIndexed { index, _ -> index in svgPathReplaceSelection }
+        val ok = selected.isNotEmpty() && state.act {
+            replacePathGeometries(target, selected.map { it.label to it.geometry })
+        }
+        state.message = if (ok) {
+            if (lang == Lang.FA) "${selected.size} مسیر SVG جایگزین شد؛ ظاهر و تبدیل‌های مقصد حفظ شدند."
+            else "${selected.size} SVG path(s) replaced; destination appearance and transforms were preserved."
+        } else if (lang == Lang.FA) "هیچ مسیری انتخاب نشده یا جایگزینی انجام نشد." else "Select at least one path; replacement failed."
+        clearSvgPathReplacement()
     }
     val svgPathReplacePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val target = svgPathReplaceTarget
@@ -169,8 +178,15 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                         state.message = if (lang == Lang.FA) "هیچ Path قابل ویرایشی در فایل SVG پیدا نشد." else "No editable paths were found in this SVG."
                         svgPathReplaceTarget = null
                     }
-                    choices.size == 1 -> applySvgPathReplacement(target, choices.single())
-                    else -> svgPathReplaceChoices = choices
+                    choices.size == 1 -> {
+                        svgPathReplaceChoices = choices
+                        svgPathReplaceSelection = setOf(0)
+                        applySvgPathReplacement(target, choices)
+                    }
+                    else -> {
+                        svgPathReplaceChoices = choices
+                        svgPathReplaceSelection = choices.indices.toSet()
+                    }
                 }
             }.onFailure { error ->
                 state.message = (if (lang == Lang.FA) "خواندن فایل SVG ناموفق بود: " else "Could not read SVG: ") + (error.message ?: "")
@@ -307,21 +323,52 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
 
     if (svgPathReplaceTarget != null && svgPathReplaceChoices.isNotEmpty()) {
         val target = svgPathReplaceTarget!!
+        val selectedCount = svgPathReplaceSelection.size
         AlertDialog(
-            onDismissRequest = { svgPathReplaceTarget = null; svgPathReplaceChoices = emptyList() },
+            onDismissRequest = ::clearSvgPathReplacement,
             containerColor = StudioColors.Panel,
-            title = { Text(tr("Choose an SVG Path", "انتخاب Path از SVG"), color = StudioColors.TextPrimary) },
+            title = { Text(tr("Choose SVG paths", "انتخاب مسیرهای SVG"), color = StudioColors.TextPrimary) },
             text = {
-                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                    svgPathReplaceChoices.forEach { choice ->
-                        TextButton(onClick = { applySvgPathReplacement(target, choice) }, modifier = Modifier.fillMaxWidth()) {
-                            Text(choice.label, color = StudioColors.TextPrimary)
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = selectedCount == svgPathReplaceChoices.size,
+                            onCheckedChange = { checked -> svgPathReplaceSelection = if (checked) svgPathReplaceChoices.indices.toSet() else emptySet() },
+                        )
+                        Text(
+                            if (selectedCount == svgPathReplaceChoices.size) tr("Clear selection", "لغو انتخاب همه")
+                            else tr("Select all paths", "انتخاب همه مسیرها"),
+                            color = StudioColors.Accent,
+                        )
+                    }
+                    Text(
+                        tr("$selectedCount of ${svgPathReplaceChoices.size} selected", "$selectedCount از ${svgPathReplaceChoices.size} مسیر انتخاب شده"),
+                        color = StudioColors.TextMuted, fontSize = 11.sp,
+                    )
+                    svgPathReplaceChoices.forEachIndexed { index, choice ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = index in svgPathReplaceSelection,
+                                onCheckedChange = { checked ->
+                                    svgPathReplaceSelection = if (checked) svgPathReplaceSelection + index else svgPathReplaceSelection - index
+                                },
+                            )
+                            Text(choice.label, color = StudioColors.TextPrimary, fontSize = 13.sp, modifier = Modifier.clickable { svgPathReplaceSelection = if (index in svgPathReplaceSelection) svgPathReplaceSelection - index else svgPathReplaceSelection + index })
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { svgPathReplaceTarget = null; svgPathReplaceChoices = emptyList() }) {
+                TextButton(
+                    onClick = { applySvgPathReplacement(target, svgPathReplaceChoices) },
+                    enabled = selectedCount > 0,
+                ) { Text(tr("Replace with selected", "جایگزینی با مسیرهای انتخاب‌شده"), color = StudioColors.Accent) }
+            },
+            dismissButton = {
+                TextButton(onClick = ::clearSvgPathReplacement) {
                     Text(tr("Cancel", "انصراف"), color = StudioColors.TextMuted)
                 }
             },
