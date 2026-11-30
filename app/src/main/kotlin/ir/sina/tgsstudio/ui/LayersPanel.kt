@@ -158,6 +158,14 @@ fun LayersPanel(state: EditorState, onReplacePathFromSvg: (ShapeRef) -> Unit = {
                             @Composable fun item(label: String, onClick: () -> Unit) = DropdownMenuItem(text = { Text(label, color = StudioColors.TextPrimary) }, onClick = { menuFor = null; onClick() })
                             item(tr("Rename", "تغییر نام")) { renaming = row.target }
                             if (row.target is LayerTarget) {
+                                item(tr("Copy layer + sublayers", "کپی لایه و زیرلایه‌ها")) {
+                                    val copied = state.act { copyLayer(row.target.layer) }
+                                    state.message = if (copied) tr("Layer and sublayers copied.", "لایه و زیرلایه‌ها کپی شدند.") else tr("Copy failed.", "کپی انجام نشد.")
+                                }
+                                item(tr("Paste copied layer above", "چسباندن لایهٔ کپی‌شده در بالا")) {
+                                    val pasted = state.act { pasteLayerAbove(row.target.layer) }
+                                    state.message = if (pasted != null) tr("Layer and sublayers pasted.", "لایه و زیرلایه‌ها چسبانده شدند.") else tr("Paste is available only in the same composition.", "چسباندن فقط در همین کامپوزیشن ممکن است.")
+                                }
                                 val sel = if (row.target.layer in selectedLayers) selectedLayers else listOf(row.target.layer)
                                 item(tr("Set parent…", "تعیین والد…")) { picking = sel }
                                 if (sel.any { state.session.parentOf(it) != null }) item(tr("Detach from parent", "جدا کردن از والد")) { reportParent(state, state.act { setParent(sel, null) }, expanded, null) }
