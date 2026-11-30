@@ -227,14 +227,19 @@ object EffectEngine {
                     Key(t0 + d, scale(100.0)),
                 )
             })
-            EffectKind.WOBBLE -> cycles(tl) { t0, d ->
-                val a = 7.0 * str
-                rotationKeys(ks, listOf(Key(t0, doubleArrayOf(0.0)), Key(t0 + d * 0.25, doubleArrayOf(a)), Key(t0 + d * 0.5, doubleArrayOf(0.0)), Key(t0 + d * 0.75, doubleArrayOf(-a)), Key(t0 + d, doubleArrayOf(0.0))))
-                scaleKeys(ks, listOf(Key(t0, scaleXY(100.0, 100.0)), Key(t0 + d * 0.25, scaleXY(104.0, 96.0)), Key(t0 + d * 0.5, scaleXY(100.0, 100.0)), Key(t0 + d * 0.75, scaleXY(96.0, 104.0)), Key(t0 + d, scaleXY(100.0, 100.0)))
+            EffectKind.WOBBLE -> {
+                rotationKeys(ks, cycles(tl) { t0, d ->
+                    val a = 7.0 * str
+                    listOf(Key(t0, doubleArrayOf(0.0)), Key(t0 + d * 0.25, doubleArrayOf(a)), Key(t0 + d * 0.5, doubleArrayOf(0.0)), Key(t0 + d * 0.75, doubleArrayOf(-a)), Key(t0 + d, doubleArrayOf(0.0)))
+                })
+                scaleKeys(ks, cycles(tl) { t0, d ->
+                    val a = 4.0 * str
+                    listOf(Key(t0, scaleXY(100.0, 100.0)), Key(t0 + d * 0.25, scaleXY(100.0 + a, 100.0 - a)), Key(t0 + d * 0.5, scaleXY(100.0, 100.0)), Key(t0 + d * 0.75, scaleXY(100.0 - a, 100.0 + a)), Key(t0 + d, scaleXY(100.0, 100.0)))
+                })
             }
             EffectKind.TADA -> {
                 val d = tl.period; val t0 = tl.start
-                scaleKeys(ks, listOf(Key(t0, scale(100.0)), Key(t0 + d * 0.3, scale(110.0 * str), easeOut), Key(t0 + d * 0.6, scale(100.0))))
+                scaleKeys(ks, listOf(Key(t0, scale(100.0)), Key(t0 + d * 0.3, scale(100.0 + 10.0 * str), easeOut), Key(t0 + d * 0.6, scale(100.0))))
                 rotationKeys(ks, listOf(Key(t0, doubleArrayOf(0.0)), Key(t0 + d * 0.15, doubleArrayOf(7.0 * str)), Key(t0 + d * 0.3, doubleArrayOf(-7.0 * str)), Key(t0 + d * 0.45, doubleArrayOf(5.0 * str)), Key(t0 + d * 0.6, doubleArrayOf(0.0))))
             }
             EffectKind.HOP -> {
