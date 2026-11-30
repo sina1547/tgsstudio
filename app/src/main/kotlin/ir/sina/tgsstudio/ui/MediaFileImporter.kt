@@ -3,8 +3,10 @@ package ir.sina.tgsstudio.ui
 import android.content.Context
 import android.net.Uri
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.util.Base64
+import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.FFprobeKit
 import com.arthenica.ffmpegkit.ReturnCode
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +25,8 @@ internal data class ImportedVideo(
 )
 
 internal data class ImportedAudio(val path: String, val durationUs: Long)
+
+internal data class ImportedRasterFrame(val name: String, val width: Int, val height: Int, val base64: String, val durationUs: Long)
 
 internal object MediaFileImporter {
     private const val MAX_MEDIA_BYTES = 256L * 1024L * 1024L
@@ -53,6 +57,50 @@ internal object MediaFileImporter {
             throw error
         } finally {
             runCatching { retriever.release() }
+        }
+    }
+
+    suspend fun animatedImage(context: Context, uri: Uri, name: String): List<ImportedRasterFrame> = withContext(Dispatchers.IO) {
+        val extension = name.substringAfterLast('.', "").lowercase()
+        val file = copyToPrivateStorage(context, uri, name, setOf("gif", "webp"))
+        val countProbe = FFprobeKit.executeWithArguments(arrayOf(
+            "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=nb_read_frames",
+            "-of", "csv=p=0", file.absolutePath,
+        ))
+        val frameCount = countProbe.output.orEmpty().trim().toIntOrNull() ?: 1
+        if (extension == "webp" && frameCount <= 1) {
+            file.delete()
+            return@withContext emptyList()
+        }
+        val directory = File(context.cacheDir, "raster-sequence-" + UUID.randomUUID().toString()).apply { mkdirs() }
+        try {
+            val outputPattern = File(directory, "frame-%06d.png").absolutePath
+            val decode = FFmpegKit.executeWithArguments(arrayOf(
+                "-hide_banner", "-y", "-i", file.absolutePath, "-vsync", "0", "-f", "image2", outputPattern,
+            ))
+            check(ReturnCode.isSuccess(decode.returnCode)) { "Animated image decoding failed: ${decode.output.orEmpty().takeLast(800)}" }
+            val frameFiles = directory.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".png", true) }.sortedBy { it.name }
+            require(frameFiles.size in 1..600) { "Animated image must contain at most 600 frames." }
+            val timing = FFprobeKit.executeWithArguments(arrayOf(
+                "-v", "error", "-select_streams", "v:0", "-show_entries", "frame=pkt_duration_time",
+                "-of", "csv=p=0", file.absolutePath,
+            )).output.orEmpty().lines().mapNotNull { it.substringBefore(',').trim().toDoubleOrNull() }
+            var totalBytes = 0L
+            val frames = frameFiles.mapIndexed { index, frameFile ->
+                val bytes = frameFile.readBytes()
+                totalBytes += bytes.size
+                require(totalBytes <= 64L * 1024L * 1024L) { "Decoded animation exceeds the 64 MB frame budget." }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Decoded animation contains an invalid frame." }
+                val seconds = timing.getOrNull(index)?.takeIf { it > 0.0 } ?: 0.1
+                ImportedRasterFrame(frameFile.name, bounds.outWidth, bounds.outHeight,
+                    Base64.encodeToString(bytes, Base64.NO_WRAP), (seconds * 1_000_000.0).toLong().coerceAtLeast(1L))
+            }
+            frames
+        } finally {
+            file.delete()
+            directory.deleteRecursively()
         }
     }
 
