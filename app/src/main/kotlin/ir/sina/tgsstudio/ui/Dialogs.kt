@@ -70,38 +70,69 @@ enum class ExportKind(val mime: String, val ext: String) { TGS("application/octe
 
 /** Checks the document against Telegram's sticker limits, shows every problem, and lets the user export anyway. */
 @Composable
-fun ExportDialog(doc: LottieDocument, onExport: (ExportKind) -> Unit, onDismiss: () -> Unit) {
+fun ExportDialog(
+    doc: LottieDocument,
+    onExport: (ExportKind) -> Unit,
+    hasSelectedLayer: Boolean,
+    selectedLayerName: String?,
+    onExportSelected: (ExportKind) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var chooseSelected by remember { mutableStateOf(false) }
     val issues = remember { Validator.validate(doc) }
     val repairs = remember { Exporter.repairReport(doc) }
     val size = remember { Exporter.tgsSize(doc) }
     val errors = issues.count { it.severity == Severity.ERROR }
-    AlertDialog(
-        onDismissRequest = onDismiss, containerColor = StudioColors.Panel,
-        title = { DialogTitle(tr("Export", "خروجی")) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(tr("TGS size: ${String.format(Locale.US, "%.1f", size / 1024.0)} KB of 64 KB", "حجم TGS: ${String.format(Locale.US, "%.1f", size / 1024.0)} از ۶۴ کیلوبایت"), color = if (size > Validator.MAX_BYTES) StudioColors.Danger else StudioColors.TextPrimary, fontSize = 14.sp)
-                if (repairs.any) Text(
-                    tr("Fixed automatically in the exported file: ${repairs.keyframeListsRepaired} keyframe list(s), ${repairs.starsConverted} star/polygon shape(s) turned into paths.", "در فایل خروجی خودکار اصلاح شد: ${repairs.keyframeListsRepaired} فهرست کیفریم، ${repairs.starsConverted} ستاره/چندضلعی به مسیر تبدیل شد."),
-                    color = StudioColors.TextMuted, fontSize = 12.sp,
-                )
-                if (issues.isEmpty()) Text(tr("✓ Meets Telegram's sticker limits.", "✓ با محدودیت‌های استیکر تلگرام سازگار است."), color = StudioColors.Green, fontSize = 14.sp)
-                else issues.forEach { i ->
-                    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Dot(if (i.severity == Severity.ERROR) StudioColors.Danger else StudioColors.Warning, 9.dp)
-                        Text(issueText(i), color = StudioColors.TextPrimary, fontSize = 13.sp)
+
+    if (chooseSelected) {
+        AlertDialog(
+            onDismissRequest = { chooseSelected = false },
+            containerColor = StudioColors.Panel,
+            title = { DialogTitle(tr("Export selected layer", "خروجی از لایه انتخاب‌شده")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(selectedLayerName ?: tr("Selected layer", "لایه انتخاب‌شده"), color = StudioColors.TextMuted, fontSize = 12.sp)
+                    SmallButton("TGS", { onExportSelected(ExportKind.TGS) }, primary = true, ic = Ic.Export)
+                    SmallButton("Lottie JSON", { onExportSelected(ExportKind.JSON) })
+                    SmallButton(tr("SVG (current frame)", "SVG (فریم فعلی)"), { onExportSelected(ExportKind.SVG) })
+                }
+            },
+            confirmButton = { TextButton({ chooseSelected = false }) { Text(tr("Back", "بازگشت"), color = StudioColors.Accent) } },
+        )
+    } else {
+        AlertDialog(
+            onDismissRequest = onDismiss, containerColor = StudioColors.Panel,
+            title = { DialogTitle(tr("Export", "خروجی")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr("TGS size: ${String.format(Locale.US, "%.1f", size / 1024.0)} KB of 64 KB", "حجم TGS: ${String.format(Locale.US, "%.1f", size / 1024.0)} از ۶۴ کیلوبایت"), color = if (size > Validator.MAX_BYTES) StudioColors.Danger else StudioColors.TextPrimary, fontSize = 14.sp)
+                    if (repairs.any) Text(
+                        tr("Fixed automatically in the exported file: ${repairs.keyframeListsRepaired} keyframe list(s), ${repairs.starsConverted} star/polygon shape(s) turned into paths.", "در فایل خروجی خودکار اصلاح شد: ${repairs.keyframeListsRepaired} فهرست کیفریم، ${repairs.starsConverted} ستاره/چندضلعی به مسیر تبدیل شد."),
+                        color = StudioColors.TextMuted, fontSize = 12.sp,
+                    )
+                    if (issues.isEmpty()) Text(tr("✓ Meets Telegram's sticker limits.", "✓ با محدودیت‌های استیکر تلگرام سازگار است."), color = StudioColors.Green, fontSize = 14.sp)
+                    else issues.forEach { i ->
+                        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Dot(if (i.severity == Severity.ERROR) StudioColors.Danger else StudioColors.Warning, 9.dp)
+                            Text(issueText(i), color = StudioColors.TextPrimary, fontSize = 13.sp)
+                        }
                     }
+                    if (errors > 0) Text(tr("Telegram will probably reject this file. You can still export it.", "تلگرام احتمالاً این فایل را نمی‌پذیرد. باز هم می‌توانید خروجی بگیرید."), color = StudioColors.TextMuted, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                        SmallButton("TGS", { onExport(ExportKind.TGS) }, primary = errors == 0, ic = Ic.Export)
+                        SmallButton("Lottie JSON", { onExport(ExportKind.JSON) })
+                        SmallButton(tr("SVG (frame)", "SVG (فریم)"), { onExport(ExportKind.SVG) })
+                    }
+                    SmallButton(
+                        tr("Export selected layer…", "خروجی از لایه انتخاب‌شده…"),
+                        { chooseSelected = true },
+                        enabled = hasSelectedLayer,
+                    )
                 }
-                if (errors > 0) Text(tr("Telegram will probably reject this file. You can still export it.", "تلگرام احتمالاً این فایل را نمی‌پذیرد. باز هم می‌توانید خروجی بگیرید."), color = StudioColors.TextMuted, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                    SmallButton("TGS", { onExport(ExportKind.TGS) }, primary = errors == 0, ic = Ic.Export)
-                    SmallButton("Lottie JSON", { onExport(ExportKind.JSON) })
-                    SmallButton(tr("SVG (frame)", "SVG (فریم)"), { onExport(ExportKind.SVG) })
-                }
-            }
-        },
-        confirmButton = { TextButton(onDismiss) { Text(tr("Close", "بستن"), color = StudioColors.Accent) } },
-    )
+            },
+            confirmButton = { TextButton(onDismiss) { Text(tr("Close", "بستن"), color = StudioColors.Accent) } },
+        )
+    }
 }
 
 /** Changes the actual composition dimensions, not only the viewport zoom. */
