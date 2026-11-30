@@ -588,7 +588,7 @@ class EditorSession(val doc: LottieDocument) {
     }
 
     /** Replaces a path with geometry imported from an external SVG without changing destination styling. */
-    fun replacePathGeometry(target: ShapeRef, geometry: JsonObj): Boolean {
+    fun replacePathGeometry(target: ShapeRef, geometry: JsonValue): Boolean {
         index.shapeRaw(target)?.takeIf { it.string("ty") == "sh" } ?: return false
         edit("Replace path geometry") {
             index.shapeRaw(target)?.let { it["ks"] = geometry.deepCopy() }
