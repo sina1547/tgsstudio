@@ -172,6 +172,52 @@ class SessionTest {
         assertNotEquals(session.index.shapeRaw(sourceRef)!!.obj("ks"), session.index.shapeRaw(targetRef)!!.obj("ks"))
     }
 
+    @Test fun replacesOnePathWithMultipleSvgPathsAndKeepsDestinationPaint() {
+        val doc = Creator.blankDocument("Multiple SVG paths")
+        val original = ir.sina.tgsstudio.renderer.Bezier(false, doubleArrayOf(0.0, 0.0, 12.0, 0.0), DoubleArray(4), DoubleArray(4))
+        val first = ir.sina.tgsstudio.renderer.Bezier(true, doubleArrayOf(0.0, 0.0, 20.0, 0.0, 20.0, 20.0), DoubleArray(6), DoubleArray(6))
+        val second = ir.sina.tgsstudio.renderer.Bezier(true, doubleArrayOf(30.0, 30.0, 50.0, 30.0, 50.0, 50.0), DoubleArray(6), DoubleArray(6))
+        val layer = Creator.shapeLayer(doc, doc.root.arr("layers"), "Destination", 128.0, 128.0,
+            Creator.group("Destination group", Creator.pathItem(original, "Keep this name"), Creator.fill(Rgba(1.0, 0.0, 0.0, 1.0))))
+        Creator.insertLayer(doc, null, layer)
+        val session = EditorSession(doc)
+        val target = ShapeRef(LayerRef(null, 0), listOf(0, 0))
+        val firstGeometry = Creator.pathItem(first, "SVG first").obj("ks")!!
+        val secondGeometry = Creator.pathItem(second, "SVG second").obj("ks")!!
+        val fillBefore = session.index.shapeRaw(ShapeRef(target.layer, listOf(0, 1)))!!.obj("c")!!.toString()
+
+        assertTrue(session.replacePathGeometries(target, listOf("SVG first" to firstGeometry, "SVG second" to secondGeometry)))
+        assertEquals(3, session.index.shapeArray(target)!!.items.size)
+        assertEquals("Keep this name", session.index.shapeRaw(target)!!.string("nm"))
+        assertEquals("SVG second", session.index.shapeRaw(ShapeRef(target.layer, listOf(0, 1)))!!.string("nm"))
+        assertEquals(fillBefore, session.index.shapeRaw(ShapeRef(target.layer, listOf(0, 2)))!!.obj("c")!!.toString())
+        session.undo()
+        assertEquals(2, session.index.shapeArray(target)!!.items.size)
+    }
+
+    @Test fun copyAndPasteLayerIncludesNestedChildrenAndRemapsParentIds() {
+        val doc = Creator.blankDocument("Layer clipboard")
+        val root = Creator.shapeLayer(doc, doc.root.arr("layers"), "Root", 100.0, 100.0, Creator.group("Root group", Creator.rectItem(40.0, 40.0)))
+        val child = Creator.shapeLayer(doc, doc.root.arr("layers"), "Child", 160.0, 160.0, Creator.group("Child group", Creator.ellipseItem(20.0, 20.0)))
+        Creator.insertLayer(doc, null, root)
+        Creator.insertLayer(doc, null, child)
+        val session = EditorSession(doc)
+        val rootRef = LayerRef(null, 0)
+        val childRef = LayerRef(null, 1)
+        assertTrue(session.setParent(listOf(childRef), rootRef).refused == null)
+
+        assertTrue(session.copyLayer(rootRef))
+        assertTrue(session.canPasteLayer(rootRef))
+        val pasted = session.pasteLayerAbove(rootRef)!!
+        assertEquals(4, session.doc.layers.size)
+        val pastedChild = LayerRef(null, pasted.index + 1)
+        assertEquals(pasted, session.parentOf(pastedChild))
+        assertNotEquals(session.index.layerRaw(rootRef)!!.int("ind"), session.index.layerRaw(pasted)!!.int("ind"))
+        assertNotEquals(session.index.layerRaw(childRef)!!.int("ind"), session.index.layerRaw(pastedChild)!!.int("ind"))
+        session.undo()
+        assertEquals(2, session.doc.layers.size)
+    }
+
     @Test fun replacesPathGeometryFromExternalSvgAndKeepsDestinationAppearance() {
         val doc = Creator.blankDocument("External SVG path")
         val original = ir.sina.tgsstudio.renderer.Bezier(false, doubleArrayOf(0.0, 0.0, 12.0, 0.0), DoubleArray(4), DoubleArray(4))
