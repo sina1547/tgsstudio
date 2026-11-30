@@ -195,7 +195,7 @@ object AnimationExporter {
         val container = Regex("format_name=([^\\r\\n]+)").find(details)?.groupValues?.getOrNull(1)
         val duration = Regex("duration=([0-9.]+)").find(details)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
         check(ReturnCode.isSuccess(probe.returnCode) &&
-            codec in setOf("h264", "mpeg4") &&
+            (codec == "h264" || codec == "mpeg4") &&
             pixelFormat == "yuv420p" &&
             container?.split(",")?.any { it == "mp4" || it == "mov" } == true &&
             duration != null && duration > 0.0
