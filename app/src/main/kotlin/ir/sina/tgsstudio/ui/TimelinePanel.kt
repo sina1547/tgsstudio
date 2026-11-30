@@ -267,7 +267,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
             ) {
                 Canvas(
                     Modifier.width(widthDp).height((28 + 42 * layers.size).dp + propertyBlockDp).background(StudioColors.Panel)
-                        .pointerInput(ppf) {
+                        .pointerInput(ppf, selectedIndex, propertyBlockPx) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 if (down.position.y < rulerPx) {
