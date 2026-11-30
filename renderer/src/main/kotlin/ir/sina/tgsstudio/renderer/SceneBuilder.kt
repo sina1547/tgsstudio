@@ -46,10 +46,10 @@ class SceneBuilder(private val doc: LottieDocument) {
                 if (tt != null && tt != 0) {
                     val src = layers.getOrNull(idx - 1)
                     if (src != null && src.raw.int("td") == 1) {
-                        if (tt == 1 || tt == 2) {
+                        if (tt in 1..4) {
                             val srcLayer = buildLayer(src, matrixOf(src), frame, depth, LayerRef(scope, idx - 1))
-                            matte = Matte(inverted = tt == 2, layer = srcLayer)
-                        } else unsupported += "luma matte"
+                            matte = Matte(inverted = tt == 2 || tt == 4, layer = srcLayer, luma = tt == 3 || tt == 4)
+                        } else unsupported += "unknown matte type"
                     }
                 }
                 out += if (matte != null) SceneLayer(built.ref, built.name, built.matrix, built.opacity, built.items, built.children, built.masks, matte, built.blendMode) else built
