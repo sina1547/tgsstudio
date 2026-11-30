@@ -263,6 +263,41 @@ class EditorSession(val doc: LottieDocument) {
     fun rename(t: Target, name: String) = edit("Rename") { when (t) { is LayerTarget -> LayerOps.rename(index, t.layer, name); is ShapeTarget -> ShapeOps.rename(index, t.ref, name) } }
     fun setHidden(t: Target, hidden: Boolean) = edit("Visibility") { when (t) { is LayerTarget -> LayerOps.setHidden(index, t.layer, hidden); is ShapeTarget -> ShapeOps.setHidden(index, t.ref, hidden) } }
 
+    fun layerBlendMode(ref: LayerRef): Int = index.layerRaw(ref)?.int("bm")?.coerceIn(0, 15) ?: 0
+
+    fun setLayerBlendMode(ref: LayerRef, mode: Int) = edit("Layer blend mode") {
+        index.layerRaw(ref)?.putInt("bm", mode.coerceIn(0, 15))
+    }
+
+    /** Assigns an adjacent upper layer as the Lottie track-matte source. */
+    fun setTrackMatte(target: LayerRef, source: LayerRef, type: Int): Boolean {
+        if (target.scope != source.scope || source.index != target.index - 1 || type !in 1..4) return false
+        var applied = false
+        edit("Set track matte") {
+            val layers = index.layerArray(target.scope) ?: return@edit
+            val targetRaw = layers.items.getOrNull(target.index) as? JsonObj ?: return@edit
+            val sourceRaw = layers.items.getOrNull(source.index) as? JsonObj ?: return@edit
+            sourceRaw.putInt("td", 1)
+            targetRaw.putInt("tt", type)
+            applied = true
+        }
+        return applied
+    }
+
+    fun clearTrackMatte(target: LayerRef): Boolean {
+        var cleared = false
+        edit("Remove track matte") {
+            val layers = index.layerArray(target.scope) ?: return@edit
+            val raw = layers.items.getOrNull(target.index) as? JsonObj ?: return@edit
+            if ((raw.int("tt") ?: 0) != 0) {
+                raw.remove("tt")
+                (layers.items.getOrNull(target.index - 1) as? JsonObj)?.remove("td")
+                cleared = true
+            }
+        }
+        return cleared
+    }
+
     fun layerTiming(ref: LayerRef): LayerTiming? {
         val raw = index.layerRaw(ref) ?: return null
         return LayerTiming(raw.double("ip") ?: doc.inPoint, raw.double("op") ?: doc.outPoint, raw.double("st") ?: 0.0, (raw.double("sr") ?: 1.0).coerceAtLeast(0.01))
