@@ -102,13 +102,15 @@ class SceneBuilder(private val doc: LottieDocument) {
         val arr = l.raw.arr("masksProperties") ?: return emptyList()
         val out = ArrayList<SceneMask>()
         for (m in arr.items.filterIsInstance<JsonObj>()) {
-            when (m.string("mode") ?: "a") {
+            val mode = m.string("mode") ?: "a"
+            when (mode) {
                 "n" -> continue
-                "a" -> {
+                "a", "s", "i" -> {
                     val b = PropEval.path(m.obj("pt"), frame) ?: continue
-                    out += SceneMask(listOf(b.toContour()), m.bool("inv") ?: false)
+                    out += SceneMask(listOf(b.toContour()), m.bool("inv") ?: false, mode)
                 }
-                else -> unsupported += "mask modes other than Add"
+                "f" -> unsupported += "difference mask mode"
+                else -> unsupported += "unknown mask mode"
             }
         }
         return out
