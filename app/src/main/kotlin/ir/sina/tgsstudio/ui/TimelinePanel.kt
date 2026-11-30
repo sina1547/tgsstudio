@@ -80,6 +80,10 @@ fun TimelinePanel(state: EditorState) {
     val target = state.session.selection.firstOrNull()
     val splitHint = tr("Move the playhead inside the selected layer.", "نشانگر زمان را داخل لایهٔ انتخاب‌شده قرار دهید.")
     val rows = remember(tick, target) { if (target == null) emptyList() else state.session.animatedProps(target) }
+    LaunchedEffect(target) {
+        state.selectedKey = null
+        state.selectedKeys = emptySet()
+    }
     val scope = target?.layer?.scope
     val density = LocalDensity.current.density
     val ppf = state.timelinePxPerFrame
@@ -174,7 +178,8 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
     val ppf = state.timelinePxPerFrame
     val rulerPx = 28f * density
     val rowPx = 42f * density
-    val selectedIndex = state.session.selection.firstOrNull()?.layer?.takeIf { it.scope == null }?.index ?: -1
+    val selectedIndex = state.session.selection.firstOrNull()?.layer?.takeIf { it.scope == null }?.index
+        ?: layers.lastIndex
     val hasInlineProperties = selectedIndex in layers.indices && rows.isNotEmpty()
     val propertyBlockDp = if (hasInlineProperties) 28.dp + ROW_H * rows.size else 0.dp
     val propertyBlockPx = with(LocalDensity.current) { propertyBlockDp.toPx() }
