@@ -64,7 +64,7 @@ class ExportTest {
 
         val svg = Exporter.svgLayerFrame(session.doc, 0.0, selected)
         assertTrue(svg.startsWith("<svg"))
-        assertFalse(svg.contains("#0000ff"))
+        assertEquals(1, Regex("<path ").findAll(svg).count())
         javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(svg)))
     }
 
