@@ -91,6 +91,12 @@ private fun parseSvgPathReplacementChoices(svg: String): List<SvgPathReplacement
         }
     }
 
+private fun describeMediaFailure(error: Throwable): String {
+    val causes = generateSequence(error) { it.cause }.take(6).toList()
+    return causes.joinToString(" <- ") { cause ->
+        cause::class.java.simpleName + cause.message?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
+    }.take(1200)
+}
 private fun mediaDisplayName(context: Context, uri: android.net.Uri, mime: String): String {
     val queried = runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
@@ -203,7 +209,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                         Toast.makeText(context, if (lang == Lang.FA) "خروجی ${kind.ext.uppercase()} ذخیره شد · ${result.frames} فریم" else "${kind.ext.uppercase()} exported · ${result.frames} frames", Toast.LENGTH_LONG).show()
                     }
                     .onFailure { error ->
-                        Toast.makeText(context, (if (lang == Lang.FA) "خروجی ناموفق بود: " else "Export failed: ") + (error.message ?: ""), Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, (if (lang == Lang.FA) "خروجی ناموفق بود: " else "Export failed: ") + describeMediaFailure(error), Toast.LENGTH_LONG).show()
                     }
             }
             return
@@ -324,6 +330,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             var audioImported = 0
             var sequenceImported = 0
             var failed = 0
+            val failureDetails = mutableListOf<String>()
             val isPngSequence = uris.size > 1 && uris.all { uri ->
                 val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':').orEmpty()
                 name.endsWith(".png", true) || context.contentResolver.getType(uri).orEmpty().equals("image/png", true)
@@ -333,7 +340,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                     val frames = uris.map { readRasterFrame(context, it) }.sortedWith { a, b -> naturalCompare(a.name, b.name) }
                     state.act { addImageSequence("PNG Sequence", frames) } ?: error("Could not create PNG sequence layer")
                     sequenceImported++
-                }.onFailure { failed++ }
+                }.onFailure { failed++; failureDetails += describeMediaFailure(it) }
             } else {
             uris.forEach { uri ->
                 runCatching {
@@ -413,14 +420,14 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                         }
                         else -> error("Unsupported media type: " + mime.ifBlank { name.substringAfterLast('.').ifBlank { "unknown" } })
                     }
-                }.onFailure { failed++ }
+                }.onFailure { failed++; failureDetails += name + ": " + describeMediaFailure(it) }
             }
             }
             state.updatePanel(PanelTab.LAYERS)
             state.message = if (lang == Lang.FA) {
-                "$svgImported SVG، $imageImported تصویر، $sequenceImported توالی متحرک، $videoImported ویدئو، $audioImported صدا و $tgsImported کامپوزیشن وارد شد؛ $failed خطا"
+                "$svgImported SVG، $imageImported تصویر، $sequenceImported توالی متحرک، $videoImported ویدئو، $audioImported صدا و $tgsImported کامپوزیشن وارد شد؛ $failed خطا" + failureDetails.firstOrNull()?.let { "\\n" + it }.orEmpty()
             } else {
-                "$svgImported SVG, $imageImported image(s), $sequenceImported animated sequence(s), $videoImported video(s), $audioImported audio track(s), and $tgsImported TGS composition(s) imported; $failed failed"
+                "$svgImported SVG, $imageImported image(s), $sequenceImported animated sequence(s), $videoImported video(s), $audioImported audio track(s), and $tgsImported TGS composition(s) imported; $failed failed" + failureDetails.firstOrNull()?.let { "\\n" + it }.orEmpty()
             }
         }
     }
