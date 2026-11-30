@@ -59,6 +59,7 @@ class MaskOpsTest {
         val session = EditorSession(docOf("[" + layerJson(1, "Source", ks(), shapes = group) + "," + layerJson(2, "Target", ks()) + "]"))
         assertEquals(true, session.addMasksFromPaths(target, listOf(ir.sina.tgsstudio.document.ShapeRef(source, listOf(0, 0)))))
         assertEquals(listOf(false), session.maskInversions(target))
+        assertEquals(0, session.index.layerRaw(target)?.arr("masksProperties")?.items?.firstOrNull()?.let { (it as? JsonObj)?.obj("pt")?.int("a") })
         session.undo()
         assertEquals(emptyList(), session.maskInversions(target))
     }
