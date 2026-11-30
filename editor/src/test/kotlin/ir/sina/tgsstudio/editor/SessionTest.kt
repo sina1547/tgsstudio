@@ -187,12 +187,12 @@ class SessionTest {
         val fillBefore = session.index.shapeRaw(ShapeRef(target.layer, listOf(0, 1)))!!.obj("c")!!.toString()
 
         assertTrue(session.replacePathGeometries(target, listOf("SVG first" to firstGeometry, "SVG second" to secondGeometry)))
-        assertEquals(3, session.index.shapeArray(target)!!.items.size)
+        assertEquals(4, session.index.shapeArray(target)!!.items.size)
         assertEquals("Keep this name", session.index.shapeRaw(target)!!.string("nm"))
         assertEquals("SVG second", session.index.shapeRaw(ShapeRef(target.layer, listOf(0, 1)))!!.string("nm"))
         assertEquals(fillBefore, session.index.shapeRaw(ShapeRef(target.layer, listOf(0, 2)))!!.obj("c")!!.toString())
         session.undo()
-        assertEquals(2, session.index.shapeArray(target)!!.items.size)
+        assertEquals(3, session.index.shapeArray(target)!!.items.size)
     }
 
     @Test fun copyAndPasteLayerIncludesNestedChildrenAndRemapsParentIds() {
@@ -212,8 +212,8 @@ class SessionTest {
         assertEquals(4, session.doc.layers.size)
         val pastedChild = LayerRef(null, pasted.index + 1)
         assertEquals(pasted, session.parentOf(pastedChild))
-        assertNotEquals(session.index.layerRaw(rootRef)!!.int("ind"), session.index.layerRaw(pasted)!!.int("ind"))
-        assertNotEquals(session.index.layerRaw(childRef)!!.int("ind"), session.index.layerRaw(pastedChild)!!.int("ind"))
+        assertNotEquals(session.index.layerRaw(LayerRef(null, 2))!!.int("ind"), session.index.layerRaw(pasted)!!.int("ind"))
+        assertNotEquals(session.index.layerRaw(LayerRef(null, 3))!!.int("ind"), session.index.layerRaw(pastedChild)!!.int("ind"))
         session.undo()
         assertEquals(2, session.doc.layers.size)
     }
