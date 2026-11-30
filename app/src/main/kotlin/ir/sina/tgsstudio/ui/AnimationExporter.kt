@@ -2,6 +2,11 @@ package ir.sina.tgsstudio.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.graphics.Movie
+import android.graphics.drawable.AnimatedImageDrawable
+import android.media.MediaMetadataRetriever
+import android.os.Build
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -126,7 +131,8 @@ object AnimationExporter {
                 }
                 AnimationOutput.MP4 -> verifyFrameCount(encoded, frameCount, "MP4")
             }
-            verifyDecoded(encoded)
+            verifyDecoded(encoded, output)
+            verifyAndroidPlayback(encoded, output)
 
             context.contentResolver.openOutputStream(destination, "w")?.use { sink ->
                 encoded.inputStream().use { source -> source.copyTo(sink) }
@@ -250,10 +256,46 @@ object AnimationExporter {
         }
     }
 
-    private fun verifyDecoded(file: File) {
+    private fun verifyDecoded(file: File, output: AnimationOutput) {
+        // FFmpeg 7.1's WebP demuxer is webp_pipe (single-image), not an animated-WebP
+        // demuxer. The encoded ANIM/ANMF stream is validated structurally and by Android below.
+        if (output == AnimationOutput.WEBP) return
         val verify = FFmpegKit.executeWithArguments(arrayOf("-v", "error", "-i", file.absolutePath, "-f", "null", "-"))
         check(ReturnCode.isSuccess(verify.returnCode)) {
             "The exported file failed its full decode check. " + verify.output.orEmpty().takeLast(1200)
+        }
+    }
+
+    /** Decode the saved format with Android's own playback stack, not only FFmpeg's decoder. */
+    private fun verifyAndroidPlayback(file: File, output: AnimationOutput) {
+        when (output) {
+            AnimationOutput.GIF -> {
+                val movie = file.inputStream().use { Movie.decodeStream(it) }
+                check(movie != null && movie.width() > 0 && movie.height() > 0 && movie.duration() > 0) {
+                    "Android could not decode the animated GIF output."
+                }
+            }
+            AnimationOutput.MP4, AnimationOutput.WEBM -> {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(file.absolutePath)
+                    val frame = retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    check(frame != null) {
+                        "Android could not decode the first video frame from the exported " + output.name + " file."
+                    }
+                    frame.recycle()
+                } finally {
+                    retriever.release()
+                }
+            }
+            AnimationOutput.WEBP -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val drawable = ImageDecoder.decodeDrawable(ImageDecoder.createSource(file))
+                    check(drawable is AnimatedImageDrawable && drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0) {
+                        "Android did not recognize the output as an animated WebP image."
+                    }
+                }
+            }
         }
     }
 
@@ -327,9 +369,16 @@ object AnimationExporter {
         when (output) {
             AnimationOutput.MP4 -> {
                 val encoders = FFmpegKit.executeWithArguments(arrayOf("-hide_banner", "-encoders"))
-                val codec = if (ReturnCode.isSuccess(encoders.returnCode) && encoders.output.orEmpty().contains("libopenh264")) "libopenh264" else "mpeg4"
+                val available = if (ReturnCode.isSuccess(encoders.returnCode)) encoders.output.orEmpty() else ""
+                // Prefer H.264 through Android MediaCodec for broad MP4 player compatibility.
+                // Keep software and MPEG-4 fallbacks for devices/builds without that encoder.
+                val codec = when {
+                    available.contains("h264_mediacodec") -> "h264_mediacodec"
+                    available.contains("libopenh264") -> "libopenh264"
+                    else -> "mpeg4"
+                }
                 common += listOf("-c:v", codec, "-pix_fmt", "yuv420p")
-                if (codec == "libopenh264") common += listOf("-b:v", "6M") else common += listOf("-q:v", "3")
+                if (codec == "mpeg4") common += listOf("-q:v", "3") else common += listOf("-b:v", "6M")
                 if (audioEnabled) common += listOf("-c:a", "aac", "-b:a", "192k")
                 common += listOf("-movflags", "+faststart", "-f", "mp4", destination)
             }
