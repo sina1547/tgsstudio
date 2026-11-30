@@ -168,6 +168,12 @@ fun LayersPanel(state: EditorState, onReplacePathFromSvg: (ShapeRef) -> Unit = {
                                         state.message = if (pasted != null) (if (state.isFa) "لایه و زیرلایه‌ها چسبانده شدند." else "Layer and sublayers pasted.") else (if (state.isFa) "چسباندن انجام نشد." else "Paste failed.")
                                     }
                                 }
+                                if (state.session.canPasteLayer(row.target.layer)) {
+                                    item(tr("Paste as sublayer", "چسباندن به‌عنوان زیرلایه")) {
+                                        val pasted = state.act { pasteLayerAsChild(row.target.layer) }
+                                        state.message = if (pasted != null) (if (state.isFa) "لایه و زیرلایه‌ها داخل این لایه چسبانده شدند." else "Layer subtree pasted as a child.") else (if (state.isFa) "چسباندن به‌عنوان زیرلایه انجام نشد." else "Paste as sublayer failed.")
+                                    }
+                                }
                                 val sel = if (row.target.layer in selectedLayers) selectedLayers else listOf(row.target.layer)
                                 item(tr("Set parent…", "تعیین والد…")) { picking = sel }
                                 if (sel.any { state.session.parentOf(it) != null }) item(tr("Detach from parent", "جدا کردن از والد")) { reportParent(state, state.act { setParent(sel, null) }, expanded, null) }
