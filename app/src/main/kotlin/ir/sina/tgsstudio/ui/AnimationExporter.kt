@@ -196,9 +196,13 @@ object AnimationExporter {
             val path = asset.string("sinaAudioPath")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             AudioInput(
                 path = path,
-                delaySeconds = (((layer.raw.double("sinaStartFrame") ?: layer.inPoint) - doc.inPoint) / doc.frameRate.coerceAtLeast(1.0)).coerceAtLeast(0.0),
-                trimStartSeconds = (asset.double("sinaTrimStartSeconds") ?: 0.0).coerceAtLeast(0.0),
-                durationSeconds = (asset.double("sinaDurationSeconds") ?: 0.0).coerceAtLeast(0.0),
+                delaySeconds = ((layer.inPoint - doc.inPoint) / doc.frameRate.coerceAtLeast(1.0)).coerceAtLeast(0.0),
+                trimStartSeconds = ((asset.double("sinaTrimStartSeconds") ?: 0.0) +
+                    (layer.inPoint - (layer.raw.double("sinaStartFrame") ?: layer.inPoint)).coerceAtLeast(0.0) / doc.frameRate.coerceAtLeast(1.0)).coerceAtLeast(0.0),
+                durationSeconds = minOf(
+                    (asset.double("sinaDurationSeconds") ?: 0.0).coerceAtLeast(0.0),
+                    ((layer.outPoint - layer.inPoint) / doc.frameRate.coerceAtLeast(1.0)).coerceAtLeast(0.0),
+                ),
             )
         }.filter { File(it.path).isFile }
     }
