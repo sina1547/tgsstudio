@@ -56,7 +56,7 @@ class MaskOpsTest {
         val group = """{"ty":"gr","nm":"Nested group","it":[$path,{"ty":"tr","p":{"a":0,"k":[12,8]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}]}"""
         val source = LayerRef(null, 0)
         val target = LayerRef(null, 1)
-        val session = EditorSession(docOf("[$" + layerJson(1, "Source", ks(), shapes = group) + "," + layerJson(2, "Target", ks()) + "]"))
+        val session = EditorSession(docOf("[" + layerJson(1, "Source", ks(), shapes = group) + "," + layerJson(2, "Target", ks()) + "]"))
         assertEquals(true, session.addMasksFromPaths(target, listOf(ir.sina.tgsstudio.document.ShapeRef(source, listOf(0, 0)))))
         assertEquals(listOf(false), session.maskInversions(target))
         session.undo()
