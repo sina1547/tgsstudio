@@ -134,16 +134,17 @@ fun PropertiesPanel(state: EditorState) {
 @Composable
 private fun MaskSection(state: EditorState, target: LayerTarget) {
     val masks = state.session.maskInversions(target.layer)
-    val selectedPath = state.session.selection.filterIsInstance<ShapeTarget>()
-        .firstOrNull { it.layer == target.layer && it.ref.path.size == 1 }
+    val selectedPaths = state.session.selection.filterIsInstance<ShapeTarget>()
+        .filter { it.layer == target.layer && it.ref.path.size == 1 }
+        .map { it.ref }
     Section(tr("Masks", "ماسک‌ها"), defaultOpen = false) {
         SmallButton(
-            tr("Create from selected path", "ساخت از مسیر انتخاب‌شده"),
+            tr("Create from selected paths", "ساخت از مسیرهای انتخاب‌شده"),
             {
-                val ok = selectedPath?.let { state.act { addMaskFromPath(target.layer, it.ref) } } ?: false
-                state.message = if (ok) (if (state.isFa) "ماسک ساخته شد" else "Mask created") else (if (state.isFa) "یک مسیر مستقیم از همین لایه انتخاب کنید" else "Select a top-level path in this layer")
+                val ok = state.act { addMasksFromPaths(target.layer, selectedPaths) }
+                state.message = if (ok) (if (state.isFa) "${selectedPaths.size} ماسک ساخته شد" else "${selectedPaths.size} masks created") else (if (state.isFa) "یک یا چند مسیر مستقیم از همین لایه انتخاب کنید" else "Select one or more top-level paths in this layer")
             },
-            enabled = selectedPath != null,
+            enabled = selectedPaths.isNotEmpty(),
             ic = Ic.Add,
         )
         if (masks.isEmpty()) {
