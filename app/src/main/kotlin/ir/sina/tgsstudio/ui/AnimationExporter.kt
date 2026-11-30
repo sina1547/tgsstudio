@@ -154,7 +154,7 @@ object AnimationExporter {
     private fun verifyOutput(file: File, output: AnimationOutput, expectsAlpha: Boolean, frameCount: Int) {
         check(file.isFile && file.length() > 0L) { "Encoder did not create an output file." }
         when (output) {
-            AnimationOutput.WEBP -> verifyAnimatedWebp(file, expectsAlpha)
+            AnimationOutput.WEBP -> verifyAnimatedWebp(file, expectsAlpha, frameCount)
             AnimationOutput.GIF -> {
                 verifyGifTransparency(file, expectsAlpha)
                 verifyFrameCount(file, frameCount, "GIF")
@@ -241,7 +241,7 @@ object AnimationExporter {
         }
     }
 
-    private fun verifyAnimatedWebp(file: File, requireAlpha: Boolean) {
+    private fun verifyAnimatedWebp(file: File, requireAlpha: Boolean, expectedFrames: Int) {
         RandomAccessFile(file, "r").use { input ->
             require(input.length() >= 30L) { "Animated WebP output is too small." }
             val header = ByteArray(12)
@@ -276,7 +276,10 @@ object AnimationExporter {
                 }
                 input.seek(next)
             }
-            require(animationFlag && frameChunks > 0) { "The WebP file does not contain animated frames." }
+            val minimumFrames = if (expectedFrames > 1) 2 else 1
+            require(animationFlag && frameChunks >= minimumFrames) {
+                "The WebP file is missing animation frames: expected at least $minimumFrames, found $frameChunks."
+            }
             if (requireAlpha) require(alphaFlag) { "The WebP file lost the source alpha channel." }
         }
     }
