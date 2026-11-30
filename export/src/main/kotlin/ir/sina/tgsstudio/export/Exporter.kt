@@ -134,7 +134,7 @@ object Exporter {
             val contentIndices = renderContent[scope].orEmpty()
             val copiedLayers = if (scope == null) root.arr("layers") else
                 root.arr("assets")?.items?.filterIsInstance<JsonObj>()?.firstOrNull { it.string("id") == scope }?.arr("layers")
-            indices.forEachIndexed { filteredIndex, originalIndex ->
+            indices.sorted().forEachIndexed { filteredIndex, originalIndex ->
                 if (originalIndex !in contentIndices) {
                     val layer = copiedLayers?.items?.getOrNull(filteredIndex) as? JsonObj
                     if (layer != null && layer.int("ty") != 0 && layer.int("ty") != 3) {
