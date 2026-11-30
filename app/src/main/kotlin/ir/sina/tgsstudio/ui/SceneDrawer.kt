@@ -131,7 +131,7 @@ private object VideoFrameCache {
     }
 
     fun get(path: String, timeUs: Long): androidx.compose.ui.graphics.ImageBitmap? = synchronized(lock) {
-        val key = "$path#\${timeUs.coerceAtLeast(0L)}"
+        val key = "$path#" + timeUs.coerceAtLeast(0L).toString()
         frames.get(key)?.let { return@synchronized it }
         val retriever = retrievers.get(path) ?: runCatching {
             MediaMetadataRetriever().apply { setDataSource(path) }.also { retrievers.put(path, it) }
