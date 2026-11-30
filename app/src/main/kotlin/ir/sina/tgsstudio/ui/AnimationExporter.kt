@@ -2,6 +2,7 @@ package ir.sina.tgsstudio.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -76,7 +77,14 @@ object AnimationExporter {
                     renderFrame(scene, width, height, background, doc.width, doc.height)
                 } else {
                     val renderer = fallbackRenderer ?: LottieFrameRenderer(doc, width, height).also { fallbackRenderer = it }
-                    renderer.render(frame, background)
+                    val fallback = renderer.render(frame, background)
+                    val videoOnly = scene.videoOnly()
+                    if (videoOnly.layers.isNotEmpty()) {
+                        val overlay = renderFrame(videoOnly, width, height, null, doc.width, doc.height)
+                        Canvas(fallback).drawBitmap(overlay, 0f, 0f, null)
+                        overlay.recycle()
+                    }
+                    fallback
                 }
                 if (index == 0) expectsAlpha = hasTransparentPixels(image)
                 val frameFile = File(workDir, String.format(Locale.US, "frame-%06d.png", index))
@@ -167,6 +175,15 @@ object AnimationExporter {
             require(animationFlag && frameChunks > 0) { "The WebP file does not contain animated frames." }
             if (requireAlpha) require(alphaFlag) { "The WebP file lost the source alpha channel." }
         }
+    }
+
+    private fun Scene.videoOnly(): Scene {
+        fun keepVideo(layer: ir.sina.tgsstudio.renderer.SceneLayer): ir.sina.tgsstudio.renderer.SceneLayer? {
+            val children = layer.children.mapNotNull { keepVideo(it) }
+            if (layer.videoPath == null && children.isEmpty()) return null
+            return layer.copy(items = emptyList(), children = children, imageData = null)
+        }
+        return copy(layers = layers.mapNotNull { keepVideo(it) }, unsupported = emptySet())
     }
 
     private fun verifyGifTransparency(file: File, requireAlpha: Boolean) {
