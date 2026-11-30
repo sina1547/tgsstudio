@@ -103,6 +103,13 @@ class SceneBuilderTest {
         near(50.0, c.length, 0.5)
     }
 
+    @Test fun layerBlendModeIsPreservedForCompositing() {
+        val layer = shapeLayer(1, "multiply", ks(), group(rect, fill, tr), ""","bm":1""")
+        val scene = SceneBuilder(doc("[$layer]")).build(0.0)
+        assertEquals(1, scene.layers.single().blendMode)
+        assertTrue("blend modes" !in scene.unsupported)
+    }
+
     @Test fun alphaMatteIsLinked() {
         val src = shapeLayer(1, "matte", ks(), group(rect, fill, tr), ""","td":1""")
         val tgt = shapeLayer(2, "target", ks(), group(rect, fill, tr), ""","tt":1""")
