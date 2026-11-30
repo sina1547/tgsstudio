@@ -168,6 +168,15 @@ fun LayersPanel(state: EditorState) {
                             item(tr("Duplicate", "تکثیر")) { state.act { select(listOf(row.target)); duplicateSelection() } }
                             item(tr("Move up", "بالا بردن")) { state.act { move(row.target, -1) } }
                             item(tr("Move down", "پایین بردن")) { state.act { move(row.target, 1) } }
+                            if (row.target is ShapeTarget && state.session.index.shapeRaw(row.target.ref)?.string("ty") == "sh") {
+                                val selectedPaths = state.session.selection.filterIsInstance<ShapeTarget>()
+                                    .filter { state.session.index.shapeRaw(it.ref)?.string("ty") == "sh" }
+                                val source = selectedPaths.singleOrNull { it.ref != row.target.ref }
+                                if (source != null) item(tr("Replace path from selected path", "جایگزینی مسیر از مسیر انتخاب‌شده")) {
+                                    val ok = state.act { replacePathGeometry(row.target.ref, source.ref) }
+                                    state.message = if (ok) tr("Path geometry replaced; destination styling and transforms were kept.", "هندسه مسیر جایگزین شد؛ ظاهر و تبدیل‌های مقصد حفظ شدند.") else tr("Path replacement failed.", "جایگزینی مسیر ناموفق بود.")
+                                }
+                            }
                             if (row.target is ShapeTarget) {
                                 if (row.icon == Ic.Folder) item(tr("Ungroup", "خارج کردن از گروه")) { state.act { select(listOf(row.target)); handleResult(state, ungroupSelection()) } }
                                 if (row.target.ref.parent != null) item(tr("Move out of group", "انتقال به بیرون گروه")) { handleResult(state, state.act { moveShapeOut(row.target) }) }
