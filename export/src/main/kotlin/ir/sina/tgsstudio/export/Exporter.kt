@@ -49,10 +49,12 @@ object Exporter {
         val source = DocIndex(doc)
         require(source.layerRaw(selected) != null) { "Selected layer no longer exists" }
         val keep = linkedMapOf<String?, MutableSet<Int>>()
+        val expandedDescendants = linkedSetOf<LayerRef>()
 
         fun include(ref: LayerRef, descendants: Boolean = false) {
             val indices = keep.getOrPut(ref.scope) { linkedSetOf() }
             if (!indices.add(ref.index) && !descendants) return
+            if (descendants && !expandedDescendants.add(ref)) return
             val layers = source.layerArray(ref.scope) ?: return
             val raw = layers.items.getOrNull(ref.index) as? JsonObj ?: return
             val parentId = raw.int("parent")
