@@ -35,6 +35,13 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
     SWING("swing", "Swing", EffectWork.TRANSFORM, periodic = true, directional = true),
     BREATHE("breathe", "Breathe", EffectWork.TRANSFORM, periodic = true),
     JELLY("jelly", "Jelly", EffectWork.TRANSFORM, periodic = true),
+    HEARTBEAT("heartbeat", "Heartbeat", EffectWork.TRANSFORM, periodic = true),
+    WOBBLE("wobble", "Wobble", EffectWork.TRANSFORM, periodic = true),
+    TADA("tada", "Tada", EffectWork.TRANSFORM),
+    HOP("hop", "Hop", EffectWork.TRANSFORM, periodic = true),
+    ORBIT("orbit", "Orbit", EffectWork.TRANSFORM, periodic = true),
+    FLIP("flip", "Flip", EffectWork.TRANSFORM, periodic = true),
+    ZOOM_POP("zoom_pop", "Zoom Pop", EffectWork.TRANSFORM),
     DRAW_ON("draw_on", "Draw On", EffectWork.TRIM),
     DRAW_OFF("draw_off", "Draw Off", EffectWork.TRIM),
     GLOW("glow", "Glow", EffectWork.GLOW, periodic = true),
@@ -58,6 +65,13 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
             WIGGLE -> EffectParams(start, sec(0.7), loop = true)
             SWING -> EffectParams(start, sec(1.2), loop = true)
             JELLY -> EffectParams(start, sec(0.9), loop = true)
+            HEARTBEAT -> EffectParams(start, sec(0.9), loop = true)
+            WOBBLE -> EffectParams(start, sec(1.0), loop = true)
+            TADA -> EffectParams(start, sec(0.65))
+            HOP -> EffectParams(start, sec(1.0), loop = true)
+            ORBIT -> EffectParams(start, sec(1.6), loop = true)
+            FLIP -> EffectParams(start, sec(1.0), loop = true)
+            ZOOM_POP -> EffectParams(start, sec(0.8))
             DRAW_ON, DRAW_OFF -> EffectParams(start, sec(1.0))
             GLOW -> EffectParams(start, sec(1.5), loop = false)
             BLUR -> EffectParams(start, sec(1.0))
@@ -204,6 +218,43 @@ object EffectEngine {
                     Key(t0 + d, doubleArrayOf(0.0)),
                 )
             })
+            EffectKind.HEARTBEAT -> scaleKeys(ks, cycles(tl) { t0, d ->
+                listOf(
+                    Key(t0, scale(100.0)),
+                    Key(t0 + d * 0.16, scale(116.0 + 8.0 * (str - 1.0)), easeOut),
+                    Key(t0 + d * 0.30, scale(100.0), easeIn),
+                    Key(t0 + d * 0.48, scale(110.0 + 6.0 * (str - 1.0)), easeOut),
+                    Key(t0 + d, scale(100.0)),
+                )
+            })
+            EffectKind.WOBBLE -> cycles(tl) { t0, d ->
+                val a = 7.0 * str
+                rotationKeys(ks, listOf(Key(t0, doubleArrayOf(0.0)), Key(t0 + d * 0.25, doubleArrayOf(a)), Key(t0 + d * 0.5, doubleArrayOf(0.0)), Key(t0 + d * 0.75, doubleArrayOf(-a)), Key(t0 + d, doubleArrayOf(0.0))))
+                scaleKeys(ks, listOf(Key(t0, scaleXY(100.0, 100.0)), Key(t0 + d * 0.25, scaleXY(104.0, 96.0)), Key(t0 + d * 0.5, scaleXY(100.0, 100.0)), Key(t0 + d * 0.75, scaleXY(96.0, 104.0)), Key(t0 + d, scaleXY(100.0, 100.0)))
+            }
+            EffectKind.TADA -> {
+                val d = tl.period; val t0 = tl.start
+                scaleKeys(ks, listOf(Key(t0, scale(100.0)), Key(t0 + d * 0.3, scale(110.0 * str), easeOut), Key(t0 + d * 0.6, scale(100.0))))
+                rotationKeys(ks, listOf(Key(t0, doubleArrayOf(0.0)), Key(t0 + d * 0.15, doubleArrayOf(7.0 * str)), Key(t0 + d * 0.3, doubleArrayOf(-7.0 * str)), Key(t0 + d * 0.45, doubleArrayOf(5.0 * str)), Key(t0 + d * 0.6, doubleArrayOf(0.0))))
+            }
+            EffectKind.HOP -> {
+                val d = tl.period
+                positionKeys(ks, px, py, cycles(tl) { t0, _ -> listOf(Key(t0, off(0.0, 0.0)), Key(t0 + d * 0.25, off(0.0, -36.0 * str), easeOut), Key(t0 + d * 0.5, off(0.0, 0.0), easeIn), Key(t0 + d * 0.75, off(0.0, -18.0 * str), easeOut), Key(t0 + d, off(0.0, 0.0))) })
+                scaleKeys(ks, cycles(tl) { t0, _ -> listOf(Key(t0, scaleXY(107.0, 90.0)), Key(t0 + d * 0.25, scaleXY(94.0, 108.0)), Key(t0 + d * 0.5, scaleXY(107.0, 90.0)), Key(t0 + d * 0.75, scaleXY(94.0, 108.0)), Key(t0 + d, scaleXY(100.0, 100.0))) })
+                rotationKeys(ks, cycles(tl) { t0, _ -> listOf(Key(t0, doubleArrayOf(0.0)), Key(t0 + d * 0.25, doubleArrayOf(5.0 * str)), Key(t0 + d * 0.5, doubleArrayOf(0.0)), Key(t0 + d * 0.75, doubleArrayOf(-5.0 * str)), Key(t0 + d, doubleArrayOf(0.0))) })
+            }
+            EffectKind.ORBIT -> positionKeys(ks, px, py, cycles(tl) { t0, d ->
+                val r = 22.0 * str
+                listOf(Key(t0, off(0.0, 0.0)), Key(t0 + d * 0.25, off(r, 0.0)), Key(t0 + d * 0.5, off(0.0, r)), Key(t0 + d * 0.75, off(-r, 0.0)), Key(t0 + d, off(0.0, 0.0)))
+            })
+            EffectKind.FLIP -> scaleKeys(ks, cycles(tl) { t0, d ->
+                listOf(Key(t0, scaleXY(100.0, 100.0)), Key(t0 + d * 0.25, scaleXY(3.0, 104.0)), Key(t0 + d * 0.5, scaleXY(100.0, 100.0)), Key(t0 + d * 0.75, scaleXY(3.0, 104.0)), Key(t0 + d, scaleXY(100.0, 100.0)))
+            })
+            EffectKind.ZOOM_POP -> {
+                val d = tl.period; val t0 = tl.start
+                scaleKeys(ks, listOf(Key(t0, scale(35.0), easeOut), Key(t0 + d * 0.28, scale(108.0), easeOut), Key(t0 + d * 0.55, scale(100.0)), Key(t0 + d, scale(100.0))))
+                write(ks.obj("o")!!, listOf(Key(t0, doubleArrayOf(0.0)), Key(t0 + d * 0.18, doubleArrayOf(100.0), easeOut), Key(t0 + d, doubleArrayOf(100.0)))) { it.v }
+            }
             EffectKind.ROTATE -> {
                 val sign = if (p.direction == 0) -1.0 else 1.0
                 rotationKeys(ks, (0..tl.cycles).map { k -> Key(tl.start + tl.period * k, doubleArrayOf(sign * 360.0 * str * k), Easing.LINEAR) })
