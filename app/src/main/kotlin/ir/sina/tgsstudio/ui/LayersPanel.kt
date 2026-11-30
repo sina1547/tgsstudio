@@ -174,7 +174,7 @@ fun LayersPanel(state: EditorState) {
                                 val source = selectedPaths.singleOrNull { it.ref != row.target.ref }
                                 if (source != null) item(tr("Replace path from selected path", "جایگزینی مسیر از مسیر انتخاب‌شده")) {
                                     val ok = state.act { replacePathGeometry(row.target.ref, source.ref) }
-                                    state.message = if (ok) tr("Path geometry replaced; destination styling and transforms were kept.", "هندسه مسیر جایگزین شد؛ ظاهر و تبدیل‌های مقصد حفظ شدند.") else tr("Path replacement failed.", "جایگزینی مسیر ناموفق بود.")
+                                    state.message = if (ok) { if (state.isFa) "هندسه مسیر جایگزین شد؛ ظاهر و تبدیل‌های مقصد حفظ شدند." else "Path geometry replaced; destination styling and transforms were kept." } else { if (state.isFa) "جایگزینی مسیر ناموفق بود." else "Path replacement failed." }
                                 }
                             }
                             if (row.target is ShapeTarget) {
