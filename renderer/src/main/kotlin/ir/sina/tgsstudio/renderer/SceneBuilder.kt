@@ -95,7 +95,7 @@ class SceneBuilder(private val doc: LottieDocument) {
                 if (videoPath != null) {
                     val speed = l.raw.double("sr")?.takeIf { it > 0.0 } ?: 1.0
                     val sourceStartUs = asset?.double("sinaSourceStartUs")?.toLong() ?: 0L
-                    val elapsedUs = (((frame - l.startTime).coerceAtLeast(0.0) / doc.frameRate.coerceAtLeast(1.0)) / speed * 1_000_000.0).toLong()
+                    val elapsedUs = (((frame - l.inPoint).coerceAtLeast(0.0) / doc.frameRate.coerceAtLeast(1.0)) / speed * 1_000_000.0).toLong()
                     videoTimeUs = sourceStartUs + elapsedUs
                 }
                 if (imageData == null && videoPath == null) unsupported += "image asset ${l.refId ?: "(missing)"}"
