@@ -100,7 +100,10 @@ object AnimationExporter {
 
             val encoded = File(workDir, "animation.${output.name.lowercase()}")
             val input = File(workDir, "frame-%06d.png").absolutePath
-            val encoderCandidates = if (output == AnimationOutput.MP4) mp4EncoderCandidates() else listOf(null)
+            val encoderCandidates = if (output == AnimationOutput.MP4) {
+                val encoders = FFmpegKit.executeWithArguments(arrayOf("-hide_banner", "-encoders"))
+                selectMp4EncoderCandidates(encoders.output.orEmpty(), ReturnCode.isSuccess(encoders.returnCode))
+            } else listOf(null)
             val failures = mutableListOf<String>()
             var verified = false
 
@@ -146,16 +149,6 @@ object AnimationExporter {
             fallbackRenderer?.close()
             workDir.deleteRecursively()
         }
-    }
-
-    private fun mp4EncoderCandidates(): List<String> {
-        val session = FFmpegKit.executeWithArguments(arrayOf("-hide_banner", "-encoders"))
-        val available = session.output.orEmpty()
-        val preferred = listOf("h264_mediacodec", "libopenh264", "mpeg4")
-        val found = if (ReturnCode.isSuccess(session.returnCode)) preferred.filter { encoder ->
-            available.lineSequence().any { line -> line.contains(encoder) }
-        } else emptyList()
-        return found.ifEmpty { listOf("mpeg4") }
     }
 
     private fun verifyOutput(file: File, output: AnimationOutput, expectsAlpha: Boolean, frameCount: Int) {
