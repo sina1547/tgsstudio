@@ -40,9 +40,9 @@ jobs:
       - name: Unit tests and debug APK
         run: gradle --no-daemon --stacktrace :document:test :parser:test :renderer:test :editor:test :export:test :app:assembleDebug
 
-      # Verify the required FFmpegKit 7.1.7 runtime libraries. Optional codec
-      # libraries (for example libvpx.so/libwebp.so) are not part of this tier.
-      - name: Verify FFmpegKit native runtime is packaged
+      # Verify FFmpegKit runtime and the encoders used by animated exports.
+      # libvpx/libwebp are statically linked into libavcodec.so in this package.
+      - name: Verify FFmpegKit native runtime and export codecs
         shell: bash
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
@@ -53,7 +53,15 @@ jobs:
               exit 1
             fi
           done
-          echo "Required FFmpegKit 7.1.7 native runtime libraries are packaged for arm64-v8a."
+          AVCODEC="$(mktemp)"
+          unzip -p "$APK" lib/arm64-v8a/libavcodec.so > "$AVCODEC"
+          for ENCODER in "libvpx-vp9 encoder" "libwebp_anim" "h264_mediacodec"; do
+            if ! strings "$AVCODEC" | grep -Fq "$ENCODER"; then
+              echo "Missing required animation/video encoder in libavcodec.so: $ENCODER" >&2
+              exit 1
+            fi
+          done
+          echo "FFmpegKit runtime and VP9 alpha, animated WebP, and Android H.264 encoder symbols are packaged."
 
       - name: rlottie conformance check (keyframes, trim paths, shapes)
         run: |
