@@ -508,7 +508,7 @@ object AnimationExporter {
             }
             AnimationOutput.WEBP -> common += listOf(
                 "-c:v", "libwebp_anim", "-pix_fmt", "yuva420p",
-                "-lossless", "0", "-quality", "90", "-alpha_quality", "100",
+                "-lossless", "0", "-quality", "90",
                 "-compression_level", "4", "-loop", "0", "-f", "webp", destination,
             )
         }
