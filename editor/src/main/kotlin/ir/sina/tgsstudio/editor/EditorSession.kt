@@ -398,7 +398,7 @@ class EditorSession(val doc: LottieDocument) {
         index.layerRaw(ref)?.arr("masksProperties")?.items?.filterIsInstance<JsonObj>()?.map { it.string("mode") ?: "a" }.orEmpty()
 
     fun setMaskMode(ref: LayerRef, maskIndex: Int, mode: String) = edit("Mask mode") {
-        if (mode !in setOf("a", "s", "i")) return@edit
+        if (mode !in setOf("a", "s", "i", "f")) return@edit
         val mask = index.layerRaw(ref)?.arr("masksProperties")?.items?.getOrNull(maskIndex) as? JsonObj ?: return@edit
         mask.putString("mode", mode)
     }
