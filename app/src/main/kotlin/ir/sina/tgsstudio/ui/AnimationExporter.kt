@@ -17,6 +17,7 @@ import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.FFprobeKit
 import com.arthenica.ffmpegkit.ReturnCode
 import ir.sina.tgsstudio.document.LottieDocument
+import ir.sina.tgsstudio.document.LayerType
 import ir.sina.tgsstudio.renderer.SceneBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,6 +31,8 @@ import kotlin.math.roundToInt
 enum class AnimationOutput { MP4, GIF, WEBM, WEBP }
 
 data class AnimationExportResult(val bytes: Long, val frames: Int, val width: Int, val height: Int, val fps: Int)
+
+private data class AudioInput(val path: String, val delaySeconds: Double, val trimStartSeconds: Double, val durationSeconds: Double)
 
 /**
  * Offline animation exporter. Frames are drawn by the same Compose scene renderer used by the editor,
@@ -63,6 +66,7 @@ object AnimationExporter {
         try {
             val builder = SceneBuilder(doc)
             val mp4Background = documentBackground(doc)
+            val audioTracks = readAudioTracks(doc)
             for (index in 0 until frameCount) {
                 val frame = (doc.inPoint + index * sourceFps / fps).coerceAtMost(doc.outPoint - 0.0001)
                 val scene = builder.build(frame)
@@ -80,7 +84,7 @@ object AnimationExporter {
 
             val encoded = File(workDir, "animation.${output.name.lowercase()}")
             val input = File(workDir, "frame-%06d.png").absolutePath
-            val args = command(output, fps, input, encoded.absolutePath)
+            val args = command(output, fps, input, encoded.absolutePath, audioTracks)
             val session = FFmpegKit.executeWithArguments(args)
             if (!ReturnCode.isSuccess(session.returnCode)) {
                 val detail = session.output.orEmpty().takeLast(1600)
@@ -184,14 +188,47 @@ object AnimationExporter {
         return runCatching { android.graphics.Color.parseColor("#${value ?: "000000"}") }.getOrDefault(android.graphics.Color.BLACK)
     }
 
-    private fun command(output: AnimationOutput, fps: Int, input: String, destination: String): Array<String> {
-        val common = arrayListOf("-hide_banner", "-y", "-framerate", fps.toString(), "-start_number", "0", "-i", input, "-an")
+    private fun readAudioTracks(doc: LottieDocument): List<AudioInput> {
+        val assets = doc.root.arr("assets")?.items.orEmpty().filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
+            .associateBy { it.string("id") }
+        return doc.layers.filter { it.type == LayerType.AUDIO }.mapNotNull { layer ->
+            val asset = assets[layer.refId] ?: return@mapNotNull null
+            val path = asset.string("sinaAudioPath")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            AudioInput(
+                path = path,
+                delaySeconds = (((layer.raw.double("sinaStartFrame") ?: layer.inPoint) - doc.inPoint) / doc.frameRate.coerceAtLeast(1.0)).coerceAtLeast(0.0),
+                trimStartSeconds = (asset.double("sinaTrimStartSeconds") ?: 0.0).coerceAtLeast(0.0),
+                durationSeconds = (asset.double("sinaDurationSeconds") ?: 0.0).coerceAtLeast(0.0),
+            )
+        }.filter { File(it.path).isFile }
+    }
+
+    private fun command(output: AnimationOutput, fps: Int, input: String, destination: String, audioTracks: List<AudioInput>): Array<String> {
+        val common = arrayListOf("-hide_banner", "-y", "-framerate", fps.toString(), "-start_number", "0", "-i", input)
+        val audioEnabled = output in setOf(AnimationOutput.MP4, AnimationOutput.WEBM) && audioTracks.isNotEmpty()
+        if (audioEnabled) {
+            audioTracks.forEach { track ->
+                common += listOf("-ss", track.trimStartSeconds.toString())
+                if (track.durationSeconds > 0.0) common += listOf("-t", track.durationSeconds.toString())
+                common += listOf("-i", track.path)
+            }
+            val filters = audioTracks.mapIndexed { index, track ->
+                val delay = (track.delaySeconds * 1000.0).roundToInt().coerceAtLeast(0)
+                "[\${index + 1}:a]adelay=\${delay}|\${delay}[a\${index}]"
+            }.toMutableList()
+            val inputs = audioTracks.indices.joinToString("") { "[a$it]" }
+            filters += "$inputs" + "amix=inputs=\${audioTracks.size}:duration=longest:dropout_transition=0,apad[aout]"
+            common += listOf("-filter_complex", filters.joinToString(";"), "-map", "0:v:0", "-map", "[aout]", "-shortest")
+        } else {
+            common += "-an"
+        }
         when (output) {
             AnimationOutput.MP4 -> {
                 val encoders = FFmpegKit.executeWithArguments(arrayOf("-hide_banner", "-encoders"))
                 val codec = if (ReturnCode.isSuccess(encoders.returnCode) && encoders.output.orEmpty().contains("libopenh264")) "libopenh264" else "mpeg4"
                 common += listOf("-c:v", codec, "-pix_fmt", "yuv420p")
                 if (codec == "libopenh264") common += listOf("-b:v", "6M") else common += listOf("-q:v", "3")
+                if (audioEnabled) common += listOf("-c:a", "aac", "-b:a", "192k")
                 common += listOf("-movflags", "+faststart", "-f", "mp4", destination)
             }
             AnimationOutput.GIF -> common += listOf(
@@ -202,7 +239,9 @@ object AnimationExporter {
             AnimationOutput.WEBM -> common += listOf(
                 "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0",
                 "-b:v", "0", "-crf", "30", "-deadline", "good", "-cpu-used", "4",
-                "-metadata:s:v:0", "alpha_mode=1", "-f", "webm", destination,
+                "-metadata:s:v:0", "alpha_mode=1",
+                *if (audioEnabled) arrayOf("-c:a", "libopus") else emptyArray(),
+                "-f", "webm", destination,
             )
             AnimationOutput.WEBP -> common += listOf(
                 "-c:v", "libwebp_anim", "-lossless", "0", "-quality", "82",
