@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import ir.sina.tgsstudio.data.ProjectStore
+import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.document.ShapeRef
 import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.editor.PathOps
@@ -109,7 +110,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     var showLeave by remember { mutableStateOf(false) }
     var showCanvasSize by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    var pendingKind by remember { mutableStateOf<ExportKind?>(null) }
+    var pendingSelectedLayer by remember { mutableStateOf<LayerRef?>(null) }
     var svgPathReplaceTarget by remember { mutableStateOf<ShapeRef?>(null) }
     var svgPathReplaceChoices by remember { mutableStateOf<List<SvgPathReplacementChoice>>(emptyList()) }
 
@@ -121,12 +122,22 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (state.dirty) runCatching { store.save(state.projectId, doc, renderThumbnail(doc)); state.markSaved() } }
 
     fun writeExport(uri: android.net.Uri?, kind: ExportKind) {
+        val selectedLayer = pendingSelectedLayer
+        pendingSelectedLayer = null
         if (uri == null) return
         val ok = runCatching {
-            val bytes = when (kind) {
-                ExportKind.TGS -> Exporter.tgs(doc)
-                ExportKind.JSON -> Exporter.lottieJson(doc).toByteArray(Charsets.UTF_8)
-                ExportKind.SVG -> Exporter.svgFrame(doc, state.frame).toByteArray(Charsets.UTF_8)
+            val bytes = if (selectedLayer == null) {
+                when (kind) {
+                    ExportKind.TGS -> Exporter.tgs(doc)
+                    ExportKind.JSON -> Exporter.lottieJson(doc).toByteArray(Charsets.UTF_8)
+                    ExportKind.SVG -> Exporter.svgFrame(doc, state.frame).toByteArray(Charsets.UTF_8)
+                }
+            } else {
+                when (kind) {
+                    ExportKind.TGS -> Exporter.tgsLayer(doc, selectedLayer)
+                    ExportKind.JSON -> Exporter.lottieJsonLayer(doc, selectedLayer).toByteArray(Charsets.UTF_8)
+                    ExportKind.SVG -> Exporter.svgLayerFrame(doc, state.frame, selectedLayer).toByteArray(Charsets.UTF_8)
+                }
             }
             context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("no stream")
         }.isSuccess
@@ -167,8 +178,11 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             }
         }
     }
-    fun launchExport(kind: ExportKind) {
-        val name = "${state.projectName}.${kind.ext}"
+    fun launchExport(kind: ExportKind, selectedLayer: LayerRef? = null) {
+        pendingSelectedLayer = selectedLayer
+        val layerName = selectedLayer?.let { state.session.index.layerRaw(it)?.string("nm")?.takeIf(String::isNotBlank) }
+        val suffix = if (selectedLayer == null) "" else "_" + (layerName ?: "Layer")
+        val name = state.projectName + suffix + "." + kind.ext
         when (kind) {
             ExportKind.TGS -> tgsExportLauncher.launch(name)
             ExportKind.JSON -> jsonExportLauncher.launch(name)
@@ -314,7 +328,18 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         )
     }
 
-    if (showExport) ExportDialog(doc, { kind -> showExport = false; launchExport(kind) }, { showExport = false })
+    if (showExport) {
+        val selectedLayer = state.session.selection.firstOrNull()?.layer
+        val selectedLayerName = selectedLayer?.let { state.session.index.layerRaw(it)?.string("nm") ?: ("Layer " + (it.index + 1)) }
+        ExportDialog(
+            doc = doc,
+            onExport = { kind -> showExport = false; launchExport(kind) },
+            hasSelectedLayer = selectedLayer != null,
+            selectedLayerName = selectedLayerName,
+            onExportSelected = { kind -> showExport = false; launchExport(kind, selectedLayer) },
+            onDismiss = { showExport = false },
+        )
+    }
     if (showCanvasSize) CanvasSizeDialog(
         doc.width,
         doc.height,
