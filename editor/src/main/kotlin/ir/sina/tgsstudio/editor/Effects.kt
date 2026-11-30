@@ -32,7 +32,7 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
     OPACITY("opacity", "Opacity", EffectWork.OPACITY, periodic = true),
     FLOAT("float", "Float", EffectWork.TRANSFORM, periodic = true),
     WIGGLE("wiggle", "Wiggle", EffectWork.TRANSFORM, periodic = true),
-    SWING("swing", "Swing", EffectWork.TRANSFORM, periodic = true),
+    SWING("swing", "Swing", EffectWork.TRANSFORM, periodic = true, directional = true),
     BREATHE("breathe", "Breathe", EffectWork.TRANSFORM, periodic = true),
     JELLY("jelly", "Jelly", EffectWork.TRANSFORM, periodic = true),
     DRAW_ON("draw_on", "Draw On", EffectWork.TRIM),
