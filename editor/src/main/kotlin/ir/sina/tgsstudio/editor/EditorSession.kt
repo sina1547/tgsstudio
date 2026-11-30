@@ -364,6 +364,32 @@ class EditorSession(val doc: LottieDocument) {
         return added
     }
 
+    /** Creates one Add mask per selected path in a single undoable operation. */
+    fun addMasksFromPaths(target: LayerRef, sources: List<ShapeRef>, inverted: Boolean = false): Boolean {
+        if (sources.isEmpty() || sources.any { it.layer != target || it.path.size != 1 }) return false
+        val paths = sources.map { source ->
+            val shape = index.shapeRaw(source)?.takeIf { it.string("ty") == "sh" } ?: return false
+            PathEdit.read(shape, Spaces.localFrame(index, target.scope, frame)) ?: return false
+        }
+        var added = false
+        edit("Create masks") {
+            val layer = index.layerRaw(target) ?: return@edit
+            val masks = layer.arr("masksProperties") ?: JsonArr().also { layer["masksProperties"] = it }
+            paths.forEach { path ->
+                val mask = obj(
+                    "mode" to str("a"),
+                    "pt" to staticPathProp(path),
+                    "o" to staticProp(100.0),
+                    "x" to staticProp(0.0),
+                    "nm" to str("Mask ${masks.items.size + 1}"),
+                ).also { it.putBool("inv", inverted) }
+                masks.items.add(mask)
+            }
+            added = true
+        }
+        return added
+    }
+
     /** Inversion flags for masks on a layer. Mask geometry stays in the original Lottie document tree. */
     fun maskInversions(ref: LayerRef): List<Boolean> =
         index.layerRaw(ref)?.arr("masksProperties")?.items?.filterIsInstance<JsonObj>()?.map { it.bool("inv") ?: false }.orEmpty()
