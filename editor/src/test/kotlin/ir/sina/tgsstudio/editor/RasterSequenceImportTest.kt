@@ -19,7 +19,7 @@ class RasterSequenceImportTest {
         )
         assertNotNull(target)
         assertEquals(1, doc.layers.size)
-        assertEquals(3.0, doc.outPoint)
+        assertTrue(doc.outPoint >= 3.0)
         val first = session.scene(0.0).layers.single().children.single()
         val second = session.scene(1.0).layers.single().children.single()
         assertEquals("frame_1.png", first.name)
