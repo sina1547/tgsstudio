@@ -21,7 +21,7 @@ class EffectsTest {
     private fun nullsOf(s: EditorSession) = s.effectNullsOf(s.box())
 
     @Test fun everySupportedEffectProducesValidKeyframesAndEntranceEffectsEndAtRest() {
-        val returnsToRest = setOf(EffectKind.ZOOM_IN, EffectKind.SHAKE, EffectKind.BOUNCE, EffectKind.PULSE, EffectKind.ROTATE, EffectKind.SLIDE_IN, EffectKind.FLOAT, EffectKind.WIGGLE, EffectKind.SWING, EffectKind.BREATHE, EffectKind.JELLY, EffectKind.FADE_IN, EffectKind.OPACITY, EffectKind.GLOW)
+        val returnsToRest = setOf(EffectKind.ZOOM_IN, EffectKind.SHAKE, EffectKind.BOUNCE, EffectKind.PULSE, EffectKind.ROTATE, EffectKind.SLIDE_IN, EffectKind.FLOAT, EffectKind.WIGGLE, EffectKind.SWING, EffectKind.BREATHE, EffectKind.JELLY, EffectKind.HEARTBEAT, EffectKind.WOBBLE, EffectKind.TADA, EffectKind.HOP, EffectKind.ORBIT, EffectKind.FLIP, EffectKind.ZOOM_POP, EffectKind.FADE_IN, EffectKind.OPACITY, EffectKind.GLOW)
         for (k in EffectKind.entries.filter { it.supported && it.work != EffectWork.TRIM }) {
             val (s, _) = session(); val rest = s.world("box", 0.0)
             val r = apply(s, k)
@@ -79,16 +79,22 @@ class EffectsTest {
     }
 
     @Test fun organicMotionEffectsAnimateAndReturnToRest() {
-        for (kind in listOf(EffectKind.WIGGLE, EffectKind.SWING, EffectKind.BREATHE, EffectKind.JELLY)) {
+        val kinds = listOf(
+            EffectKind.WIGGLE, EffectKind.SWING, EffectKind.BREATHE, EffectKind.JELLY,
+            EffectKind.HEARTBEAT, EffectKind.WOBBLE, EffectKind.TADA, EffectKind.HOP,
+            EffectKind.ORBIT, EffectKind.FLIP, EffectKind.ZOOM_POP,
+        )
+        for (kind in kinds) {
             val (s, _) = session()
             val rest = s.world("box", 0.0)
-            apply(s, kind, EffectParams(0.0, 40.0, strength = 100.0, loop = true))
+            apply(s, kind, EffectParams(0.0, 40.0, strength = 100.0, loop = kind.periodic))
             clean(s)
             val animated = s.world("box", 10.0)
-            assertTrue(
-                kotlin.math.abs(animated.a - rest.a) > 1e-4 || kotlin.math.abs(animated.d - rest.d) > 1e-4,
-                "${kind.id} should visibly animate",
-            )
+            val changed = kotlin.math.abs(animated.a - rest.a) > 1e-4 ||
+                kotlin.math.abs(animated.d - rest.d) > 1e-4 ||
+                kotlin.math.abs(animated.e - rest.e) > 1e-4 ||
+                kotlin.math.abs(animated.f - rest.f) > 1e-4
+            assertTrue(changed, "${kind.id} should visibly animate")
             same(rest, s.world("box", 179.0), 1e-6)
         }
     }
