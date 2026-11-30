@@ -14,12 +14,15 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.FFprobeKit
 import com.arthenica.ffmpegkit.ReturnCode
 import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.renderer.SceneBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.RandomAccessFile
+import java.nio.charset.StandardCharsets
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -81,10 +84,28 @@ object AnimationExporter {
             }
             check(encoded.isFile && encoded.length() > 0L) { "Encoder did not create an output file." }
 
-            // Decode the finished file once before handing it to the document provider.
-            val verify = FFmpegKit.executeWithArguments(arrayOf("-v", "error", "-i", encoded.absolutePath, "-frames:v", "1", "-f", "null", "-"))
-            if (!ReturnCode.isSuccess(verify.returnCode)) {
-                error("The exported file failed its decode check. ${verify.output.orEmpty().takeLast(1200)}")
+            // Verify each container with a reader that understands its animation structure.
+            when (output) {
+                AnimationOutput.WEBP -> verifyAnimatedWebp(encoded)
+                AnimationOutput.WEBM -> {
+                    val probe = FFprobeKit.executeWithArguments(arrayOf(
+                        "-v", "error", "-show_entries", "stream=codec_name,pix_fmt:stream_tags=alpha_mode",
+                        "-of", "default=noprint_wrappers=1", encoded.absolutePath,
+                    ))
+                    val details = probe.output.orEmpty()
+                    check(ReturnCode.isSuccess(probe.returnCode) && details.contains("codec_name=vp9", ignoreCase = true)) {
+                        "The WebM file could not be verified as VP9. ${details.takeLast(1200)}"
+                    }
+                    check(details.contains("alpha_mode=1", ignoreCase = true)) {
+                        "The WebM encoder did not mark the VP9 stream as alpha-capable."
+                    }
+                }
+                else -> {
+                    val verify = FFmpegKit.executeWithArguments(arrayOf("-v", "error", "-i", encoded.absolutePath, "-frames:v", "1", "-f", "null", "-"))
+                    if (!ReturnCode.isSuccess(verify.returnCode)) {
+                        error("The exported file failed its decode check. ${verify.output.orEmpty().takeLast(1200)}")
+                    }
+                }
             }
 
             context.contentResolver.openOutputStream(destination, "w")?.use { sink ->
@@ -93,6 +114,40 @@ object AnimationExporter {
             AnimationExportResult(encoded.length(), frameCount, width, height, fps)
         } finally {
             workDir.deleteRecursively()
+        }
+    }
+
+    private fun verifyAnimatedWebp(file: File) {
+        RandomAccessFile(file, "r").use { input ->
+            require(input.length() >= 30L) { "Animated WebP output is too small." }
+            val header = ByteArray(12)
+            input.readFully(header)
+            require(String(header, 0, 4, StandardCharsets.US_ASCII) == "RIFF" &&
+                String(header, 8, 4, StandardCharsets.US_ASCII) == "WEBP") {
+                "Output is not a valid RIFF/WebP file."
+            }
+            var animationFlag = false
+            var frameChunks = 0
+            while (input.filePointer + 8L <= input.length()) {
+                val nameBytes = ByteArray(4)
+                val sizeBytes = ByteArray(4)
+                input.readFully(nameBytes)
+                input.readFully(sizeBytes)
+                val name = String(nameBytes, StandardCharsets.US_ASCII)
+                val size = (sizeBytes[0].toLong() and 0xffL) or
+                    ((sizeBytes[1].toLong() and 0xffL) shl 8) or
+                    ((sizeBytes[2].toLong() and 0xffL) shl 16) or
+                    ((sizeBytes[3].toLong() and 0xffL) shl 24)
+                val payloadStart = input.filePointer
+                val next = payloadStart + size + (size and 1L)
+                require(next <= input.length()) { "WebP chunk extends beyond the file." }
+                when (name) {
+                    "VP8X" -> if (size >= 1L) animationFlag = (input.readUnsignedByte() and 0x02) != 0
+                    "ANMF" -> frameChunks++
+                }
+                input.seek(next)
+            }
+            require(animationFlag && frameChunks > 0) { "The WebP file does not contain animated frames." }
         }
     }
 
