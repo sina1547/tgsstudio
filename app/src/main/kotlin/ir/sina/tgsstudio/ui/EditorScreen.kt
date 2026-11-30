@@ -438,7 +438,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         Column(Modifier.fillMaxSize()) {
             if (!state.previewMode) Ltr { TopBar(state, { if (state.dirty) showLeave = true else onExit() }, ::save, { showExport = true }, { menu = true }, menu, { menu = false }, { state.previewMode = true }, { showRename = true }, { showCanvasSize = true }) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                CanvasArea(state, { showText = true }, { mediaPicker.launch(arrayOf("image/svg+xml", "image/png", "image/jpeg", "image/webp", "video/mp4", "video/webm", "audio/mpeg", "application/gzip", "application/json", "*/*")) })
+                CanvasArea(state, { showText = true }, { mediaPicker.launch(arrayOf("image/svg+xml", "image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm", "audio/mpeg", "application/gzip", "application/json", "*/*")) })
 
                 state.message?.let { m ->
                     Text(m, color = Color.White, fontSize = 13.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp, start = 12.dp, end = 12.dp).clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelHigh).padding(horizontal = 14.dp, vertical = 8.dp))
