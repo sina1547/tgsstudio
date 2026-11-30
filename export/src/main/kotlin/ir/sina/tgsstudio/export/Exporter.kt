@@ -85,12 +85,14 @@ object Exporter {
                 raw?.int("ty") == 0 && raw.string("refId") == current.scope
             } ?: break
             include(owner)
+            owner.scope?.let(constrainedScopes::add)
             current = owner
         }
 
         val assets = doc.root.arr("assets")?.items?.filterIsInstance<JsonObj>().orEmpty()
         val requiredAssets = linkedSetOf<String>()
-        selected.scope?.let(requiredAssets::add)
+        val constrainedScopes = linkedSetOf<String>()
+        selected.scope?.let { constrainedScopes.add(it); requiredAssets.add(it) }
         fun collectAssetRefs() {
             keep.forEach { (scope, indices) ->
                 val layers = source.layerArray(scope) ?: return@forEach
@@ -107,7 +109,7 @@ object Exporter {
                 val asset = assets.firstOrNull { it.string("id") == id } ?: continue
                 val assetLayers = asset.arr("layers") ?: continue
                 val indices = keep.getOrPut(id) { linkedSetOf() }
-                if (id != selected.scope && indices.size < assetLayers.items.size) {
+                if (id !in constrainedScopes && indices.size < assetLayers.items.size) {
                     assetLayers.items.indices.forEach { index ->
                         indices += index
                         renderContent.getOrPut(id) { linkedSetOf() }.add(index)
