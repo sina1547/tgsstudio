@@ -7,6 +7,7 @@ import android.graphics.Movie
 import android.graphics.drawable.AnimatedImageDrawable
 import android.media.MediaMetadataRetriever
 import android.os.Build
+import android.os.SystemClock
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -19,6 +20,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.FFmpegSession
 import com.arthenica.ffmpegkit.FFprobeKit
 import com.arthenica.ffmpegkit.ReturnCode
 import ir.sina.tgsstudio.document.LottieDocument
@@ -33,10 +35,27 @@ import java.nio.charset.StandardCharsets
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 
 enum class AnimationOutput { MP4, GIF, WEBM, WEBP }
 
 data class AnimationExportResult(val bytes: Long, val frames: Int, val width: Int, val height: Int, val fps: Int)
+
+enum class AnimationExportStage { RENDERING, ENCODING, VERIFYING, SAVING, COMPLETE }
+
+data class AnimationExportProgress(
+    val stage: AnimationExportStage,
+    val percent: Int,
+    val completedFrames: Int,
+    val totalFrames: Int,
+    val width: Int,
+    val height: Int,
+    val fps: Int,
+    val format: AnimationOutput,
+    val outputBytes: Long = 0L,
+    val remainingMs: Long? = null,
+)
 
 private data class AudioInput(val path: String, val delaySeconds: Double, val trimStartSeconds: Double, val durationSeconds: Double)
 
@@ -53,6 +72,7 @@ object AnimationExporter {
         doc: LottieDocument,
         output: AnimationOutput,
         destination: Uri,
+        onProgress: (AnimationExportProgress) -> Unit = {},
     ): AnimationExportResult = withContext(Dispatchers.IO) {
         require(doc.width > 0 && doc.height > 0) { "Canvas dimensions are invalid." }
         val sourceFps = doc.frameRate.coerceIn(1.0, 120.0)
@@ -68,9 +88,22 @@ object AnimationExporter {
         if (height % 2 != 0) height--
 
         val workDir = File(context.cacheDir, "tgs-animation-${System.currentTimeMillis()}").apply { mkdirs() }
+        val startedAt = SystemClock.elapsedRealtime()
+        var lastPercent = 0
+        fun report(stage: AnimationExportStage, percent: Int, completedFrames: Int = 0, bytes: Long = 0L) {
+            val bounded = percent.coerceIn(lastPercent, 100)
+            lastPercent = bounded
+            val elapsed = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+            val remaining = if (bounded in 1..99) (elapsed * (100 - bounded) / bounded).coerceAtLeast(0L) else null
+            onProgress(AnimationExportProgress(stage, bounded, completedFrames, frameCount, width, height, fps, output, bytes, remaining))
+        }
         var fallbackRenderer: LottieFrameRenderer? = null
         try {
+            report(AnimationExportStage.RENDERING, 0)
             val builder = SceneBuilder(doc)
+            // Imported TGS compositions are nested precomps. Render those with Airbnb Lottie's
+            // reference implementation so no valid Lottie feature is silently lost by our native scene renderer.
+            val importedTgs = doc.layers.any { it.raw.bool("sinaImportedTgs") == true }
             val mp4Background = documentBackground(doc)
             val audioTracks = readAudioTracks(doc)
             var expectsAlpha = false
@@ -78,10 +111,9 @@ object AnimationExporter {
                 val frame = (doc.inPoint + index * sourceFps / fps).coerceAtMost(doc.outPoint - 0.0001)
                 val scene = builder.build(frame)
                 val background = if (output == AnimationOutput.MP4) mp4Background else null
-                val image = if (scene.unsupported.isEmpty()) {
+                val image = if (scene.unsupported.isEmpty() && !importedTgs) {
                     renderFrame(scene, width, height, background, doc.width, doc.height)
                 } else {
-                    requireLottieFallbackSupport(scene.unsupported)
                     val renderer = fallbackRenderer ?: LottieFrameRenderer(doc, width, height).also { fallbackRenderer = it }
                     val fallback = renderer.render(frame, background)
                     val videoOnly = scene.videoOnly()
@@ -96,6 +128,7 @@ object AnimationExporter {
                 val frameFile = File(workDir, String.format(Locale.US, "frame-%06d.png", index))
                 check(frameFile.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }) { "Could not write frame $index." }
                 image.recycle()
+                report(AnimationExportStage.RENDERING, ((index + 1) * 55.0 / frameCount).toInt(), index + 1)
             }
 
             val encoded = File(workDir, "animation.${output.name.lowercase()}")
@@ -111,14 +144,20 @@ object AnimationExporter {
             // Retry compatible encoders and validate each result before accepting it.
             for (codec in encoderCandidates) {
                 encoded.delete()
-                val session = FFmpegKit.executeWithArguments(
-                    command(output, fps, input, encoded.absolutePath, audioTracks, codec)
-                )
+                report(AnimationExportStage.ENCODING, maxOf(lastPercent, 55), frameCount)
+                val session = executeWithProgress(
+                    command(output, fps, input, encoded.absolutePath, audioTracks, codec),
+                    durationMs = (duration * 1000.0).toLong().coerceAtLeast(1L),
+                ) { mediaTimeMs ->
+                    val fraction = (mediaTimeMs.toDouble() / (duration * 1000.0)).coerceIn(0.0, 1.0)
+                    report(AnimationExportStage.ENCODING, 55 + (fraction * 32.0).toInt(), frameCount, encoded.length())
+                }
                 if (!ReturnCode.isSuccess(session.returnCode) || !encoded.isFile || encoded.length() == 0L) {
                     failures += "${codec ?: output.name}: " + session.output.orEmpty().takeLast(900)
                     continue
                 }
                 try {
+                    report(AnimationExportStage.VERIFYING, maxOf(lastPercent, 89), frameCount, encoded.length())
                     verifyOutput(encoded, output, expectsAlpha, frameCount)
                     verified = true
                     break
@@ -130,6 +169,7 @@ object AnimationExporter {
                 "No playable ${output.name} output could be produced. " + failures.joinToString(" | ").takeLast(2400)
             }
 
+            report(AnimationExportStage.SAVING, maxOf(lastPercent, 96), frameCount, encoded.length())
             context.contentResolver.openOutputStream(destination, "w")?.use { sink ->
                 encoded.inputStream().use { source -> source.copyTo(sink) }
                 sink.flush()
@@ -144,11 +184,25 @@ object AnimationExporter {
                 "The saved ${output.name} file is incomplete: expected ${encoded.length()} bytes, found ${copied.length()}."
             }
             verifyOutput(copied, output, expectsAlpha, frameCount)
+            report(AnimationExportStage.COMPLETE, 100, frameCount, copied.length())
             AnimationExportResult(copied.length(), frameCount, width, height, fps)
         } finally {
             fallbackRenderer?.close()
             workDir.deleteRecursively()
         }
+    }
+
+    private suspend fun executeWithProgress(
+        arguments: Array<String>,
+        durationMs: Long,
+        onMediaTime: (Long) -> Unit,
+    ): FFmpegSession = suspendCoroutine { continuation ->
+        FFmpegKit.executeWithArgumentsAsync(
+            arguments,
+            { session -> continuation.resume(session) },
+            null,
+            { statistics -> onMediaTime(statistics.time.coerceIn(0L, durationMs)) },
+        )
     }
 
     private fun verifyOutput(file: File, output: AnimationOutput, expectsAlpha: Boolean, frameCount: Int) {
@@ -281,23 +335,6 @@ object AnimationExporter {
                 "The WebP file is missing animation frames: expected at least $minimumFrames, found $frameChunks."
             }
             if (requireAlpha) require(alphaFlag) { "The WebP file lost the source alpha channel." }
-        }
-    }
-
-    private fun requireLottieFallbackSupport(unsupported: Set<String>) {
-        val supportedByLottie = setOf(
-            "deeply nested precomps",
-            "layer effects",
-            "auto-orient",
-            "time remap",
-            "text layers",
-            "star/polygon roundness",
-            "repeater",
-            "merge paths",
-        )
-        val notCovered = unsupported.filterNot { it in supportedByLottie }
-        require(notCovered.isEmpty()) {
-            "The export renderer cannot safely handle these features yet: " + notCovered.sorted().joinToString(", ")
         }
     }
 
