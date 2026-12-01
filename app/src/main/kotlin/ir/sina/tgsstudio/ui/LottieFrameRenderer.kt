@@ -61,7 +61,10 @@ internal class LottieFrameRenderer(
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         if (background != null) canvas.drawColor(background)
-        // Use the source composition frame directly. Progress is relative to the parsed\n        // composition duration and can drift when Telegram TGS has a non-zero in-point.\n        drawable.setFrame(frame.toInt().coerceIn(document.inPoint.toInt(), (document.outPoint - 1.0).toInt().coerceAtLeast(document.inPoint.toInt())))\n        drawable.draw(canvas)
+        // Use the source composition frame directly. Progress is relative to the parsed
+        // composition duration and can drift when Telegram TGS has a non-zero in-point.
+        drawable.setFrame(frame.toInt().coerceIn(document.inPoint.toInt(), (document.outPoint - 1.0).toInt().coerceAtLeast(document.inPoint.toInt())))
+        drawable.draw(canvas)
         return bitmap
     }
 
@@ -156,4 +159,4 @@ internal fun sanitizeLottieExportRoot(root: ir.sina.tgsstudio.document.json.Json
 }
 
 private fun defaultLayerTransform(): ir.sina.tgsstudio.document.json.JsonObj =
-    JsonParser.parse("""{\"o\":{\"a\":0,\"k\":100},\"r\":{\"a\":0,\"k\":0},\"p\":{\"a\":0,\"k\":[0,0,0]},\"a\":{\"a\":0,\"k\":[0,0,0]},\"s\":{\"a\":0,\"k\":[100,100,100]}}""") as ir.sina.tgsstudio.document.json.JsonObj
+    JsonParser.parse("""{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"p":{"a":0,"k":[0,0,0]},"a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]}}""") as ir.sina.tgsstudio.document.json.JsonObj
