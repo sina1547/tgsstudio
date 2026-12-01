@@ -38,6 +38,12 @@ class Mp4EncoderPolicyTest {
     }
 
     @Test
+    fun mp4RenderScaleUpscalesVectorArtworkAndHonorsMaximumEdge() {
+        assertEquals(2.0, mp4RenderScale(512, 512, 2048), 0.0)
+        assertEquals(1.0, mp4RenderScale(2048, 1024, 2048), 0.0)
+        assertEquals(0.5, mp4RenderScale(4096, 2048, 2048), 0.0)
+    }
+    @Test
     fun libx264UsesHighQualityAnimationTuning() {
         val args = mp4QualityArguments("libx264")
         assertTrue(args.containsAll(listOf("-crf", "15", "-preset", "medium", "-tune", "animation")))
