@@ -1,6 +1,8 @@
 package ir.sina.tgsstudio.ui
 
 import android.graphics.Bitmap
+import ir.sina.tgsstudio.document.LayerType
+import ir.sina.tgsstudio.document.LottieDocument
 
 /**
  * Detects whether a rendered frame contains visible animation pixels.
@@ -35,3 +37,14 @@ internal fun hasVisiblePixels(bitmap: Bitmap, background: Int?): Boolean {
     }
     return false
 }
+
+
+/**
+ * Imported TGS compositions are kept as namespaced Lottie precompositions.
+ * Route those documents through Airbnb Lottie instead of trusting the native
+ * scene renderer, which may silently omit valid Lottie constructs.
+ */
+internal fun requiresLottieRendererForImportedTgs(document: LottieDocument): Boolean =
+    document.layers.any { layer ->
+        layer.type == LayerType.PRECOMP && layer.refId?.startsWith("import_") == true
+    }
