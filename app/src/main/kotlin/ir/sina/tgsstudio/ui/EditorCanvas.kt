@@ -1,5 +1,6 @@
 package ir.sina.tgsstudio.ui
 
+import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -44,6 +45,7 @@ import ir.sina.tgsstudio.editor.PathOps
 import ir.sina.tgsstudio.document.ShapeRef
 import ir.sina.tgsstudio.renderer.Affine
 import ir.sina.tgsstudio.renderer.Bezier
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collect
@@ -54,6 +56,11 @@ import kotlin.math.PI
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sqrt
+
+private fun previewFailureDetail(error: Throwable): String {
+    val message = error.message?.takeIf { it.isNotBlank() } ?: "no detail"
+    return "${error.javaClass.simpleName}: $message".take(220)
+}
 
 private enum class Mode { NONE, PAN, MOVE, SCALE, ROTATE, GRADIENT_START, GRADIENT_END, NODE_VERTEX, NODE_HANDLE_IN, NODE_HANDLE_OUT, SHAPE, PEN, DRAW, ERASE, PINCH }
 
@@ -77,7 +84,7 @@ fun EditorCanvas(state: EditorState, modifier: Modifier = Modifier) {
     val box = remember(tick, frame, state.tool) { if (state.tool == Tool.SELECT) state.session.selectionBox() else null }
     val docW = state.session.doc.width.toFloat(); val docH = state.session.doc.height.toFloat()
     val useLottiePreview = requiresLottieRendererForCanvasPreview(state.session.doc, scene.unsupported.isNotEmpty())
-    val fallbackRenderer = remember(
+    val rendererResult: Result<LottieFrameRenderer?> = remember(
         state.session, state.session.history.revision, state.session.soloLayers,
         useLottiePreview, docW, docH,
     ) {
@@ -88,24 +95,48 @@ fun EditorCanvas(state: EditorState, modifier: Modifier = Modifier) {
                 docH.toInt().coerceAtLeast(1),
                 state.session.soloLayers,
             )
-        }.getOrNull() else null
+        } else Result.success(null)
     }
+    val fallbackRenderer = rendererResult.getOrNull()
     DisposableEffect(fallbackRenderer) {
         onDispose { fallbackRenderer?.close() }
     }
     // Keep the last complete bitmap visible while the next frame is rendered.
-    // Collect frame changes in one producer so playback does not cancel/restart rendering
-    // on every tick or briefly expose the incomplete native-scene fallback.
-    val lottiePreview by produceState<ImageBitmap?>(null, fallbackRenderer) {
+    // Never hide parser/render exceptions: they are written to Logcat and surfaced in the editor.
+    val lottiePreview by produceState<ImageBitmap?>(null, fallbackRenderer, rendererResult.exceptionOrNull()) {
         val renderer = fallbackRenderer
-        if (renderer == null) {
+        val creationError = rendererResult.exceptionOrNull()
+        if (creationError != null) {
+            val detail = previewFailureDetail(creationError)
+            Log.e("TGSCanvasPreview", "Lottie renderer initialization failed; tgs=${state.session.doc.root.int("tgs")}, layers=${state.session.doc.layers.size}, assets=${state.session.doc.root.arr("assets")?.items?.size ?: 0}", creationError)
+            state.message = (if (state.isFa) "خطای رندر بوم: " else "Canvas renderer error: ") + detail
+            value = null
+        } else if (renderer == null) {
             value = null
         } else {
+            var transparentFrameReported = false
             snapshotFlow { state.frame }.collect { targetFrame ->
-                val rendered = withContext(Dispatchers.Default) {
-                    runCatching { renderer.render(targetFrame, null).asImageBitmap() }.getOrNull()
+                try {
+                    val bitmap = withContext(Dispatchers.Default) {
+                        renderer.render(targetFrame, null)
+                    }
+                    if (!hasVisiblePixels(bitmap, null)) {
+                        if (!transparentFrameReported) {
+                            Log.w("TGSCanvasPreview", "Lottie returned a fully transparent frame at frame=$targetFrame; layers=${state.session.doc.layers.size}, assets=${state.session.doc.root.arr("assets")?.items?.size ?: 0}")
+                            state.message = if (state.isFa) "رندرر Lottie اجرا شد، اما فریم کاملاً شفاف است." else "Lottie rendered a fully transparent frame."
+                            transparentFrameReported = true
+                        }
+                    } else {
+                        transparentFrameReported = false
+                    }
+                    value = bitmap.asImageBitmap()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    val detail = previewFailureDetail(error)
+                    Log.e("TGSCanvasPreview", "Lottie frame render failed at frame=$targetFrame; tgs=${state.session.doc.root.int("tgs")}, layers=${state.session.doc.layers.size}, assets=${state.session.doc.root.arr("assets")?.items?.size ?: 0}", error)
+                    state.message = (if (state.isFa) "خطای رندر فریم: " else "Frame render error: ") + detail
                 }
-                if (rendered != null) value = rendered
             }
         }
     }
