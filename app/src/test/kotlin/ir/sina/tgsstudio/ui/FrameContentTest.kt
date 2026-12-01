@@ -113,4 +113,27 @@ class FrameContentTest {
         assertFalse(requiresLottieRendererForImportedTgs(nativeProject))
     }
 
+
+    @Test
+    fun emptyLayerTransformsAreNormalizedOnlyInTheLottieRenderCopy() {
+        val root = JsonParser.parse(
+            """{"fr":60,"ip":60,"op":240,"w":512,"h":512,
+               "layers":[
+                 {"ty":4,"ind":1,"nm":"Empty transform","ks":{}},
+                 {"ty":4,"ind":2,"nm":"Missing transform"}
+               ],
+               "assets":[{"id":"precomp","layers":[{"ty":3,"ind":1,"nm":"Nested null","ks":{}}]}]}"""
+        ) as JsonObj
+
+        val sanitized = sanitizeLottieExportRoot(root)
+        val rootLayers = sanitized.arr("layers")!!.items.filterIsInstance<JsonObj>()
+        val nestedLayers = sanitized.arr("assets")!!.items.filterIsInstance<JsonObj>()
+            .single().arr("layers")!!.items.filterIsInstance<JsonObj>()
+
+        assertTrue(rootLayers.all { it.obj("ks")?.fields?.containsKey("p") == true })
+        assertTrue(nestedLayers.single().obj("ks")?.fields?.containsKey("s") == true)
+        assertTrue(root.arr("layers")!!.items.filterIsInstance<JsonObj>().first().obj("ks")!!.fields.isEmpty())
+    }
+
+
 }
