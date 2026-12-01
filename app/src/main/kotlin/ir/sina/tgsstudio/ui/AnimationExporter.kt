@@ -46,6 +46,28 @@ enum class AnimationOutput { MP4, GIF, WEBM, WEBP }
 
 data class AnimationExportResult(val bytes: Long, val frames: Int, val width: Int, val height: Int, val fps: Int)
 
+data class AnimationExportSettings(
+    val fps: Int = 0,
+    val maxDimension: Int = 0,
+    val mp4Codec: String = "h264",
+    val mp4Crf: Int = 18,
+    val gifColors: Int = 128,
+    val webmCrf: Int = 30,
+    val webmTargetBytes: Int = 256 * 1024,
+    val webpQuality: Int = 88,
+) {
+    fun normalized() = copy(
+        fps = fps.coerceIn(0, 60),
+        maxDimension = maxDimension.coerceIn(0, 2048),
+        mp4Codec = if (mp4Codec.equals("h265", true)) "h265" else "h264",
+        mp4Crf = mp4Crf.coerceIn(10, 35),
+        gifColors = gifColors.coerceIn(16, 256),
+        webmCrf = webmCrf.coerceIn(10, 50),
+        webmTargetBytes = webmTargetBytes.coerceIn(0, 10 * 1024 * 1024),
+        webpQuality = webpQuality.coerceIn(1, 100),
+    )
+}
+
 enum class AnimationExportStage { RENDERING, ENCODING, VERIFYING, SAVING, COMPLETE }
 
 data class AnimationExportProgress(
@@ -76,18 +98,21 @@ object AnimationExporter {
         doc: LottieDocument,
         output: AnimationOutput,
         destination: Uri,
+        settings: AnimationExportSettings = AnimationExportSettings(),
         onProgress: (AnimationExportProgress) -> Unit = {},
     ): AnimationExportResult = withContext(Dispatchers.IO) {
         require(doc.width > 0 && doc.height > 0) { "Canvas dimensions are invalid." }
+        val options = settings.normalized()
         val sourceFps = doc.frameRate.coerceIn(1.0, 120.0)
-        val fps = sourceFps.roundToInt().coerceIn(1, 60)
+        val fps = (options.fps.takeIf { it > 0 } ?: sourceFps.roundToInt()).coerceIn(1, 60)
         val duration = ((doc.outPoint - doc.inPoint) / sourceFps).coerceAtLeast(1.0 / fps)
         val frameCount = ceil(duration * fps).toInt().coerceAtLeast(1)
         require(frameCount <= MAX_FRAMES) { "Animation is too long for on-device export ($frameCount frames; limit $MAX_FRAMES)." }
 
+        val maxEdge = options.maxDimension.takeIf { it > 0 } ?: if (output == AnimationOutput.MP4) 1920 else MAX_EDGE
         val fit = if (output == AnimationOutput.MP4) {
-            mp4RenderScale(doc.width, doc.height, MAX_EDGE)
-        } else minOf(1.0, MAX_EDGE.toDouble() / maxOf(doc.width, doc.height))
+            mp4RenderScale(doc.width, doc.height, maxEdge)
+        } else minOf(1.0, maxEdge.toDouble() / maxOf(doc.width, doc.height))
         var width = (doc.width * fit).roundToInt().coerceAtLeast(2)
         var height = (doc.height * fit).roundToInt().coerceAtLeast(2)
         if (width % 2 != 0) width--
@@ -220,38 +245,60 @@ object AnimationExporter {
             val input = File(workDir, "frame-%06d.png").absolutePath
             val encoderCandidates = if (output == AnimationOutput.MP4) {
                 val encoders = FFmpegKit.executeWithArguments(arrayOf("-hide_banner", "-encoders"))
-                selectMp4EncoderCandidates(encoders.output.orEmpty(), ReturnCode.isSuccess(encoders.returnCode))
+                selectMp4EncoderCandidates(encoders.output.orEmpty(), ReturnCode.isSuccess(encoders.returnCode), options.mp4Codec)
             } else listOf(null)
+            if (output == AnimationOutput.MP4 && options.mp4Codec == "h265") {
+                check(encoderCandidates.isNotEmpty()) {
+                    "H.265/HEVC was selected, but this FFmpeg runtime exposes no HEVC encoder (libx265 or hevc_mediacodec). H.264 remains available as a separate choice."
+                }
+            }
             val failures = mutableListOf<String>()
             var verified = false
+            val webmVariants = if (output == AnimationOutput.WEBM && options.webmTargetBytes > 0) {
+                listOf(
+                    options.webmCrf to 1.0,
+                    (options.webmCrf + 5).coerceAtMost(50) to 0.85,
+                    (options.webmCrf + 10).coerceAtMost(50) to 0.70,
+                    (options.webmCrf + 15).coerceAtMost(50) to 0.55,
+                ).distinct()
+            } else listOf(options.webmCrf to 1.0)
 
-            // FFmpeg may list a hardware encoder that this device cannot initialize.
-            // Retry compatible encoders and validate each result before accepting it.
-            for (codec in encoderCandidates) {
-                encoded.delete()
-                report(AnimationExportStage.ENCODING, maxOf(lastPercent, 55), frameCount)
-                val session = executeWithProgress(
-                    command(output, fps, input, encoded.absolutePath, audioTracks, codec),
-                    durationMs = (duration * 1000.0).toLong().coerceAtLeast(1L),
-                ) { mediaTimeMs ->
-                    val fraction = (mediaTimeMs.toDouble() / (duration * 1000.0)).coerceIn(0.0, 1.0)
-                    report(AnimationExportStage.ENCODING, 55 + (fraction * 32.0).toInt(), frameCount, encoded.length())
-                }
-                if (!ReturnCode.isSuccess(session.returnCode) || !encoded.isFile || encoded.length() == 0L) {
-                    failures += "${codec ?: output.name}: " + session.output.orEmpty().takeLast(900)
-                    continue
-                }
-                try {
-                    report(AnimationExportStage.VERIFYING, maxOf(lastPercent, 89), frameCount, encoded.length())
-                    verifyOutput(encoded, output, expectsAlpha, frameCount)
-                    verified = true
-                    break
-                } catch (failure: Throwable) {
-                    failures += "${codec ?: output.name} validation: " + (failure.message ?: failure.javaClass.simpleName)
+            // WebM target-size mode progressively trades bitrate, then resolution, and checks
+            // the actual encoded byte count before accepting the file.
+            for ((webmCrf, webmScale) in webmVariants) {
+                if (verified) break
+                for (codec in encoderCandidates) {
+                    encoded.delete()
+                    report(AnimationExportStage.ENCODING, maxOf(lastPercent, 55), frameCount)
+                    val session = executeWithProgress(
+                        command(output, fps, input, encoded.absolutePath, audioTracks, codec, options, duration, webmCrf, webmScale),
+                        durationMs = (duration * 1000.0).toLong().coerceAtLeast(1L),
+                    ) { mediaTimeMs ->
+                        val fraction = (mediaTimeMs.toDouble() / (duration * 1000.0)).coerceIn(0.0, 1.0)
+                        report(AnimationExportStage.ENCODING, 55 + (fraction * 32.0).toInt(), frameCount, encoded.length())
+                    }
+                    if (!ReturnCode.isSuccess(session.returnCode) || !encoded.isFile || encoded.length() == 0L) {
+                        failures += "${codec ?: output.name} (CRF $webmCrf): " + session.output.orEmpty().takeLast(900)
+                        continue
+                    }
+                    if (output == AnimationOutput.WEBM && options.webmTargetBytes > 0 && encoded.length() > options.webmTargetBytes) {
+                        failures += "WebM size attempt: ${encoded.length()} bytes at CRF $webmCrf / scale $webmScale"
+                        continue
+                    }
+                    try {
+                        report(AnimationExportStage.VERIFYING, maxOf(lastPercent, 89), frameCount, encoded.length())
+                        verifyOutput(encoded, output, expectsAlpha, frameCount, codec)
+                        verified = true
+                        break
+                    } catch (failure: Throwable) {
+                        failures += "${codec ?: output.name} validation: " + (failure.message ?: failure.javaClass.simpleName)
+                    }
                 }
             }
             check(verified) {
-                "No playable ${output.name} output could be produced. " + failures.joinToString(" | ").takeLast(2400)
+                if (output == AnimationOutput.WEBM && options.webmTargetBytes > 0) {
+                    "Could not produce a verified WebM within the requested ${options.webmTargetBytes}-byte size limit. Increase the target size or lower FPS/resolution. " + failures.joinToString(" | ").takeLast(1800)
+                } else "No playable ${output.name} output could be produced. " + failures.joinToString(" | ").takeLast(2400)
             }
 
             report(AnimationExportStage.SAVING, maxOf(lastPercent, 96), frameCount, encoded.length())
@@ -308,7 +355,7 @@ object AnimationExporter {
         )
     }
 
-    private fun verifyOutput(file: File, output: AnimationOutput, expectsAlpha: Boolean, frameCount: Int) {
+    private fun verifyOutput(file: File, output: AnimationOutput, expectsAlpha: Boolean, frameCount: Int, mp4Codec: String? = null) {
         check(file.isFile && file.length() > 0L) { "Encoder did not create an output file." }
         when (output) {
             AnimationOutput.WEBP -> verifyAnimatedWebp(file, expectsAlpha, frameCount)
@@ -332,7 +379,7 @@ object AnimationExporter {
                 if (expectsAlpha) verifyWebmDecodedAlpha(file)
             }
             AnimationOutput.MP4 -> {
-                verifyMp4Container(file)
+                verifyMp4Container(file, mp4Codec)
                 verifyFrameCount(file, frameCount, "MP4")
             }
         }
@@ -340,7 +387,7 @@ object AnimationExporter {
         verifyAndroidPlayback(file, output)
     }
 
-    private fun verifyMp4Container(file: File) {
+    private fun verifyMp4Container(file: File, selectedEncoder: String? = null) {
         val probe = FFprobeKit.executeWithArguments(arrayOf(
             "-v", "error",
             "-show_entries", "stream=codec_name,pix_fmt,width,height:format=format_name,duration",
@@ -352,8 +399,13 @@ object AnimationExporter {
         val pixelFormat = Regex("pix_fmt=([^\\r\\n]+)").find(details)?.groupValues?.getOrNull(1)
         val container = Regex("format_name=([^\\r\\n]+)").find(details)?.groupValues?.getOrNull(1)
         val duration = Regex("duration=([0-9.]+)").find(details)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+        val expectedCodec = when {
+            selectedEncoder == "libx265" || selectedEncoder == "hevc_mediacodec" -> "hevc"
+            selectedEncoder == "mpeg4" -> "mpeg4"
+            else -> "h264"
+        }
         check(ReturnCode.isSuccess(probe.returnCode) &&
-            (codec == "h264" || codec == "mpeg4") &&
+            codec == expectedCodec &&
             pixelFormat == "yuv420p" &&
             container?.split(",")?.any { it == "mp4" || it == "mov" } == true &&
             duration != null && duration > 0.0
@@ -587,7 +639,18 @@ object AnimationExporter {
         }.filter { File(it.path).isFile }
     }
 
-    private fun command(output: AnimationOutput, fps: Int, input: String, destination: String, audioTracks: List<AudioInput>, mp4Codec: String? = null): Array<String> {
+    private fun command(
+        output: AnimationOutput,
+        fps: Int,
+        input: String,
+        destination: String,
+        audioTracks: List<AudioInput>,
+        mp4Codec: String? = null,
+        settings: AnimationExportSettings = AnimationExportSettings(),
+        durationSeconds: Double = 1.0,
+        webmCrf: Int = settings.webmCrf,
+        webmScale: Double = 1.0,
+    ): Array<String> {
         val common = arrayListOf("-hide_banner", "-y", "-framerate", fps.toString(), "-start_number", "0", "-i", input)
         val audioEnabled = output in setOf(AnimationOutput.MP4, AnimationOutput.WEBM) && audioTracks.isNotEmpty()
         if (audioEnabled) {
@@ -611,8 +674,10 @@ object AnimationExporter {
                 val codec = mp4Codec ?: error("An MP4 encoder was not selected.")
                 common += listOf("-c:v", codec, "-pix_fmt", "yuv420p", "-r", fps.toString())
                 common += listOf("-vf", "format=yuv420p", "-fps_mode", "cfr")
-                common += mp4QualityArguments(codec)
-                if (codec != "mpeg4") common += listOf("-tag:v", "avc1")
+                common += mp4QualityArguments(codec, settings.mp4Crf)
+                if (codec == "libx265" || codec == "hevc_mediacodec") {
+                    common += listOf("-tag:v", "hvc1")
+                } else if (codec != "mpeg4") common += listOf("-tag:v", "avc1")
                 if (audioEnabled) common += listOf("-c:a", "aac", "-b:a", "192k")
                 common += listOf(
                     "-video_track_timescale", "90000",
@@ -622,21 +687,33 @@ object AnimationExporter {
             }
             AnimationOutput.GIF -> common += listOf(
                 "-filter_complex",
-                "[0:v]split[base][paletteSource];[paletteSource]palettegen=reserve_transparent=1:transparency_color=ffffff[palette];[base][palette]paletteuse=alpha_threshold=128",
+                "[0:v]split[base][paletteSource];[paletteSource]palettegen=max_colors=${settings.gifColors.coerceIn(16, 256)}:reserve_transparent=1:transparency_color=ffffff[palette];[base][palette]paletteuse=alpha_threshold=128",
                 "-loop", "0", "-f", "gif", destination,
             )
             AnimationOutput.WEBM -> {
                 common += listOf(
                     "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0",
-                    "-b:v", "0", "-crf", "30", "-deadline", "good", "-cpu-used", "4",
+                    "-crf", webmCrf.coerceIn(10, 50).toString(), "-deadline", "good", "-cpu-used", "4",
                     "-metadata:s:v:0", "alpha_mode=1",
                 )
-                if (audioEnabled) common += listOf("-c:a", "libopus")
+                if (settings.webmTargetBytes > 0) {
+                    val audioReserve = if (audioEnabled) 64000.0 else 0.0
+                    val targetBitrate = ((settings.webmTargetBytes * 8.0 / durationSeconds.coerceAtLeast(0.1)) * 0.86 - audioReserve)
+                        .toInt().coerceAtLeast(16000)
+                    common += listOf("-b:v", targetBitrate.toString(), "-maxrate", (targetBitrate * 1.15).toInt().toString(),
+                        "-bufsize", (targetBitrate * 2).toInt().toString())
+                }
+                if (settings.webmTargetBytes <= 0) common += listOf("-b:v", "0")
+                if (webmScale < 0.999) {
+                    val scale = webmScale.coerceIn(0.35, 1.0)
+                    common += listOf("-vf", "scale=trunc(iw*$scale/2)*2:trunc(ih*$scale/2)*2")
+                }
+                if (audioEnabled) common += listOf("-c:a", "libopus", "-b:a", "48k")
                 common += listOf("-f", "webm", destination)
             }
             AnimationOutput.WEBP -> common += listOf(
                 "-c:v", "libwebp_anim", "-pix_fmt", "yuva420p",
-                "-lossless", "0", "-quality", "90",
+                "-lossless", "0", "-quality", settings.webpQuality.coerceIn(1, 100).toString(),
                 "-compression_level", "4", "-loop", "0", "-f", "webp", destination,
             )
         }

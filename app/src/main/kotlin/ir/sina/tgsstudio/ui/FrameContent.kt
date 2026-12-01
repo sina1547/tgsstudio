@@ -46,5 +46,5 @@ internal fun hasVisiblePixels(bitmap: Bitmap, background: Int?): Boolean {
  */
 internal fun requiresLottieRendererForImportedTgs(document: LottieDocument): Boolean =
     document.layers.any { layer ->
-        layer.type == LayerType.PRECOMP && layer.refId?.startsWith("import_") == true
+        layer.type == LayerType.PRECOMP
     }

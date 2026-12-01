@@ -187,6 +187,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     var showCanvasSize by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var pendingSelectedLayer by remember { mutableStateOf<LayerRef?>(null) }
+    var pendingAnimationSettings by remember { mutableStateOf(AnimationExportSettings()) }
     var svgPathReplaceTarget by remember { mutableStateOf<ShapeRef?>(null) }
     var svgPathReplaceChoices by remember { mutableStateOf<List<SvgPathReplacementChoice>>(emptyList()) }
     var svgPathReplaceSelection by remember { mutableStateOf<Set<Int>>(emptySet()) }
@@ -200,6 +201,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
 
     fun writeExport(uri: android.net.Uri?, kind: ExportKind) {
         val selectedLayer = pendingSelectedLayer
+        val selectedAnimationSettings = pendingAnimationSettings
         pendingSelectedLayer = null
         if (uri == null) return
         if (kind.animated) {
@@ -215,7 +217,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                 exportError = null
                 exportProgress = AnimationExportProgress(AnimationExportStage.RENDERING, 0, 0, 1, doc.width, doc.height, doc.frameRate.toInt().coerceAtLeast(1), output)
                 runCatching {
-                    AnimationExporter.export(context, snapshot, output, uri) { progress -> exportProgress = progress }
+                    AnimationExporter.export(context, snapshot, output, uri, selectedAnimationSettings) { progress -> exportProgress = progress }
                 }.onSuccess { result ->
                     exportProgress = null
                     Toast.makeText(context, if (lang == Lang.FA) "خروجی ${kind.ext.uppercase()} ذخیره شد · ${result.frames} فریم" else "${kind.ext.uppercase()} exported · ${result.frames} frames", Toast.LENGTH_LONG).show()
@@ -299,8 +301,9 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             }
         }
     }
-    fun launchExport(kind: ExportKind, selectedLayer: LayerRef? = null) {
+    fun launchExport(kind: ExportKind, selectedLayer: LayerRef? = null, settings: AnimationExportSettings = AnimationExportSettings()) {
         pendingSelectedLayer = selectedLayer
+        pendingAnimationSettings = settings
         val layerName = selectedLayer?.let { state.session.index.layerRaw(it)?.string("nm")?.takeIf(String::isNotBlank) }
         val suffix = if (selectedLayer == null) "" else "_" + (layerName ?: "Layer")
         val name = state.projectName + suffix + "." + kind.ext
@@ -659,6 +662,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         ExportDialog(
             doc = doc,
             onExport = { kind -> showExport = false; launchExport(kind) },
+            onExportAnimation = { kind, settings -> showExport = false; launchExport(kind, settings = settings) },
             hasSelectedLayer = selectedLayer != null,
             selectedLayerName = selectedLayerName,
             onExportSelected = { kind -> showExport = false; launchExport(kind, selectedLayer) },

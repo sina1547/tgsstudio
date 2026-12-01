@@ -55,7 +55,7 @@ jobs:
           done
           AVCODEC="$(mktemp)"
           unzip -p "$APK" lib/arm64-v8a/libavcodec.so > "$AVCODEC"
-          for ENCODER in "libvpx-vp9 encoder" "libwebp_anim" "h264_mediacodec"; do
+          for ENCODER in "libvpx-vp9 encoder" "libwebp_anim" "h264_mediacodec" "hevc_mediacodec"; do
             if ! strings "$AVCODEC" | grep -Fq "$ENCODER"; then
               echo "Missing required animation/video encoder in libavcodec.so: $ENCODER" >&2
               exit 1

@@ -44,6 +44,15 @@ class FrameContentTest {
         )
 
         assertTrue(requiresLottieRendererForImportedTgs(imported))
+
+        val compNamedImport = LottieDocument(
+            JsonParser.parse(
+                """{"v":"5.7.4","fr":60,"ip":0,"op":60,"w":512,"h":512,
+                   "layers":[{"ty":0,"ind":1,"nm":"Calendar precomp","refId":"comp_0",
+                     "ip":0,"op":60,"st":0}]}"""
+            ) as JsonObj
+        )
+        assertTrue(requiresLottieRendererForImportedTgs(compNamedImport))
         assertFalse(requiresLottieRendererForImportedTgs(nativeProject))
     }
 
