@@ -31,7 +31,7 @@ class VideoAudioMediaLayerTest {
         assertTrue(session.scene().unsupported.isEmpty())
     }
     @Test
-    fun importedTgsCompositionIsMarkedForReferenceLottieExportRendering() {
+    fun importedTgsCompositionBuildsRenderableNativePrecompLayers() {
         val imported = Creator.blankDocument("Imported sticker", width = 512, height = 512, frameRate = 60.0)
         val source = EditorSession(imported)
         assertNotNull(source.addRect(256.0, 256.0, 180.0, 180.0))
@@ -42,7 +42,9 @@ class VideoAudioMediaLayerTest {
         assertTrue(outerLayer.string("refId")?.startsWith("import_") == true)
         val scene = host.scene()
         assertTrue(scene.unsupported.isEmpty(), "Imported TGS precomps must be supported by the native recursive scene renderer")
-        assertTrue(scene.layers.any { it.children.isNotEmpty() })
+        val importedLayers = scene.layers.flatMap { it.children }
+        assertTrue(importedLayers.isNotEmpty(), "Imported TGS precomp must create child scene layers")
+        assertTrue(importedLayers.any { it.items.isNotEmpty() }, "Imported TGS child layers must contain drawable vector items")
     }
 
 }
