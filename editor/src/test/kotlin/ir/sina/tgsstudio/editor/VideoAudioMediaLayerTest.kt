@@ -30,4 +30,18 @@ class VideoAudioMediaLayerTest {
         assertEquals("clip · Audio", audioLayer.string("nm"))
         assertTrue(session.scene().unsupported.isEmpty())
     }
+    @Test
+    fun importedTgsCompositionIsMarkedForReferenceLottieExportRendering() {
+        val imported = Creator.blankDocument("Imported sticker", width = 512, height = 512, frameRate = 60.0)
+        val source = EditorSession(imported)
+        assertNotNull(source.addRect(256.0, 256.0, 180.0, 180.0))
+
+        val host = EditorSession(Creator.blankDocument("Host", width = 320, height = 240, frameRate = 30.0))
+        assertNotNull(host.addTgsComposition(imported))
+        val outerLayer = host.doc.root.arr("layers")!!.items.filterIsInstance<JsonObj>().first()
+        assertTrue(outerLayer.bool("sinaImportedTgs") == true)
+        val scene = host.scene()
+        assertTrue(scene.layers.any { it.children.isNotEmpty() })
+    }
+
 }
