@@ -133,7 +133,43 @@ object AnimationExporter {
                         null
                     }
                 } else null
-                val image = nativeImage ?: try {
+                val image = if (preferLottieForImportedTgs) {
+                    // Lottie is the primary renderer for imported compositions. Some imported
+                    // assets are parsed but produce an empty bitmap in LottieDrawable; in that
+                    // case try the native scene renderer before declaring the frame unusable.
+                    val lottieAttempt = runCatching {
+                        val renderer = fallbackRenderer ?: LottieFrameRenderer(doc, width, height)
+                            .also { fallbackRenderer = it }
+                        renderer.render(frame, background)
+                    }
+                    val lottieImage = lottieAttempt.getOrNull()
+                    if (lottieImage != null && hasVisiblePixels(lottieImage, background)) {
+                        lottieImage
+                    } else {
+                        lottieImage?.recycle()
+                        val nativeAttempt = if (scene.unsupported.isEmpty() && scene.hasDrawableContent()) {
+                            runCatching { renderFrame(scene, width, height, background, doc.width, doc.height) }
+                        } else null
+                        val nativeImageForFrame = nativeAttempt?.getOrNull()
+                        if (nativeImageForFrame != null && hasVisiblePixels(nativeImageForFrame, background)) {
+                            nativeImageForFrame
+                        } else {
+                            nativeImageForFrame?.recycle()
+                            val lottieError = lottieAttempt.exceptionOrNull()?.let {
+                                "${it.javaClass.simpleName}: ${it.message ?: "no details"}"
+                            } ?: "rendered no visible pixels"
+                            val nativeError = nativeAttempt?.exceptionOrNull()?.let {
+                                "${it.javaClass.simpleName}: ${it.message ?: "no details"}"
+                            } ?: if (scene.unsupported.isNotEmpty()) {
+                                "unsupported features: ${scene.unsupported.joinToString()}"
+                            } else "rendered no visible pixels"
+                            throw IllegalStateException(
+                                "Imported TGS frame $index is blank in both renderers. " +
+                                    "Lottie: $lottieError. Native: $nativeError."
+                            )
+                        }
+                    }
+                } else nativeImage ?: try {
                     val renderer = fallbackRenderer ?: LottieFrameRenderer(doc, width, height)
                         .also { fallbackRenderer = it }
                     val fallback = renderer.render(frame, background)
@@ -549,11 +585,11 @@ object AnimationExporter {
                 common += listOf("-vf", "format=yuv420p", "-fps_mode", "cfr")
                 when (codec) {
                     "libx264" -> common += listOf(
-                        "-preset", "veryfast", "-crf", "20",
-                        "-profile:v", "baseline", "-level:v", "3.1",
+                        "-preset", "medium", "-crf", "15", "-tune", "animation",
+                        "-profile:v", "high",
                     )
                     "libopenh264" -> common += listOf(
-                        "-b:v", "6M", "-profile:v", "baseline", "-level:v", "3.1",
+                        "-b:v", "12M", "-maxrate", "16M", "-bufsize", "24M", "-profile:v", "high",
                     )
                     "h264_mediacodec" -> common += listOf(
                         "-b:v", "6M", "-profile:v", "baseline", "-level:v", "3.1",
