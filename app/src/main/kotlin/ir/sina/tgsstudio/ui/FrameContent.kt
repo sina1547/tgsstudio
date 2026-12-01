@@ -50,13 +50,12 @@ internal fun requiresLottieRendererForImportedTgs(document: LottieDocument): Boo
     }
 
 /**
- * Keep ordinary TGS vector layers on the native canvas renderer. Use Lottie for
- * precompositions or constructs the native scene renderer explicitly reports unsupported.
- * The broader imported-TGS predicate above remains unchanged for export fallback.
+ * Telegram TGS files are always rendered by Airbnb Lottie on the canvas. The native
+ * renderer intentionally implements only a subset of the Lottie/TGS specification and
+ * can miss valid constructs (for example mattes or merge-path variants) without reliably
+ * reporting them for every frame. Keep the native renderer for ordinary non-TGS projects.
  */
 internal fun requiresLottieRendererForCanvasPreview(
     document: LottieDocument,
     hasUnsupportedSceneContent: Boolean,
-): Boolean = hasUnsupportedSceneContent || document.layers.any { layer ->
-    layer.type == LayerType.PRECOMP
-}
+): Boolean = requiresLottieRendererForImportedTgs(document) || hasUnsupportedSceneContent
