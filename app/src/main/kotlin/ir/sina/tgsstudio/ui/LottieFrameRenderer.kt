@@ -25,7 +25,7 @@ internal class LottieFrameRenderer(
     // TGS projects can coexist with app-only audio tracks (layer type 6). Audio is mixed by
     // FFmpeg after video rendering; passing those private layer types into Airbnb Lottie makes
     // its parser reject an otherwise valid composition. Give Lottie a render-only copy.
-    private val renderRoot = sanitizeForLottie(document.root)
+    private val renderRoot = sanitizeLottieExportRoot(document.root)
     private val composition = run {
         val result = LottieCompositionFactory.fromJsonStringSync(JsonWriter.write(renderRoot), null)
         result.value ?: throw IllegalStateException(
@@ -67,23 +67,23 @@ internal class LottieFrameRenderer(
         drawable.clearComposition()
     }
 
-    private fun sanitizeForLottie(root: ir.sina.tgsstudio.document.json.JsonObj): ir.sina.tgsstudio.document.json.JsonObj {
-        val copy = root.deepCopy() as ir.sina.tgsstudio.document.json.JsonObj
-        fun clean(value: JsonValue) {
-            when (value) {
-                is ir.sina.tgsstudio.document.json.JsonObj -> {
-                    value.arr("layers")?.items?.removeAll { layer ->
-                        val raw = layer as? ir.sina.tgsstudio.document.json.JsonObj
-                        // ty=6 is this editor's private audio layer, not a Lottie visual layer.
-                        raw?.int("ty") == 6
-                    }
-                    value.fields.values.toList().forEach(::clean)
+}
+
+internal fun sanitizeLottieExportRoot(root: ir.sina.tgsstudio.document.json.JsonObj): ir.sina.tgsstudio.document.json.JsonObj {
+    val copy = root.deepCopy() as ir.sina.tgsstudio.document.json.JsonObj
+    fun clean(value: JsonValue) {
+        when (value) {
+            is ir.sina.tgsstudio.document.json.JsonObj -> {
+                value.arr("layers")?.items?.removeAll { layer ->
+                    val raw = layer as? ir.sina.tgsstudio.document.json.JsonObj
+                    raw?.int("ty") == 6
                 }
-                is JsonArr -> value.items.toList().forEach(::clean)
-                else -> Unit
+                value.fields.values.toList().forEach(::clean)
             }
+            is JsonArr -> value.items.toList().forEach(::clean)
+            else -> Unit
         }
-        clean(copy)
-        return copy
     }
+    clean(copy)
+    return copy
 }
