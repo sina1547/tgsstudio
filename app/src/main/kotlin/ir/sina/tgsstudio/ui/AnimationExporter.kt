@@ -8,6 +8,8 @@ import android.graphics.drawable.AnimatedImageDrawable
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -89,13 +91,15 @@ object AnimationExporter {
 
         val workDir = File(context.cacheDir, "tgs-animation-${System.currentTimeMillis()}").apply { mkdirs() }
         val startedAt = SystemClock.elapsedRealtime()
+        val mainHandler = Handler(Looper.getMainLooper())
         var lastPercent = 0
         fun report(stage: AnimationExportStage, percent: Int, completedFrames: Int = 0, bytes: Long = 0L) {
             val bounded = percent.coerceIn(lastPercent, 100)
             lastPercent = bounded
             val elapsed = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
             val remaining = if (bounded in 1..99) (elapsed * (100 - bounded) / bounded).coerceAtLeast(0L) else null
-            onProgress(AnimationExportProgress(stage, bounded, completedFrames, frameCount, width, height, fps, output, bytes, remaining))
+            val update = AnimationExportProgress(stage, bounded, completedFrames, frameCount, width, height, fps, output, bytes, remaining)
+            mainHandler.post { onProgress(update) }
         }
         var fallbackRenderer: LottieFrameRenderer? = null
         try {
@@ -103,7 +107,7 @@ object AnimationExporter {
             val builder = SceneBuilder(doc)
             // Imported TGS compositions are nested precomps. Render those with Airbnb Lottie's
             // reference implementation so no valid Lottie feature is silently lost by our native scene renderer.
-            val importedTgs = doc.layers.any { it.raw.bool("sinaImportedTgs") == true }
+            val importedTgs = doc.layers.any { it.type == LayerType.PRECOMP && it.refId?.startsWith("import_") == true }
             val mp4Background = documentBackground(doc)
             val audioTracks = readAudioTracks(doc)
             var expectsAlpha = false
