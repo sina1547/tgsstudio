@@ -108,6 +108,7 @@ object AnimationExporter {
             val builder = SceneBuilder(doc)
             val mp4Background = documentBackground(doc)
             val audioTracks = readAudioTracks(doc)
+            val preferLottieForImportedTgs = requiresLottieRendererForImportedTgs(doc)
             var expectsAlpha = false
             var renderedAnyContent = false
             for (index in 0 until frameCount) {
@@ -118,7 +119,7 @@ object AnimationExporter {
                 // real-world TGS property. Try the native renderer first, but fall back to Airbnb Lottie
                 // if native drawing throws; otherwise one malformed native paint can abort every format.
                 var nativeFailure: Exception? = null
-                val nativeImage = if (scene.unsupported.isEmpty() && scene.hasDrawableContent()) {
+                val nativeImage = if (!preferLottieForImportedTgs && scene.unsupported.isEmpty() && scene.hasDrawableContent()) {
                     try {
                         renderFrame(scene, width, height, background, doc.width, doc.height).let { candidate ->
                             if (hasVisiblePixels(candidate, background)) candidate
