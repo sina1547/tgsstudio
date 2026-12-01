@@ -8,6 +8,8 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -16,7 +18,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.ImageShader
@@ -37,6 +42,8 @@ import ir.sina.tgsstudio.editor.PathOps
 import ir.sina.tgsstudio.document.ShapeRef
 import ir.sina.tgsstudio.renderer.Affine
 import ir.sina.tgsstudio.renderer.Bezier
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -66,6 +73,30 @@ fun EditorCanvas(state: EditorState, modifier: Modifier = Modifier) {
     val scene = remember(tick, frame) { state.session.scene(frame) }
     val box = remember(tick, frame, state.tool) { if (state.tool == Tool.SELECT) state.session.selectionBox() else null }
     val docW = state.session.doc.width.toFloat(); val docH = state.session.doc.height.toFloat()
+    val useLottiePreview = requiresLottieRendererForImportedTgs(state.session.doc) || scene.unsupported.isNotEmpty()
+    val fallbackRenderer = remember(
+        state.session, state.session.history.revision, state.session.soloLayers,
+        useLottiePreview, docW, docH,
+    ) {
+        if (useLottiePreview) runCatching {
+            LottieFrameRenderer(
+                state.session.doc,
+                docW.toInt().coerceAtLeast(1),
+                docH.toInt().coerceAtLeast(1),
+                state.session.soloLayers,
+            )
+        }.getOrNull() else null
+    }
+    DisposableEffect(fallbackRenderer) {
+        onDispose { fallbackRenderer?.close() }
+    }
+    val lottiePreview by produceState<ImageBitmap?>(null, fallbackRenderer, frame) {
+        value = null
+        val renderer = fallbackRenderer
+        value = if (renderer == null) null else withContext(Dispatchers.Default) {
+            runCatching { renderer.render(frame, null).asImageBitmap() }.getOrNull()
+        }
+    }
     val backgroundHex = state.session.doc.root.string("bg")
     val compositionBackground = remember(backgroundHex) {
         backgroundHex?.removePrefix("#")?.takeIf { it.matches(Regex("^[0-9A-Fa-f]{6}$")) }
@@ -96,7 +127,16 @@ fun EditorCanvas(state: EditorState, modifier: Modifier = Modifier) {
                     y += step
                 }
             }
-            clipRect(0f, 0f, docW, docH) { drawScene(scene) }
+            clipRect(0f, 0f, docW, docH) {
+                val preview = lottiePreview
+                if (preview != null) {
+                    drawImage(
+                        preview,
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(docW.toInt().coerceAtLeast(1), docH.toInt().coerceAtLeast(1)),
+                    )
+                } else drawScene(scene)
+            }
             drawRect(Color(0x88FFFFFF), size = Size(docW, docH), style = Stroke(1f / state.viewScale))
         }
         if (state.showRulers) drawCanvasRulers(state, docW, docH, density)

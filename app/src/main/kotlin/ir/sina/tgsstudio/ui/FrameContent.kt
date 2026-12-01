@@ -45,6 +45,6 @@ internal fun hasVisiblePixels(bitmap: Bitmap, background: Int?): Boolean {
  * scene renderer, which may silently omit valid Lottie constructs.
  */
 internal fun requiresLottieRendererForImportedTgs(document: LottieDocument): Boolean =
-    document.layers.any { layer ->
+    document.root.int("tgs") == 1 || document.layers.any { layer ->
         layer.type == LayerType.PRECOMP
     }

@@ -7,6 +7,7 @@ import android.util.Base64
 import com.airbnb.lottie.LottieCompositionFactory
 import com.airbnb.lottie.LottieDrawable
 import ir.sina.tgsstudio.document.LottieDocument
+import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.document.json.JsonWriter
 import ir.sina.tgsstudio.document.json.JsonArr
 import ir.sina.tgsstudio.document.json.JsonValue
@@ -21,11 +22,12 @@ internal class LottieFrameRenderer(
     private val document: LottieDocument,
     private val width: Int,
     private val height: Int,
+    soloLayers: Set<LayerRef> = emptySet(),
 ) : Closeable {
     // TGS projects can coexist with app-only audio tracks (layer type 6). Audio is mixed by
     // FFmpeg after video rendering; passing those private layer types into Airbnb Lottie makes
-    // its parser reject an otherwise valid composition. Give Lottie a render-only copy.
-    private val renderRoot = sanitizeLottieExportRoot(document.root)
+    // its parser reject an otherwise valid composition. Keep the editable source untouched.
+    private val renderRoot = sanitizeLottieExportRoot(soloFilteredRoot(document, soloLayers))
     private val composition = run {
         val result = LottieCompositionFactory.fromJsonStringSync(JsonWriter.write(renderRoot), null)
         result.value ?: throw IllegalStateException(
@@ -53,6 +55,7 @@ internal class LottieFrameRenderer(
         setBounds(0, 0, width, height)
     }
 
+    @Synchronized
     fun render(frame: Double, background: Int?): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -63,10 +66,65 @@ internal class LottieFrameRenderer(
         return bitmap
     }
 
+    @Synchronized
     override fun close() {
         drawable.clearComposition()
     }
 
+}
+
+private fun soloFilteredRoot(
+    document: LottieDocument,
+    soloLayers: Set<LayerRef>,
+): ir.sina.tgsstudio.document.json.JsonObj {
+    val copy = document.root.deepCopy() as ir.sina.tgsstudio.document.json.JsonObj
+    val layers = document.layers
+    val selected = soloLayers.asSequence()
+        .filter { it.scope == null }
+        .mapNotNull { layers.getOrNull(it.index)?.index }
+        .toSet()
+    if (selected.isEmpty()) return copy
+
+    val byIndex = layers.mapNotNull { layer -> layer.index?.let { it to layer } }.toMap()
+    val children = layers.filter { it.parentIndex != null }.groupBy { it.parentIndex!! }
+    val visible = linkedSetOf<Int>()
+    val ancestors = linkedSetOf<Int>()
+
+    fun includeDescendants(parent: Int) {
+        children[parent].orEmpty().forEach { child ->
+            val index = child.index ?: return@forEach
+            if (visible.add(index)) includeDescendants(index)
+        }
+    }
+
+    selected.forEach { index ->
+        visible += index
+        includeDescendants(index)
+        var parent = byIndex[index]?.parentIndex
+        val seen = hashSetOf<Int>()
+        while (parent != null && seen.add(parent)) {
+            ancestors += parent
+            parent = byIndex[parent]?.parentIndex
+        }
+    }
+    ancestors.removeAll(visible)
+
+    copy.arr("layers")?.items?.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()?.forEach { raw ->
+        val index = raw.int("ind") ?: return@forEach
+        when {
+            index !in visible && index !in ancestors -> raw.putBool("hd", true)
+            index in ancestors -> {
+                // Ancestors supply transforms only; do not show their own artwork while soloing a child.
+                raw.putInt("ty", 3)
+                raw.putBool("hd", false)
+                raw.remove("shapes")
+                raw.remove("sc")
+                raw.remove("sw")
+                raw.remove("sh")
+            }
+        }
+    }
+    return copy
 }
 
 internal fun sanitizeLottieExportRoot(root: ir.sina.tgsstudio.document.json.JsonObj): ir.sina.tgsstudio.document.json.JsonObj {

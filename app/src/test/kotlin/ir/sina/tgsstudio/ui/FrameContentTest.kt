@@ -28,6 +28,40 @@ class FrameContentTest {
     }
 
     @Test
+    fun rawTelegramTgsMetadataUsesTheLottieRendererEvenWithoutPrecomps() {
+        val imported = LottieDocument(
+            JsonParser.parse(
+                """{"tgs":1,"v":"5.5.2","fr":60,"ip":60,"op":240,"w":512,"h":512,
+                   "layers":[{"ty":4,"ind":1,"nm":"Shape","ip":0,"op":300,"shapes":[]}]}"""
+            ) as JsonObj
+        )
+        assertTrue(requiresLottieRendererForImportedTgs(imported))
+    }
+
+    @Test
+    fun parentedLayersRemainAvailableAsACompleteTree() {
+        val layers = (1..99).joinToString(",") { index ->
+            val parent = when (index) {
+                1, 2, 4, 6, 63, 99 -> null
+                else -> if (index % 2 == 0) 63 else 99
+            }
+            val parentField = if (parent == null) "" else ",\"parent\":" + parent
+            "{\"ind\":" + index + ",\"ty\":4,\"nm\":\"Layer " + index + "\"" + parentField + "}"
+        }
+        val document = LottieDocument(
+            JsonParser.parse(
+                """{"fr":60,"ip":0,"op":240,"w":512,"h":512,"layers":[$layers]}"""
+            ) as JsonObj
+        )
+        fun count(nodes: List<ir.sina.tgsstudio.document.LayerNode>): Int =
+            nodes.sumOf { 1 + count(it.children) }
+
+        assertTrue(document.layers.size == 99)
+        assertTrue(document.layerTree().size == 6)
+        assertTrue(count(document.layerTree()) == 99)
+    }
+
+    @Test
     fun importedTgsPrecompositionsUseTheLottieRenderer() {
         val imported = LottieDocument(
             JsonParser.parse(
