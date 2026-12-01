@@ -29,6 +29,7 @@ import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.document.LayerType
 import ir.sina.tgsstudio.renderer.Scene
 import ir.sina.tgsstudio.renderer.SceneBuilder
+import ir.sina.tgsstudio.renderer.hasDrawableContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -107,7 +108,9 @@ object AnimationExporter {
             val builder = SceneBuilder(doc)
             val mp4Background = documentBackground(doc)
             val audioTracks = readAudioTracks(doc)
+            val preferLottieForImportedTgs = requiresLottieRendererForImportedTgs(doc)
             var expectsAlpha = false
+            var renderedAnyContent = false
             for (index in 0 until frameCount) {
                 val frame = (doc.inPoint + index * sourceFps / fps).coerceAtMost(doc.outPoint - 0.0001)
                 val scene = builder.build(frame)
@@ -116,9 +119,15 @@ object AnimationExporter {
                 // real-world TGS property. Try the native renderer first, but fall back to Airbnb Lottie
                 // if native drawing throws; otherwise one malformed native paint can abort every format.
                 var nativeFailure: Exception? = null
-                val nativeImage = if (scene.unsupported.isEmpty()) {
+                val nativeImage = if (!preferLottieForImportedTgs && scene.unsupported.isEmpty() && scene.hasDrawableContent()) {
                     try {
-                        renderFrame(scene, width, height, background, doc.width, doc.height)
+                        renderFrame(scene, width, height, background, doc.width, doc.height).let { candidate ->
+                            if (hasVisiblePixels(candidate, background)) candidate
+                            else {
+                                candidate.recycle()
+                                null
+                            }
+                        }
                     } catch (failure: Exception) {
                         nativeFailure = failure
                         null
@@ -149,11 +158,16 @@ object AnimationExporter {
                         fallbackFailure,
                     )
                 }
+                if (hasVisiblePixels(image, background)) renderedAnyContent = true
                 if (index == 0) expectsAlpha = hasTransparentPixels(image)
                 val frameFile = File(workDir, String.format(Locale.US, "frame-%06d.png", index))
                 check(frameFile.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }) { "Could not write frame $index." }
                 image.recycle()
                 report(AnimationExportStage.RENDERING, ((index + 1) * 55.0 / frameCount).toInt(), index + 1)
+            }
+
+            check(renderedAnyContent) {
+                "The imported TGS produced no visible pixels in any frame. The export was stopped before encoding to prevent an empty video or animation."
             }
 
             val encoded = File(workDir, "animation.${output.name.lowercase()}")
