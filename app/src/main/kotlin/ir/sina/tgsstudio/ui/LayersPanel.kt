@@ -222,6 +222,15 @@ fun LayersPanel(state: EditorState, onReplacePathFromSvg: (ShapeRef) -> Unit = {
                                 item(tr("Replace Path from SVG…", "جایگزینی Path از فایل SVG…")) { onReplacePathFromSvg(row.target.ref) }
                             }
                             if (row.target is ShapeTarget) {
+                                val selectedShapeTargets = state.session.selection.filterIsInstance<ShapeTarget>()
+                                val shapesToGroup = if (row.target in selectedShapeTargets) selectedShapeTargets else listOf(row.target)
+                                item(tr("Group selected shapes", "گروه‌کردن اشکال انتخاب‌شده")) {
+                                    val result = state.act {
+                                        select(shapesToGroup)
+                                        groupSelection()
+                                    }
+                                    handleResult(state, result)
+                                }
                                 if (row.icon == Ic.Folder) item(tr("Ungroup", "خارج کردن از گروه")) { state.act { select(listOf(row.target)); handleResult(state, ungroupSelection()) } }
                                 if (row.target.ref.parent != null) item(tr("Move out of group", "انتقال به بیرون گروه")) { handleResult(state, state.act { moveShapeOut(row.target) }) }
                                 val sel = state.session.selection.filterIsInstance<ShapeTarget>().filter { it != row.target }
