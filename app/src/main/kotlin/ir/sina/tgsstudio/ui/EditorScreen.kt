@@ -661,7 +661,8 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         val selectedLayerName = selectedLayer?.let { state.session.index.layerRaw(it)?.string("nm") ?: ("Layer " + (it.index + 1)) }
         ExportDialog(
             doc = doc,
-            onExport = { kind, settings -> showExport = false; launchExport(kind, settings = settings) },
+            onExport = { kind -> showExport = false; launchExport(kind) },
+            onExportAnimation = { kind, settings -> showExport = false; launchExport(kind, settings = settings) },
             hasSelectedLayer = selectedLayer != null,
             selectedLayerName = selectedLayerName,
             onExportSelected = { kind -> showExport = false; launchExport(kind, selectedLayer) },
