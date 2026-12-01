@@ -34,4 +34,19 @@ class Mp4EncoderPolicyTest {
         assertEquals(listOf("mpeg4"), selectMp4EncoderCandidates("", false))
         assertEquals(listOf("mpeg4"), selectMp4EncoderCandidates("V..... png PNG encoder", true))
     }
+
+    @Test
+    fun libx264UsesHighQualityAnimationTuning() {
+        val args = mp4QualityArguments("libx264")
+        assertTrue(args.containsAll(listOf("-crf", "15", "-preset", "medium", "-tune", "animation")))
+        assertFalse(args.contains("baseline"))
+        assertFalse(args.contains("-level:v"))
+    }
+
+    @Test
+    fun otherH264EncodersUseHigherBitrate() {
+        assertTrue(mp4QualityArguments("libopenh264").containsAll(listOf("-b:v", "12M")))
+        assertTrue(mp4QualityArguments("h264_mediacodec").containsAll(listOf("-b:v", "12M")))
+    }
+
 }
