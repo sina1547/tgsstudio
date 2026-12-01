@@ -766,6 +766,10 @@ class EditorSession(val doc: LottieDocument) {
             putDouble("sr", timeStretch)
             putString("refId", compId)
             this["ks"] = Creator.defaultKs(doc.width / 2.0, doc.height / 2.0).also {
+                // A precomp's source coordinate origin is its own top-left corner. Anchor
+                // it at the source composition center so positioning it at the host center
+                // does not translate the artwork off-canvas.
+                it["a"] = staticProp(assetWidth / 2.0, assetHeight / 2.0, 0.0)
                 it["s"] = staticProp(fit * 100.0, fit * 100.0, 100.0)
             }
             putInt("ao", 0)
