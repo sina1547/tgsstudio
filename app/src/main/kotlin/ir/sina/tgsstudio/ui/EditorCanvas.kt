@@ -57,7 +57,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sqrt
 
-private fun previewFailureDetail(error: Exception): String {
+private fun previewFailureDetail(error: Throwable): String {
     val message = error.message?.takeIf { it.isNotBlank() } ?: "no detail"
     return "${error.javaClass.simpleName}: $message".take(220)
 }
