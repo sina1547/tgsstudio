@@ -55,6 +55,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -176,6 +178,8 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     var showExport by remember { mutableStateOf(false) }
     var showMediaChooser by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableStateOf<AnimationExportProgress?>(null) }
+    var exportError by remember { mutableStateOf<String?>(null) }
+    val clipboardManager = LocalClipboardManager.current
     var exportFileName by remember { mutableStateOf("") }
     var showText by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
@@ -208,6 +212,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                 else -> error("Not an animation format")
             }
             exportScope.launch {
+                exportError = null
                 exportProgress = AnimationExportProgress(AnimationExportStage.RENDERING, 0, 0, 1, doc.width, doc.height, doc.frameRate.toInt().coerceAtLeast(1), output)
                 runCatching {
                     AnimationExporter.export(context, snapshot, output, uri) { progress -> exportProgress = progress }
@@ -216,7 +221,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                     Toast.makeText(context, if (lang == Lang.FA) "خروجی ${kind.ext.uppercase()} ذخیره شد · ${result.frames} فریم" else "${kind.ext.uppercase()} exported · ${result.frames} frames", Toast.LENGTH_LONG).show()
                 }.onFailure { error ->
                     exportProgress = null
-                    Toast.makeText(context, (if (lang == Lang.FA) "خروجی ناموفق بود: " else "Export failed: ") + describeMediaFailure(error), Toast.LENGTH_LONG).show()
+                    exportError = describeMediaFailure(error)
                 }
             }
             return
@@ -579,6 +584,31 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                 }
             },
             confirmButton = { TextButton(onClick = { showMediaChooser = false }) { Text(tr("Close", "بستن"), color = StudioColors.TextMuted) } },
+        )
+    }
+
+    exportError?.let { details ->
+        AlertDialog(
+            onDismissRequest = { exportError = null },
+            containerColor = StudioColors.Panel,
+            title = { Text(tr("Export failed · full details", "خروجی ناموفق بود · جزئیات کامل"), color = StudioColors.TextPrimary) },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())
+                ) {
+                    Text(details, color = StudioColors.TextMuted, fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = { clipboardManager.setText(AnnotatedString(details)) }) {
+                        Text(tr("Copy details", "کپی خطا"), color = StudioColors.Accent)
+                    }
+                    TextButton(onClick = { exportError = null }) {
+                        Text(tr("Close", "بستن"), color = StudioColors.TextPrimary)
+                    }
+                }
+            },
         )
     }
 
