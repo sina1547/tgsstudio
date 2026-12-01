@@ -38,3 +38,9 @@ internal fun mp4QualityArguments(codec: String): List<String> = when (codec) {
     )
     else -> listOf("-q:v", "2")
 }
+
+/** Upscale vector MP4 renders for sharper edges while respecting the export edge limit. */
+internal fun mp4RenderScale(width: Int, height: Int, maxEdge: Int): Double {
+    require(width > 0 && height > 0 && maxEdge > 0)
+    return minOf(2.0, maxEdge.toDouble() / maxOf(width, height))
+}
