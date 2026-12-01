@@ -134,6 +134,22 @@ class SessionTest {
         assertTrue(host.doc.precomps.single().id!!.startsWith("import_"))
     }
 
+    @Test fun importedTgsPrecompUsesSourceCenterAsAnchor() {
+        val imported = Creator.blankDocument("Non-square sticker")
+        imported.root.putInt("w", 400)
+        imported.root.putInt("h", 200)
+
+        val host = session() // 512 x 512 host composition
+        val target = host.addTgsComposition(imported)!!
+        val transform = host.index.layerRaw(target.layer)!!.obj("ks")!!
+
+        // Keep the source composition centered in the host instead of shifting its
+        // top-left origin to the host center (which can make the preview fully transparent).
+        assertEquals(staticProp(200.0, 100.0, 0.0), transform.obj("a"))
+        assertEquals(staticProp(256.0, 256.0, 0.0), transform.obj("p"))
+        assertEquals(staticProp(128.0, 128.0, 100.0), transform.obj("s"))
+    }
+
     @Test fun importedTgsMapsSourceFpsAndNonZeroInPointToHostTimeline() {
         val imported = Creator.blankDocument("Timed sticker", frameRate = 30.0)
         imported.root.putInt("ip", 12)
