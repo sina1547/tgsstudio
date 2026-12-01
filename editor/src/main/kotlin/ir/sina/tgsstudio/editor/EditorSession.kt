@@ -757,7 +757,6 @@ class EditorSession(val doc: LottieDocument) {
             putDouble("op", layerEnd.coerceAtLeast(doc.inPoint))
             putDouble("st", layerStart)
             putInt("bm", 0)
-            putBool("sinaImportedTgs", true)
         }
         edit("Import TGS composition") {
             copiedAssets.forEach { assets.items.add(it) }
