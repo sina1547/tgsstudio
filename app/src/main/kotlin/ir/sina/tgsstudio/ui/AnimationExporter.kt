@@ -682,7 +682,7 @@ object AnimationExporter {
             }
             AnimationOutput.GIF -> common += listOf(
                 "-filter_complex",
-                "[0:v]split[base][paletteSource];[paletteSource]palettegen=reserve_transparent=1:transparency_color=ffffff[palette];[base][palette]paletteuse=alpha_threshold=128",
+                "[0:v]split[base][paletteSource];[paletteSource]palettegen=max_colors=${settings.gifColors.coerceIn(16, 256)}:reserve_transparent=1:transparency_color=ffffff[palette];[base][palette]paletteuse=alpha_threshold=128",
                 "-loop", "0", "-f", "gif", destination,
             )
             AnimationOutput.WEBM -> {
@@ -702,7 +702,6 @@ object AnimationExporter {
                     val scale = webmScale.coerceIn(0.35, 1.0)
                     common += listOf("-vf", "scale=trunc(iw*$scale/2)*2:trunc(ih*$scale/2)*2")
                 }
-                )
                 if (audioEnabled) common += listOf("-c:a", "libopus")
                 common += listOf("-f", "webm", destination)
             }
