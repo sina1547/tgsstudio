@@ -72,7 +72,8 @@ enum class ExportKind(val mime: String, val ext: String) { TGS("application/octe
 @Composable
 fun ExportDialog(
     doc: LottieDocument,
-    onExport: (ExportKind, AnimationExportSettings) -> Unit,
+    onExport: (ExportKind) -> Unit,
+    onExportAnimation: (ExportKind, AnimationExportSettings) -> Unit,
     hasSelectedLayer: Boolean,
     selectedLayerName: String?,
     onExportSelected: (ExportKind) -> Unit,
@@ -97,7 +98,7 @@ fun ExportDialog(
             kind = pendingAnimationKind,
             settings = animationSettings,
             onSettingsChange = { animationSettings = it },
-            onConfirm = { onExport(pendingAnimationKind, animationSettings.normalized()) },
+            onConfirm = { onExportAnimation(pendingAnimationKind, animationSettings.normalized()) },
             onDismiss = { configuringAnimation = false },
         )
     } else if (chooseSelected) {
