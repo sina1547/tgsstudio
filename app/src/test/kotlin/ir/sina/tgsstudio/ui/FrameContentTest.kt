@@ -28,7 +28,7 @@ class FrameContentTest {
     }
 
     @Test
-    fun rawTelegramTgsMetadataDoesNotForceLottieCanvasPreviewForNativeLayers() {
+    fun rawTelegramTgsMetadataForcesLottieCanvasPreviewEvenForNativeLookingLayers() {
         val imported = LottieDocument(
             JsonParser.parse(
                 """{"tgs":1,"v":"5.5.2","fr":60,"ip":60,"op":240,"w":512,"h":512,
@@ -36,17 +36,18 @@ class FrameContentTest {
             ) as JsonObj
         )
         assertTrue(requiresLottieRendererForImportedTgs(imported))
-        assertFalse(requiresLottieRendererForCanvasPreview(imported, false))
+        assertTrue(requiresLottieRendererForCanvasPreview(imported, false))
     }
 
     @Test
-    fun unsupportedSceneContentStillUsesLottieCanvasPreview() {
+    fun ordinaryLottieDocumentsKeepNativePreviewUnlessContentIsUnsupported() {
         val nativeProject = LottieDocument(
             JsonParser.parse(
                 """{"v":"5.7.4","fr":60,"ip":0,"op":60,"w":512,"h":512,
                    "layers":[{"ty":4,"ind":1,"nm":"Native shape","ip":0,"op":60}]}"""
             ) as JsonObj
         )
+        assertFalse(requiresLottieRendererForCanvasPreview(nativeProject, false))
         assertTrue(requiresLottieRendererForCanvasPreview(nativeProject, true))
     }
 
