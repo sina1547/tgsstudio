@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -45,6 +46,7 @@ import ir.sina.tgsstudio.renderer.Affine
 import ir.sina.tgsstudio.renderer.Bezier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.collect
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -91,11 +93,20 @@ fun EditorCanvas(state: EditorState, modifier: Modifier = Modifier) {
     DisposableEffect(fallbackRenderer) {
         onDispose { fallbackRenderer?.close() }
     }
-    val lottiePreview by produceState<ImageBitmap?>(null, fallbackRenderer, frame) {
-        value = null
+    // Keep the last complete bitmap visible while the next frame is rendered.
+    // Collect frame changes in one producer so playback does not cancel/restart rendering
+    // on every tick or briefly expose the incomplete native-scene fallback.
+    val lottiePreview by produceState<ImageBitmap?>(null, fallbackRenderer) {
         val renderer = fallbackRenderer
-        value = if (renderer == null) null else withContext(Dispatchers.Default) {
-            runCatching { renderer.render(frame, null).asImageBitmap() }.getOrNull()
+        if (renderer == null) {
+            value = null
+        } else {
+            snapshotFlow { state.frame }.collect { targetFrame ->
+                val rendered = withContext(Dispatchers.Default) {
+                    runCatching { renderer.render(targetFrame, null).asImageBitmap() }.getOrNull()
+                }
+                if (rendered != null) value = rendered
+            }
         }
     }
     val backgroundHex = state.session.doc.root.string("bg")
