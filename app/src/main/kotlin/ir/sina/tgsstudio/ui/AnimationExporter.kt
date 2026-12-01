@@ -702,7 +702,8 @@ object AnimationExporter {
                         .toInt().coerceAtLeast(16000)
                     common += listOf("-b:v", targetBitrate.toString(), "-maxrate", (targetBitrate * 1.15).toInt().toString(),
                         "-bufsize", (targetBitrate * 2).toInt().toString())
-                } else common += listOf("-b:v", "0")
+                }
+                if (settings.webmTargetBytes <= 0) common += listOf("-b:v", "0")
                 if (webmScale < 0.999) {
                     val scale = webmScale.coerceIn(0.35, 1.0)
                     common += listOf("-vf", "scale=trunc(iw*$scale/2)*2:trunc(ih*$scale/2)*2")
