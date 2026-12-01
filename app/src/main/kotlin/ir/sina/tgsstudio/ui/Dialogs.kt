@@ -72,19 +72,35 @@ enum class ExportKind(val mime: String, val ext: String) { TGS("application/octe
 @Composable
 fun ExportDialog(
     doc: LottieDocument,
-    onExport: (ExportKind) -> Unit,
+    onExport: (ExportKind, AnimationExportSettings) -> Unit,
     hasSelectedLayer: Boolean,
     selectedLayerName: String?,
     onExportSelected: (ExportKind) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var chooseSelected by remember { mutableStateOf(false) }
+    var configuringAnimation by remember { mutableStateOf(false) }
+    var pendingAnimationKind by remember { mutableStateOf(ExportKind.MP4) }
+    var animationSettings by remember { mutableStateOf(AnimationExportSettings()) }
+    fun configureAnimation(kind: ExportKind) {
+        pendingAnimationKind = kind
+        animationSettings = AnimationExportSettings(maxDimension = if (kind == ExportKind.MP4) 1920 else 512)
+        configuringAnimation = true
+    }
     val issues = remember { Validator.validate(doc) }
     val repairs = remember { Exporter.repairReport(doc) }
     val size = remember { Exporter.tgsSize(doc) }
     val errors = issues.count { it.severity == Severity.ERROR }
 
-    if (chooseSelected) {
+    if (configuringAnimation) {
+        AnimationExportSettingsDialog(
+            kind = pendingAnimationKind,
+            settings = animationSettings,
+            onSettingsChange = { animationSettings = it },
+            onConfirm = { onExport(pendingAnimationKind, animationSettings.normalized()) },
+            onDismiss = { configuringAnimation = false },
+        )
+    } else if (chooseSelected) {
         AlertDialog(
             onDismissRequest = { chooseSelected = false },
             containerColor = StudioColors.Panel,
@@ -125,12 +141,12 @@ fun ExportDialog(
                     }
                     Text(tr("Animation exports", "خروجی‌های متحرک"), color = StudioColors.TextPrimary, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SmallButton("MP4", { onExport(ExportKind.MP4) }, ic = Ic.Export)
-                        SmallButton("GIF", { onExport(ExportKind.GIF) })
+                        SmallButton("MP4", { configureAnimation(ExportKind.MP4) }, ic = Ic.Export)
+                        SmallButton("GIF", { configureAnimation(ExportKind.GIF) })
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SmallButton("WebM · α", { onExport(ExportKind.WEBM) })
-                        SmallButton("WebP · α", { onExport(ExportKind.WEBP) })
+                        SmallButton("WebM · α", { configureAnimation(ExportKind.WEBM) })
+                        SmallButton("WebP · α", { configureAnimation(ExportKind.WEBP) })
                     }
                     Text(
                         tr("MP4 is opaque. GIF supports only on/off transparency, so soft edges may look jagged. WebM (VP9) and animated WebP retain alpha transparency.",
@@ -147,6 +163,105 @@ fun ExportDialog(
             confirmButton = { TextButton(onDismiss) { Text(tr("Close", "بستن"), color = StudioColors.Accent) } },
         )
     }
+}
+
+/** Per-format animation export controls. Values are applied only to the selected output. */
+@Composable
+private fun AnimationExportSettingsDialog(
+    kind: ExportKind,
+    settings: AnimationExportSettings,
+    onSettingsChange: (AnimationExportSettings) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val title = when (kind) {
+        ExportKind.MP4 -> "MP4"
+        ExportKind.GIF -> "GIF"
+        ExportKind.WEBM -> "WebM · VP9"
+        else -> "Animated WebP"
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudioColors.Panel,
+        title = { DialogTitle(tr("$title export settings", "تنظیمات خروجی $title")) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(tr("Common", "عمومی"), color = StudioColors.Accent, fontSize = 12.sp)
+                OutlinedTextField(
+                    value = settings.fps.toString(),
+                    onValueChange = { onSettingsChange(settings.copy(fps = it.filter(Char::isDigit).take(2).toIntOrNull()?.coerceIn(0, 60) ?: 0)) },
+                    label = { Text(tr("FPS (0 = source)", "فریم بر ثانیه (۰ = منبع)")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = settings.maxDimension.toString(),
+                    onValueChange = { onSettingsChange(settings.copy(maxDimension = it.filter(Char::isDigit).take(4).toIntOrNull()?.coerceIn(0, 2048) ?: 0)) },
+                    label = { Text(tr("Maximum edge in pixels (0 = auto)", "حداکثر ضلع پیکسل (۰ = خودکار)")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                when (kind) {
+                    ExportKind.MP4 -> {
+                        Text(tr("Video codec", "کدک ویدئو"), color = StudioColors.TextMuted, fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SmallButton("H.264", { onSettingsChange(settings.copy(mp4Codec = "h264")) }, primary = settings.mp4Codec == "h264")
+                            SmallButton("H.265 / HEVC", { onSettingsChange(settings.copy(mp4Codec = "h265")) }, primary = settings.mp4Codec == "h265")
+                        }
+                        OutlinedTextField(
+                            value = settings.mp4Crf.toString(),
+                            onValueChange = { onSettingsChange(settings.copy(mp4Crf = it.filter(Char::isDigit).take(2).toIntOrNull()?.coerceIn(10, 35) ?: settings.mp4Crf)) },
+                            label = { Text(tr("Quality CRF (10 = highest)", "کیفیت CRF (۱۰ = بالاترین)")) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(tr("H.265 is used only when an HEVC encoder is available; it will not silently switch to H.264.", "کدک H.265 فقط در صورت وجود انکودر HEVC استفاده می‌شود و بی‌صدا به H.264 تغییر نمی‌کند."), color = StudioColors.TextMuted, fontSize = 11.sp)
+                    }
+                    ExportKind.GIF -> OutlinedTextField(
+                        value = settings.gifColors.toString(),
+                        onValueChange = { onSettingsChange(settings.copy(gifColors = it.filter(Char::isDigit).take(3).toIntOrNull()?.coerceIn(16, 256) ?: settings.gifColors)) },
+                        label = { Text(tr("Palette colors (16–256)", "تعداد رنگ پالت (۱۶ تا ۲۵۶)")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    ExportKind.WEBM -> {
+                        OutlinedTextField(
+                            value = settings.webmCrf.toString(),
+                            onValueChange = { onSettingsChange(settings.copy(webmCrf = it.filter(Char::isDigit).take(2).toIntOrNull()?.coerceIn(10, 50) ?: settings.webmCrf)) },
+                            label = { Text(tr("VP9 quality CRF (10–50)", "کیفیت VP9 یا CRF (۱۰ تا ۵۰)")) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = (settings.webmTargetBytes / 1024).toString(),
+                            onValueChange = { onSettingsChange(settings.copy(webmTargetBytes = (it.filter(Char::isDigit).take(5).toIntOrNull() ?: 256).coerceIn(0, 10240) * 1024)) },
+                            label = { Text(tr("Target size in KB (256 = under 256 KB)", "حجم هدف برحسب کیلوبایت (۲۵۶ = زیر ۲۵۶ کیلوبایت)")) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(tr("The encoder retries with stronger compression and lower resolution, then verifies the actual file size and alpha channel.", "انکودر با فشرده‌سازی بیشتر و وضوح کمتر دوباره تلاش می‌کند و سپس حجم واقعی و کانال شفافیت را بررسی می‌کند."), color = StudioColors.TextMuted, fontSize = 11.sp)
+                    }
+                    ExportKind.WEBP -> OutlinedTextField(
+                        value = settings.webpQuality.toString(),
+                        onValueChange = { onSettingsChange(settings.copy(webpQuality = it.filter(Char::isDigit).take(3).toIntOrNull()?.coerceIn(1, 100) ?: settings.webpQuality)) },
+                        label = { Text(tr("WebP quality (1–100)", "کیفیت WebP (۱ تا ۱۰۰)")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    else -> Unit
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(tr("Choose file", "انتخاب محل ذخیره"), color = StudioColors.Accent) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(tr("Back", "بازگشت"), color = StudioColors.TextMuted) }
+        },
+    )
 }
 
 /** Changes the actual composition dimensions, not only the viewport zoom. */
