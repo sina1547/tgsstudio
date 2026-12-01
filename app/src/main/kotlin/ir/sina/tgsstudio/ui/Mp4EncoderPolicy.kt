@@ -15,3 +15,26 @@ internal fun selectMp4EncoderCandidates(availableOutput: String, querySucceeded:
     } else emptyList()
     return (detected + "mpeg4").distinct()
 }
+
+
+/** Higher-quality H.264 settings for vector animation and sharp edges. */
+internal fun mp4QualityArguments(codec: String): List<String> = when (codec) {
+    "libx264" -> listOf(
+        "-preset", "medium",
+        "-crf", "15",
+        "-tune", "animation",
+        "-profile:v", "high",
+    )
+    "libopenh264" -> listOf(
+        "-b:v", "12M",
+        "-maxrate", "16M",
+        "-bufsize", "24M",
+        "-profile:v", "high",
+    )
+    "h264_mediacodec" -> listOf(
+        "-b:v", "12M",
+        "-maxrate", "16M",
+        "-bufsize", "24M",
+    )
+    else -> listOf("-q:v", "2")
+}
