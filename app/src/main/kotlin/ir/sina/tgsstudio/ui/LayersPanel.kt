@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -94,10 +93,12 @@ private fun buildRows(state: EditorState, expanded: Set<String>): List<LayerRow>
                 isVideo && !baseName.contains("video", ignoreCase = true) -> "$baseName · Video"
                 else -> baseName
             }
-            val expandable = node.children.isNotEmpty() || l.type == LayerType.SHAPE || l.type == LayerType.PRECOMP
+            // Parent/child layer hierarchy is always visible; the disclosure arrow is reserved
+            // for a layer's editable vector contents or a precomposition's internal composition.
+            val expandable = l.type == LayerType.SHAPE || l.type == LayerType.PRECOMP
             rows += LayerRow(LayerTarget(ref), d, displayName, icon, l.hidden, expandable, key)
+            node.children.forEach { emit(it, d + 1) }
             if (key in expanded) {
-                node.children.forEach { emit(it, d + 1) }
                 if (l.type == LayerType.SHAPE) shapes(ref, l.shapes, emptyList(), d + 1)
                 if (l.type == LayerType.PRECOMP) doc.precomps.firstOrNull { it.id == l.refId }?.let { layers(it.id, it.layers, d + 1) }
             }
@@ -140,23 +141,14 @@ fun LayersPanel(state: EditorState, onReplacePathFromSvg: (ShapeRef) -> Unit = {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Ic.Layers, StudioColors.Accent, 20.dp)
             Text(tr("Layers", "لایه‌ها"), color = StudioColors.TextPrimary, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 8.dp).weight(1f))
-            SmallButton(tr("Multi", "چندتایی"), { state.multiSelect = !state.multiSelect }, primary = state.multiSelect)
-            Spacer(Modifier.width(6.dp))
-            if (selectedLayers.isNotEmpty()) { SmallButton(tr("Parent", "والد"), { picking = selectedLayers }, ic = Ic.Link); Spacer(Modifier.width(6.dp)) }
-            SmallButton(tr("Group", "گروه"), { handleResult(state, state.act { groupSelection() }) }, enabled = state.session.selection.count { it is ShapeTarget } >= 1)
-            Spacer(Modifier.width(6.dp))
-            IconBtn(Ic.Plus, { state.toolsDrawerOpen = true }, size = 38.dp, iconSize = 20.dp)
-        }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            SmallButton(tr("Select all layers", "انتخاب همه لایه‌ها"), {
-                val targets = allLayerTargets(state)
-                state.act { select(targets) }
+            SmallButton(tr("Select all", "انتخاب همه"), {
+                state.multiSelect = true
+                state.act { select(allLayerTargets(state)) }
             }, ic = Ic.Check)
-            SmallButton(tr("Deselect all", "لغو انتخاب همه"), {
+            Spacer(Modifier.width(6.dp))
+            SmallButton(tr("Deselect", "لغو انتخاب"), {
                 state.act { clearSelection() }
+                state.multiSelect = false
             }, enabled = state.session.selection.isNotEmpty())
         }
         if (rows.isEmpty()) Text(tr("No layers yet. Open the left tools menu to add an object.", "هنوز لایه‌ای نیست. از منوی ابزار سمت چپ یک آبجکت اضافه کنید."), color = StudioColors.TextMuted, modifier = Modifier.padding(16.dp))
