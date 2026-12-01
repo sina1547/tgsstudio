@@ -708,7 +708,7 @@ object AnimationExporter {
                     val scale = webmScale.coerceIn(0.35, 1.0)
                     common += listOf("-vf", "scale=trunc(iw*$scale/2)*2:trunc(ih*$scale/2)*2")
                 }
-                if (audioEnabled) common += listOf("-c:a", "libopus")
+                if (audioEnabled) common += listOf("-c:a", "libopus", "-b:a", "48k")
                 common += listOf("-f", "webm", destination)
             }
             AnimationOutput.WEBP -> common += listOf(
