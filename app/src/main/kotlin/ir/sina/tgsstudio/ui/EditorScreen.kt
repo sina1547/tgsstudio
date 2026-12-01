@@ -201,6 +201,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
 
     fun writeExport(uri: android.net.Uri?, kind: ExportKind) {
         val selectedLayer = pendingSelectedLayer
+        val selectedAnimationSettings = pendingAnimationSettings
         pendingSelectedLayer = null
         if (uri == null) return
         if (kind.animated) {
@@ -216,7 +217,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                 exportError = null
                 exportProgress = AnimationExportProgress(AnimationExportStage.RENDERING, 0, 0, 1, doc.width, doc.height, doc.frameRate.toInt().coerceAtLeast(1), output)
                 runCatching {
-                    AnimationExporter.export(context, snapshot, output, uri, pendingAnimationSettings) { progress -> exportProgress = progress }
+                    AnimationExporter.export(context, snapshot, output, uri, selectedAnimationSettings) { progress -> exportProgress = progress }
                 }.onSuccess { result ->
                     exportProgress = null
                     Toast.makeText(context, if (lang == Lang.FA) "خروجی ${kind.ext.uppercase()} ذخیره شد · ${result.frames} فریم" else "${kind.ext.uppercase()} exported · ${result.frames} frames", Toast.LENGTH_LONG).show()
