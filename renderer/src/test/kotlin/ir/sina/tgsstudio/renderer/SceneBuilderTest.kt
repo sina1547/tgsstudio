@@ -97,7 +97,7 @@ class SceneBuilderTest {
 
     @Test fun mergePathsModeOneKeepsAllPathsInOnePaintOperation() {
         val merge = """{"ty":"mm","mm":1}"""
-        val scene = SceneBuilder(doc("[${shapeLayer(1, \"L\", ks(), group(rect, rect, merge, fill, tr))}]")).build(0.0)
+        val scene = SceneBuilder(doc("[${shapeLayer(1, "L", ks(), group(rect, rect, merge, fill, tr))}]")).build(0.0)
 
         assertTrue(scene.unsupported.isEmpty())
         assertEquals(1, scene.layers.single().items.size)
@@ -106,10 +106,11 @@ class SceneBuilderTest {
 
     @Test fun booleanMergePathsModesRemainUnsupported() {
         val merge = """{"ty":"mm","mm":2}"""
-        val scene = SceneBuilder(doc("[${shapeLayer(1, \"L\", ks(), group(rect, rect, merge, fill, tr))}]")).build(0.0)
+        val scene = SceneBuilder(doc("[${shapeLayer(1, "L", ks(), group(rect, rect, merge, fill, tr))}]")).build(0.0)
 
         assertTrue("merge paths mode 2" in scene.unsupported)
     }
+
     @Test fun trimAppliesToPathsAboveIt() {
         val line = """{"ty":"sh","ks":${p("""{"c":false,"i":[[0,0],[0,0]],"o":[[0,0],[0,0]],"v":[[0,0],[100,0]]}""")}}"""
         val trim = """{"ty":"tm","s":${p("0")},"e":${p("50")},"o":${p("0")},"m":1}"""
