@@ -45,16 +45,24 @@ class Mp4EncoderPolicyTest {
     }
     @Test
     fun libx264UsesHighQualityAnimationTuning() {
-        val args = mp4QualityArguments("libx264")
+        val args = mp4QualityArguments("libx264", 15)
         assertTrue(args.containsAll(listOf("-crf", "15", "-preset", "medium", "-tune", "animation")))
         assertFalse(args.contains("baseline"))
         assertFalse(args.contains("-level:v"))
     }
 
     @Test
-    fun otherH264EncodersUseHigherBitrate() {
-        assertTrue(mp4QualityArguments("libopenh264").containsAll(listOf("-b:v", "12M")))
-        assertTrue(mp4QualityArguments("h264_mediacodec").containsAll(listOf("-b:v", "12M")))
+    fun otherH264EncodersUseQualityDependentBitrate() {
+        assertTrue(mp4QualityArguments("libopenh264", 18).contains("-b:v"))
+        assertTrue(mp4QualityArguments("h264_mediacodec", 18).contains("-b:v"))
+    }
+
+    @Test
+    fun h265UsesOnlyHevcEncodersAndWritesHvc1Tag() {
+        val listing = " V..... libx265             libx265 H.265 / HEVC"
+        assertEquals(listOf("libx265"), selectMp4EncoderCandidates(listing, true, "h265"))
+        assertTrue(mp4QualityArguments("libx265", 20).containsAll(listOf("-crf", "20", "-tag:v", "hvc1")))
+        assertTrue(selectMp4EncoderCandidates("", false, "h265").isEmpty())
     }
 
 }
