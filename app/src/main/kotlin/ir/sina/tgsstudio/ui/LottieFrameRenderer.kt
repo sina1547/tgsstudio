@@ -11,6 +11,7 @@ import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.document.json.JsonWriter
 import ir.sina.tgsstudio.document.json.JsonArr
 import ir.sina.tgsstudio.document.json.JsonValue
+import ir.sina.tgsstudio.document.json.JsonParser
 import ir.sina.tgsstudio.document.json.deepCopy
 import java.io.Closeable
 
@@ -60,9 +61,7 @@ internal class LottieFrameRenderer(
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         if (background != null) canvas.drawColor(background)
-        val span = (document.outPoint - document.inPoint).coerceAtLeast(1.0)
-        drawable.progress = ((frame - document.inPoint) / span).toFloat().coerceIn(0f, 1f)
-        drawable.draw(canvas)
+        // Use the source composition frame directly. Progress is relative to the parsed\n        // composition duration and can drift when Telegram TGS has a non-zero in-point.\n        drawable.setFrame(frame.toInt().coerceIn(document.inPoint.toInt(), (document.outPoint - 1.0).toInt().coerceAtLeast(document.inPoint.toInt())))\n        drawable.draw(canvas)
         return bitmap
     }
 
@@ -136,6 +135,16 @@ internal fun sanitizeLottieExportRoot(root: ir.sina.tgsstudio.document.json.Json
                     val raw = layer as? ir.sina.tgsstudio.document.json.JsonObj
                     raw?.int("ty") == 6
                 }
+                // Some Telegram TGS exporters emit an empty `ks` object for parented
+                // artwork layers. Lottie requires the standard transform properties;
+                // an empty transform is semantically the identity transform. Normalize
+                // only the render copy so the editable source JSON remains lossless.
+                value.arr("layers")?.items?.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()?.forEach { layer ->
+                    val transform = layer.obj("ks")
+                    if (transform == null || transform.fields.isEmpty()) {
+                        layer["ks"] = defaultLayerTransform()
+                    }
+                }
                 value.fields.values.toList().forEach(::clean)
             }
             is JsonArr -> value.items.toList().forEach(::clean)
@@ -145,3 +154,6 @@ internal fun sanitizeLottieExportRoot(root: ir.sina.tgsstudio.document.json.Json
     clean(copy)
     return copy
 }
+
+private fun defaultLayerTransform(): ir.sina.tgsstudio.document.json.JsonObj =
+    JsonParser.parse("""{\"o\":{\"a\":0,\"k\":100},\"r\":{\"a\":0,\"k\":0},\"p\":{\"a\":0,\"k\":[0,0,0]},\"a\":{\"a\":0,\"k\":[0,0,0]},\"s\":{\"a\":0,\"k\":[100,100,100]}}""") as ir.sina.tgsstudio.document.json.JsonObj
