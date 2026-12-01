@@ -122,7 +122,10 @@ object AnimationExporter {
                     try {
                         renderFrame(scene, width, height, background, doc.width, doc.height).let { candidate ->
                             if (hasVisiblePixels(candidate, background)) candidate
-                            else candidate.also { it.recycle() }.let { null }
+                            else {
+                                candidate.recycle()
+                                null
+                            }
                         }
                     } catch (failure: Exception) {
                         nativeFailure = failure
