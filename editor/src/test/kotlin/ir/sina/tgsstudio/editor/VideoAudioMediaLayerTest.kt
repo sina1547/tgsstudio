@@ -41,6 +41,7 @@ class VideoAudioMediaLayerTest {
         val outerLayer = host.doc.root.arr("layers")!!.items.filterIsInstance<JsonObj>().first()
         assertTrue(outerLayer.string("refId")?.startsWith("import_") == true)
         val scene = host.scene()
+        assertTrue(scene.unsupported.isEmpty(), "Imported TGS precomps must be supported by the native recursive scene renderer")
         assertTrue(scene.layers.any { it.children.isNotEmpty() })
     }
 

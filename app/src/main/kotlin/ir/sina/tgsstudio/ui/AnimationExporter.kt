@@ -105,9 +105,6 @@ object AnimationExporter {
         try {
             report(AnimationExportStage.RENDERING, 0)
             val builder = SceneBuilder(doc)
-            // Imported TGS compositions are nested precomps. Render those with Airbnb Lottie's
-            // reference implementation so no valid Lottie feature is silently lost by our native scene renderer.
-            val importedTgs = doc.layers.any { it.type == LayerType.PRECOMP && it.refId?.startsWith("import_") == true }
             val mp4Background = documentBackground(doc)
             val audioTracks = readAudioTracks(doc)
             var expectsAlpha = false
@@ -115,7 +112,7 @@ object AnimationExporter {
                 val frame = (doc.inPoint + index * sourceFps / fps).coerceAtMost(doc.outPoint - 0.0001)
                 val scene = builder.build(frame)
                 val background = if (output == AnimationOutput.MP4) mp4Background else null
-                val image = if (scene.unsupported.isEmpty() && !importedTgs) {
+                val image = if (scene.unsupported.isEmpty()) {
                     renderFrame(scene, width, height, background, doc.width, doc.height)
                 } else {
                     val renderer = fallbackRenderer ?: LottieFrameRenderer(doc, width, height).also { fallbackRenderer = it }
