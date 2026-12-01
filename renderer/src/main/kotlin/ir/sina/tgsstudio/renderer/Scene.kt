@@ -58,3 +58,19 @@ class SceneLayer(
 )
 
 class Scene(val width: Int, val height: Int, val layers: List<SceneLayer>, val unsupported: Set<String>)
+
+
+/**
+ * True when a scene contains something the renderer can actually paint.
+ * Empty precomposition wrappers and null-only scenes are not drawable content.
+ */
+fun Scene.hasDrawableContent(): Boolean {
+    fun SceneLayer.hasContent(): Boolean =
+        items.isNotEmpty() ||
+            imageData != null ||
+            videoPath != null ||
+            children.any { it.hasContent() } ||
+            (matte?.layer?.hasContent() == true)
+
+    return layers.any { it.hasContent() }
+}
