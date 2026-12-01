@@ -114,12 +114,22 @@ fun EditorCanvas(state: EditorState, modifier: Modifier = Modifier) {
         } else if (renderer == null) {
             value = null
         } else {
+            var transparentFrameReported = false
             snapshotFlow { state.frame }.collect { targetFrame ->
                 try {
-                    val rendered = withContext(Dispatchers.Default) {
-                        renderer.render(targetFrame, null).asImageBitmap()
+                    val bitmap = withContext(Dispatchers.Default) {
+                        renderer.render(targetFrame, null)
                     }
-                    value = rendered
+                    if (!hasVisiblePixels(bitmap, null)) {
+                        if (!transparentFrameReported) {
+                            Log.w("TGSCanvasPreview", "Lottie returned a fully transparent frame at frame=$targetFrame; layers=${state.session.doc.layers.size}, assets=${state.session.doc.root.arr("assets")?.items?.size ?: 0}")
+                            state.message = if (state.isFa) "رندرر Lottie اجرا شد، اما فریم کاملاً شفاف است." else "Lottie rendered a fully transparent frame."
+                            transparentFrameReported = true
+                        }
+                    } else {
+                        transparentFrameReported = false
+                    }
+                    value = bitmap.asImageBitmap()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
