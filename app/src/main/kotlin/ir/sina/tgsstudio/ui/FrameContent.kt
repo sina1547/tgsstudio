@@ -48,3 +48,15 @@ internal fun requiresLottieRendererForImportedTgs(document: LottieDocument): Boo
     document.root.int("tgs") == 1 || document.layers.any { layer ->
         layer.type == LayerType.PRECOMP
     }
+
+/**
+ * Keep ordinary TGS vector layers on the native canvas renderer. Use Lottie for
+ * precompositions or constructs the native scene renderer explicitly reports unsupported.
+ * The broader imported-TGS predicate above remains unchanged for export fallback.
+ */
+internal fun requiresLottieRendererForCanvasPreview(
+    document: LottieDocument,
+    hasUnsupportedSceneContent: Boolean,
+): Boolean = hasUnsupportedSceneContent || document.layers.any { layer ->
+    layer.type == LayerType.PRECOMP
+}
