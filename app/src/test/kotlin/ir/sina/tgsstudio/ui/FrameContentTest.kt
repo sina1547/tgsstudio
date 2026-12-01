@@ -2,6 +2,9 @@ package ir.sina.tgsstudio.ui
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import ir.sina.tgsstudio.document.LottieDocument
+import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonParser
 import org.junit.Test
 
 class FrameContentTest {
@@ -23,4 +26,25 @@ class FrameContentTest {
         assertFalse(hasVisiblePixels(intArrayOf(), 0, null))
         assertFalse(hasVisiblePixels(intArrayOf(0xffffffff.toInt()), 0, null))
     }
+
+    @Test
+    fun importedTgsPrecompositionsUseTheLottieRenderer() {
+        val imported = LottieDocument(
+            JsonParser.parse(
+                """{"v":"5.7.4","fr":60,"ip":0,"op":60,"w":512,"h":512,
+                   "layers":[{"ty":0,"ind":1,"nm":"Imported TGS","refId":"import_abcd_composition",
+                     "ip":0,"op":60,"st":0}]}"""
+            ) as JsonObj
+        )
+        val nativeProject = LottieDocument(
+            JsonParser.parse(
+                """{"v":"5.7.4","fr":60,"ip":0,"op":60,"w":512,"h":512,
+                   "layers":[{"ty":4,"ind":1,"nm":"Native shape","ip":0,"op":60}]}"""
+            ) as JsonObj
+        )
+
+        assertTrue(requiresLottieRendererForImportedTgs(imported))
+        assertFalse(requiresLottieRendererForImportedTgs(nativeProject))
+    }
+
 }
