@@ -247,6 +247,11 @@ object AnimationExporter {
                 val encoders = FFmpegKit.executeWithArguments(arrayOf("-hide_banner", "-encoders"))
                 selectMp4EncoderCandidates(encoders.output.orEmpty(), ReturnCode.isSuccess(encoders.returnCode), options.mp4Codec)
             } else listOf(null)
+            if (output == AnimationOutput.MP4 && options.mp4Codec == "h265") {
+                check(encoderCandidates.isNotEmpty()) {
+                    "H.265/HEVC was selected, but this FFmpeg runtime exposes no HEVC encoder (libx265 or hevc_mediacodec). H.264 remains available as a separate choice."
+                }
+            }
             val failures = mutableListOf<String>()
             var verified = false
             val webmVariants = if (output == AnimationOutput.WEBM && options.webmTargetBytes > 0) {
