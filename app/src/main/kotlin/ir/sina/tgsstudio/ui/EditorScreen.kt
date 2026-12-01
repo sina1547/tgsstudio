@@ -583,10 +583,10 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     }
 
     exportProgress?.let { progress ->
-        fun timeLabel(ms: Long?): String = ms?.let {
+        val timeLabel = progress.remainingMs?.let {
             val seconds = (it / 1000L).coerceAtLeast(0L)
             "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
-        } ?: tr("Calculating…", "در حال محاسبه…")
+        } ?: if (lang == Lang.FA) "در حال محاسبه…" else "Calculating…"
         val stageLabel = when (progress.stage) {
             AnimationExportStage.RENDERING -> tr("Rendering frames", "رندر فریم‌ها")
             AnimationExportStage.ENCODING -> tr("Encoding media", "کدگذاری رسانه")
@@ -614,7 +614,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("Estimated time left", "زمان باقی‌مانده"), color = StudioColors.TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                        Text(timeLabel(progress.remainingMs), color = StudioColors.TextPrimary, fontSize = 13.sp)
+                        Text(timeLabel, color = StudioColors.TextPrimary, fontSize = 13.sp)
                     }
                     if (progress.outputBytes > 0L) Text(tr("Current file size: ${"%.2f".format(progress.outputBytes / 1048576.0)} MB", "حجم فعلی فایل: ${"%.2f".format(progress.outputBytes / 1048576.0)} مگابایت"), color = StudioColors.TextMuted, fontSize = 11.sp)
                 }
