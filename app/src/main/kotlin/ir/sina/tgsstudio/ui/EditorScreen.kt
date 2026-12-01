@@ -35,6 +35,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -173,6 +174,8 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     val doc = state.session.doc
     val exportScope = rememberCoroutineScope()
     var showExport by remember { mutableStateOf(false) }
+    var showMediaChooser by remember { mutableStateOf(false) }
+    var exportProgress by remember { mutableStateOf<AnimationExportProgress?>(null) }
     var showText by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
     var showLeave by remember { mutableStateOf(false) }
@@ -204,13 +207,16 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                 else -> error("Not an animation format")
             }
             exportScope.launch {
-                runCatching { AnimationExporter.export(context, snapshot, output, uri) }
-                    .onSuccess { result ->
-                        Toast.makeText(context, if (lang == Lang.FA) "خروجی ${kind.ext.uppercase()} ذخیره شد · ${result.frames} فریم" else "${kind.ext.uppercase()} exported · ${result.frames} frames", Toast.LENGTH_LONG).show()
-                    }
-                    .onFailure { error ->
-                        Toast.makeText(context, (if (lang == Lang.FA) "خروجی ناموفق بود: " else "Export failed: ") + describeMediaFailure(error), Toast.LENGTH_LONG).show()
-                    }
+                exportProgress = AnimationExportProgress(AnimationExportStage.RENDERING, 0, 0, 1, doc.width, doc.height, doc.frameRate.toInt().coerceAtLeast(1), output)
+                runCatching {
+                    AnimationExporter.export(context, snapshot, output, uri) { progress -> exportProgress = progress }
+                }.onSuccess { result ->
+                    exportProgress = null
+                    Toast.makeText(context, if (lang == Lang.FA) "خروجی ${kind.ext.uppercase()} ذخیره شد · ${result.frames} فریم" else "${kind.ext.uppercase()} exported · ${result.frames} frames", Toast.LENGTH_LONG).show()
+                }.onFailure { error ->
+                    exportProgress = null
+                    Toast.makeText(context, (if (lang == Lang.FA) "خروجی ناموفق بود: " else "Export failed: ") + describeMediaFailure(error), Toast.LENGTH_LONG).show()
+                }
             }
             return
         }
@@ -358,7 +364,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                             state.act { addVideoAsset(name, imported.path, imported.width, imported.height, imported.posterBase64, imported.durationUs) }
                                 ?: error("Could not add video layer")
                             if (imported.hasAudio) {
-                                state.act { addAudioTrack(name + " audio", imported.path, imported.durationUs) }
+                                state.act { addAudioTrack(name.substringBeforeLast('.', name) + " · Audio", imported.path, imported.durationUs) }
                                     ?: error("Could not add the video's audio track")
                                 audioImported++
                             }
@@ -469,7 +475,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         Column(Modifier.fillMaxSize()) {
             if (!state.previewMode) Ltr { TopBar(state, { if (state.dirty) showLeave = true else onExit() }, ::save, { showExport = true }, { menu = true }, menu, { menu = false }, { state.previewMode = true }, { showRename = true }, { showCanvasSize = true }) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                CanvasArea(state, { showText = true }, { mediaPicker.launch(arrayOf("image/svg+xml", "image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm", "audio/mpeg", "application/gzip", "application/json", "*/*")) })
+                CanvasArea(state, { showText = true }, { showMediaChooser = true })
 
                 state.message?.let { m ->
                     Text(m, color = Color.White, fontSize = 13.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp, start = 12.dp, end = 12.dp).clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelHigh).padding(horizontal = 14.dp, vertical = 8.dp))
@@ -550,6 +556,64 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                     Text(tr("Cancel", "انصراف"), color = StudioColors.TextMuted)
                 }
             },
+        )
+    }
+
+    if (showMediaChooser) {
+        AlertDialog(
+            onDismissRequest = { showMediaChooser = false },
+            containerColor = StudioColors.Panel,
+            title = { Text(tr("Import media", "وارد کردن رسانه"), color = StudioColors.TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(tr("Choose what you want to import. The file browser will then show matching files.", "نوع فایل موردنظر را انتخاب کنید؛ سپس فایل‌گزین گوشی فایل‌های مرتبط را نشان می‌دهد."), color = StudioColors.TextMuted, fontSize = 12.sp)
+                    TextButton(onClick = { showMediaChooser = false; mediaPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) }) { Text(tr("Still images · PNG / JPG / WebP", "تصویر ثابت · PNG / JPG / WebP"), color = StudioColors.TextPrimary) }
+                    TextButton(onClick = { showMediaChooser = false; mediaPicker.launch(arrayOf("image/svg+xml", "image/svg", "application/xml", "text/xml")) }) { Text(tr("Vector · SVG", "وکتور · SVG"), color = StudioColors.TextPrimary) }
+                    TextButton(onClick = { showMediaChooser = false; mediaPicker.launch(arrayOf("video/mp4", "video/webm")) }) { Text(tr("Video · MP4 / WebM", "ویدئو · MP4 / WebM"), color = StudioColors.TextPrimary) }
+                    TextButton(onClick = { showMediaChooser = false; mediaPicker.launch(arrayOf("audio/mpeg")) }) { Text(tr("Audio · MP3", "صدا · MP3"), color = StudioColors.TextPrimary) }
+                    TextButton(onClick = { showMediaChooser = false; mediaPicker.launch(arrayOf("image/gif", "image/webp")) }) { Text(tr("Animated image · GIF / WebP", "تصویر متحرک · GIF / WebP"), color = StudioColors.TextPrimary) }
+                    TextButton(onClick = { showMediaChooser = false; mediaPicker.launch(arrayOf("application/gzip", "application/json", "application/octet-stream", "*/*")) }) { Text(tr("Animation · TGS / Lottie JSON", "انیمیشن · TGS / Lottie JSON"), color = StudioColors.TextPrimary) }
+                    TextButton(onClick = { showMediaChooser = false; mediaPicker.launch(arrayOf("image/svg+xml", "image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm", "audio/mpeg", "application/gzip", "application/json", "*/*")) }) { Text(tr("All supported media", "همه رسانه‌های پشتیبانی‌شده"), color = StudioColors.Accent) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showMediaChooser = false }) { Text(tr("Close", "بستن"), color = StudioColors.TextMuted) } },
+        )
+    }
+
+    exportProgress?.let { progress ->
+        fun timeLabel(ms: Long?): String = ms?.let {
+            val seconds = (it / 1000L).coerceAtLeast(0L)
+            "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+        } ?: tr("Calculating…", "در حال محاسبه…")
+        val stageLabel = when (progress.stage) {
+            AnimationExportStage.RENDERING -> tr("Rendering frames", "رندر فریم‌ها")
+            AnimationExportStage.ENCODING -> tr("Encoding media", "کدگذاری رسانه")
+            AnimationExportStage.VERIFYING -> tr("Verifying output", "بررسی فایل خروجی")
+            AnimationExportStage.SAVING -> tr("Saving file", "ذخیره فایل")
+            AnimationExportStage.COMPLETE -> tr("Completed", "تکمیل شد")
+        }
+        AlertDialog(
+            onDismissRequest = {},
+            containerColor = StudioColors.Panel,
+            title = { Text(tr("Export in progress", "در حال خروجی گرفتن"), color = StudioColors.TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stageLabel, color = StudioColors.TextPrimary, modifier = Modifier.weight(1f))
+                        Text("${progress.percent}%", color = StudioColors.Accent, fontSize = 17.sp)
+                    }
+                    LinearProgressIndicator(progress = progress.percent / 100f, modifier = Modifier.fillMaxWidth())
+                    Text(tr("File: ${state.projectName}.${progress.format.name.lowercase()}", "فایل: ${state.projectName}.${progress.format.name.lowercase()}"), color = StudioColors.TextMuted, fontSize = 12.sp)
+                    Text(tr("Format: ${progress.format.name} · ${progress.width} × ${progress.height} px · ${progress.fps} fps", "فرمت: ${progress.format.name} · ${progress.width} × ${progress.height} پیکسل · ${progress.fps} فریم"), color = StudioColors.TextMuted, fontSize = 12.sp)
+                    Text(tr("Frames: ${progress.completedFrames} / ${progress.totalFrames}", "فریم‌ها: ${progress.completedFrames} / ${progress.totalFrames}"), color = StudioColors.TextMuted, fontSize = 12.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("Estimated time left", "زمان باقی‌مانده"), color = StudioColors.TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text(timeLabel(progress.remainingMs), color = StudioColors.TextPrimary, fontSize = 13.sp)
+                    }
+                    if (progress.outputBytes > 0L) Text(tr("Current file size: ${"%.2f".format(progress.outputBytes / 1048576.0)} MB", "حجم فعلی فایل: ${"%.2f".format(progress.outputBytes / 1048576.0)} مگابایت"), color = StudioColors.TextMuted, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {},
         )
     }
 
