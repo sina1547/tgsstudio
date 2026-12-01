@@ -590,19 +590,7 @@ object AnimationExporter {
                 val codec = mp4Codec ?: error("An MP4 encoder was not selected.")
                 common += listOf("-c:v", codec, "-pix_fmt", "yuv420p", "-r", fps.toString())
                 common += listOf("-vf", "format=yuv420p", "-fps_mode", "cfr")
-                when (codec) {
-                    "libx264" -> common += listOf(
-                        "-preset", "medium", "-crf", "15", "-tune", "animation",
-                        "-profile:v", "high",
-                    )
-                    "libopenh264" -> common += listOf(
-                        "-b:v", "12M", "-maxrate", "16M", "-bufsize", "24M", "-profile:v", "high",
-                    )
-                    "h264_mediacodec" -> common += listOf(
-                        "-b:v", "12M", "-maxrate", "16M", "-bufsize", "24M",
-                    )
-                    else -> common += listOf("-q:v", "3")
-                }
+                common += mp4QualityArguments(codec)
                 if (codec != "mpeg4") common += listOf("-tag:v", "avc1")
                 if (audioEnabled) common += listOf("-c:a", "aac", "-b:a", "192k")
                 common += listOf(
