@@ -35,6 +35,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -84,7 +85,9 @@ object AnimationExporter {
         val frameCount = ceil(duration * fps).toInt().coerceAtLeast(1)
         require(frameCount <= MAX_FRAMES) { "Animation is too long for on-device export ($frameCount frames; limit $MAX_FRAMES)." }
 
-        val fit = minOf(1.0, MAX_EDGE.toDouble() / maxOf(doc.width, doc.height))
+        val fit = if (output == AnimationOutput.MP4) {
+            mp4RenderScale(doc.width, doc.height, MAX_EDGE)
+        } else minOf(1.0, MAX_EDGE.toDouble() / maxOf(doc.width, doc.height))
         var width = (doc.width * fit).roundToInt().coerceAtLeast(2)
         var height = (doc.height * fit).roundToInt().coerceAtLeast(2)
         if (width % 2 != 0) width--
@@ -265,13 +268,31 @@ object AnimationExporter {
             check(copied.length() == encoded.length()) {
                 "The saved ${output.name} file is incomplete: expected ${encoded.length()} bytes, found ${copied.length()}."
             }
-            verifyOutput(copied, output, expectsAlpha, frameCount)
+            // The encoded temporary file has already passed the complete format/decode checks.
+            // Verify the document-provider copy byte-for-byte instead of decoding every frame a
+            // second time (the old duplicate GIF decode kept exports apparently frozen at 89%).
+            check(sha256(copied) == sha256(encoded)) {
+                "The saved ${output.name} file differs from the fully verified encoded output."
+            }
             report(AnimationExportStage.COMPLETE, 100, frameCount, copied.length())
             AnimationExportResult(copied.length(), frameCount, width, height, fps)
         } finally {
             fallbackRenderer?.close()
             workDir.deleteRecursively()
         }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { value -> "%02x".format(value.toInt() and 0xff) }
     }
 
     private suspend fun executeWithProgress(

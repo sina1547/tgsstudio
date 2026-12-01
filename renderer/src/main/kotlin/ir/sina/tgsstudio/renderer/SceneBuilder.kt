@@ -210,7 +210,14 @@ class SceneBuilder(private val doc: LottieDocument) {
                     if (radius > 0.0) paths = paths.map { it.rounded(radius) }
                 }
                 ShapeKind.REPEATER -> unsupported += "repeater"
-                ShapeKind.MERGE -> unsupported += "merge paths"
+                ShapeKind.MERGE -> {
+                    // Lottie Merge (mm=1) concatenates the preceding paths into one paint
+                    // operation. SceneDrawer already submits those contours as one Compose Path,
+                    // so this mode is natively representable. Boolean modes still require a
+                    // geometric Path.op implementation and must stay on the Lottie renderer.
+                    val mode = raw.int("mm") ?: 1
+                    if (mode != 1) unsupported += "merge paths mode $mode"
+                }
                 ShapeKind.UNKNOWN -> unsupported += "shape type \"${item.typeCode}\""
             }
         }
