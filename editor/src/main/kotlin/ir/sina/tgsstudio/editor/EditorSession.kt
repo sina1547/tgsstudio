@@ -46,6 +46,22 @@ class EditorSession(val doc: LottieDocument) {
         private set
     /** Layers the user locked in the panel. Session-only (Lottie has no lock flag): keyed by scope and `ind`. */
     val locked = HashSet<Pair<String?, Int>>()
+    /** Temporary, non-destructive solo visibility for composition-level timeline layers. */
+    var soloLayers: Set<LayerRef> = emptySet()
+        private set
+
+    fun toggleSolo(ref: LayerRef) {
+        if (index.layerRaw(ref) == null) return
+        soloLayers = if (ref in soloLayers) soloLayers - ref else soloLayers + ref
+        touch()
+    }
+
+    fun clearSolo() {
+        if (soloLayers.isNotEmpty()) {
+            soloLayers = emptySet()
+            touch()
+        }
+    }
 
     private data class LayerClipboard(val scope: String?, val rootOffset: Int, val layers: List<JsonObj>)
     private var layerClipboard: LayerClipboard? = null
@@ -109,7 +125,7 @@ class EditorSession(val doc: LottieDocument) {
         private set
     private fun touch() { revision++ }
 
-    fun scene(at: Double = frame): Scene = builder.build(at)
+    fun scene(at: Double = frame): Scene = builder.build(at, soloLayers)
 
     // ---- selection ---------------------------------------------------------------------------------
 

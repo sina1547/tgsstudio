@@ -21,16 +21,22 @@ class SceneBuilder(private val doc: LottieDocument) {
     private val unsupported = linkedSetOf<String>()
     private var assets: Map<String?, Precomp> = emptyMap()
 
-    fun build(frame: Double): Scene {
+    fun build(frame: Double, soloLayers: Set<LayerRef> = emptySet()): Scene {
         unsupported.clear()
         assets = doc.precomps.associateBy { it.id }
-        val layers = buildLayers(doc.layers, frame, depth = 0, scope = null)
+        val layers = buildLayers(doc.layers, frame, depth = 0, scope = null, soloLayers = soloLayers)
         return Scene(doc.width, doc.height, layers, unsupported.toSet())
     }
 
     // ---- layers ------------------------------------------------------------------------------
 
-    private fun buildLayers(layers: List<Layer>, frame: Double, depth: Int, scope: String?): List<SceneLayer> {
+    private fun buildLayers(
+        layers: List<Layer>,
+        frame: Double,
+        depth: Int,
+        scope: String?,
+        soloLayers: Set<LayerRef> = emptySet(),
+    ): List<SceneLayer> {
         if (depth > MAX_PRECOMP_DEPTH) { unsupported += "deeply nested precomps"; return emptyList() }
         fun matrixOf(l: Layer) = Transforms.layerFull(layers, l, frame)
 
@@ -38,6 +44,7 @@ class SceneBuilder(private val doc: LottieDocument) {
         // Bottom layer first, so later entries paint on top.
         for (idx in layers.indices.reversed()) {
             val l = layers[idx]
+            if (scope == null && soloLayers.isNotEmpty() && LayerRef(null, idx) !in soloLayers) continue
             if (l.raw.int("td") == 1 || l.hidden || frame < l.inPoint || frame >= l.outPoint) continue
             try {
                 val built = buildLayer(l, matrixOf(l), frame, depth, LayerRef(scope, idx))

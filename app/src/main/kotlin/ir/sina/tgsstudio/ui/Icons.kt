@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 enum class Ic {
     Back, Play, Pause, Prev, Next, Loop, Eye, EyeOff, Lock, Unlock, Undo, Redo, Save, Export, More, Preview,
     Select, Hand, Pen, Node, AddNode, DeleteNode, SmoothNode, CornerNode, Line, RoundedRect, Arc, Spiral, Rect, Ellipse, Star, Polygon, Text, Svg, Layers, Props, Timeline, Add,
-    Close, Plus, Minus, Trash, Copy, Group, Ungroup, Up, Down, Check, Diamond, Folder, Shape, NullLayer, Precomp, Fit, Split,
+    Close, Plus, Minus, Trash, Copy, Group, Ungroup, Up, Down, Check, Solo, Diamond, Folder, Shape, NullLayer, Precomp, Fit, Split,
     Chevron, ChevronDown, Settings, Info, Path, Key, Link, Draw, Eraser, Effects, Tools, Home, AudioWave, Video,
 }
 
@@ -94,6 +94,7 @@ private fun DrawScope.drawIcon(ic: Ic, c: Color, u: Float) {
         Ic.Up -> { path({ m(6f, 15f); l(12f, 8f); l(18f, 15f) }) }
         Ic.Down -> { path({ m(6f, 9f); l(12f, 16f); l(18f, 9f) }) }
         Ic.Check -> path({ m(5f, 13f); l(10f, 18f); l(19f, 7f) })
+        Ic.Solo -> { circle(12f, 12f, 8f); circle(12f, 12f, 3f, true) }
         Ic.Diamond -> path({ m(12f, 3f); l(21f, 12f); l(12f, 21f); l(3f, 12f); close() }, fill = true)
         Ic.Folder -> path({ m(3f, 7f); l(10f, 7f); l(12f, 9f); l(21f, 9f); l(21f, 19f); l(3f, 19f); close() })
         Ic.Shape -> { circle(9f, 9f, 5f); rect(11f, 11f, 9f, 9f) }

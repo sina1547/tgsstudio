@@ -70,7 +70,7 @@ import ir.sina.tgsstudio.editor.Spaces
 import kotlin.math.abs
 import kotlin.math.hypot
 
-private val LABEL_W = 104.dp
+private val LABEL_W = 128.dp
 private val ROW_H = 44.dp
 
 private fun timelineLayerLabel(doc: ir.sina.tgsstudio.document.LottieDocument, layer: ir.sina.tgsstudio.document.Layer, index: Int): String {
@@ -244,9 +244,17 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                         IconBtn(
                             if (layer.hidden) Ic.EyeOff else Ic.Eye,
                             { state.act { setHidden(LayerTarget(LayerRef(null, index)), !layer.hidden) } },
-                            size = 32.dp,
-                            iconSize = 18.dp,
-                            tint = if (layer.hidden) StudioColors.TextMuted else StudioColors.TextMuted,
+                            size = 30.dp,
+                            iconSize = 17.dp,
+                            tint = StudioColors.TextMuted,
+                        )
+                        val solo = LayerRef(null, index) in state.session.soloLayers
+                        IconBtn(
+                            Ic.Solo,
+                            { state.act { toggleSolo(LayerRef(null, index)) } },
+                            size = 24.dp,
+                            iconSize = 15.dp,
+                            tint = if (solo) StudioColors.Accent else StudioColors.TextMuted,
                         )
                         Box(
                             Modifier.padding(start = 2.dp, end = 5.dp).width(4.dp).height(20.dp)

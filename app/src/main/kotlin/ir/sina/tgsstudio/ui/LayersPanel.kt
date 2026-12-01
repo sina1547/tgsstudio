@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -108,6 +110,20 @@ private fun buildRows(state: EditorState, expanded: Set<String>): List<LayerRow>
     return rows
 }
 
+/** Every actual layer in the root composition and its precompositions; shape groups are not layers. */
+private fun allLayerTargets(state: EditorState): List<Target> {
+    val targets = ArrayList<Target>()
+    state.session.doc.layers.indices.forEach { index ->
+        targets += LayerTarget(LayerRef(null, index))
+    }
+    state.session.doc.precomps.forEach { precomp ->
+        precomp.layers.indices.forEach { index ->
+            targets += LayerTarget(LayerRef(precomp.id, index))
+        }
+    }
+    return targets
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LayersPanel(state: EditorState, onReplacePathFromSvg: (ShapeRef) -> Unit = {}) {
@@ -132,6 +148,18 @@ fun LayersPanel(state: EditorState, onReplacePathFromSvg: (ShapeRef) -> Unit = {
             SmallButton(tr("Group", "گروه"), { handleResult(state, state.act { groupSelection() }) }, enabled = state.session.selection.count { it is ShapeTarget } >= 1)
             Spacer(Modifier.width(6.dp))
             IconBtn(Ic.Plus, { state.toolsDrawerOpen = true }, size = 38.dp, iconSize = 20.dp)
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            SmallButton(tr("Select all layers", "انتخاب همه لایه‌ها"), {
+                val targets = allLayerTargets(state)
+                state.act { select(targets) }
+            }, ic = Ic.Check)
+            SmallButton(tr("Deselect all", "لغو انتخاب همه"), {
+                state.act { clearSelection() }
+            }, enabled = state.session.selection.isNotEmpty())
         }
         if (rows.isEmpty()) Text(tr("No layers yet. Open the left tools menu to add an object.", "هنوز لایه‌ای نیست. از منوی ابزار سمت چپ یک آبجکت اضافه کنید."), color = StudioColors.TextMuted, modifier = Modifier.padding(16.dp))
         LazyColumn(Modifier.fillMaxWidth()) {

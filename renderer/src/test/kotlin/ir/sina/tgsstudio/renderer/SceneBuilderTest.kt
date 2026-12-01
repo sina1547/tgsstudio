@@ -1,6 +1,7 @@
 package ir.sina.tgsstudio.renderer
 
 import ir.sina.tgsstudio.document.LottieDocument
+import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.document.json.JsonParser
 import kotlin.test.Test
@@ -59,6 +60,29 @@ class SceneBuilderTest {
     @Test fun bottomLayerPaintsFirst() {
         val a = shapeLayer(1, "top", ks(), group(rect, fill, tr)); val b = shapeLayer(2, "bottom", ks(), group(rect, fill, tr))
         assertEquals(listOf("bottom", "top"), SceneBuilder(doc("[$a,$b]")).build(0.0).layers.map { it.name })
+    }
+
+    @Test fun soloShowsOnlySelectedRootLayersWithoutChangingDocumentVisibility() {
+        val a = shapeLayer(1, "first", ks(), group(rect, fill, tr))
+        val b = shapeLayer(2, "second", ks(), group(rect, fill, tr))
+        val c = shapeLayer(3, "third", ks(), group(rect, fill, tr))
+        val d = doc("[$a,$b,$c]")
+        val builder = SceneBuilder(d)
+
+        val solo = builder.build(0.0, setOf(LayerRef(null, 1)))
+
+        assertEquals(listOf("second"), solo.layers.map { it.name })
+        assertEquals(listOf("third", "second", "first"), builder.build(0.0).layers.map { it.name })
+        assertTrue(d.layers.none { it.hidden })
+    }
+
+    @Test fun soloSupportsMoreThanOneSelectedRootLayer() {
+        val a = shapeLayer(1, "first", ks(), group(rect, fill, tr))
+        val b = shapeLayer(2, "second", ks(), group(rect, fill, tr))
+        val c = shapeLayer(3, "third", ks(), group(rect, fill, tr))
+        val solo = SceneBuilder(doc("[$a,$b,$c]")).build(0.0, setOf(LayerRef(null, 0), LayerRef(null, 2)))
+
+        assertEquals(setOf("first", "third"), solo.layers.map { it.name }.toSet())
     }
 
     @Test fun precompUsesLocalTimeAndKeepsRefs() {
