@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.sina.tgsstudio.document.LayerRef
+import ir.sina.tgsstudio.document.LayerType
 import ir.sina.tgsstudio.editor.Easing
 import ir.sina.tgsstudio.editor.LayerTarget
 import ir.sina.tgsstudio.editor.LayerTiming
@@ -71,6 +72,31 @@ import kotlin.math.hypot
 
 private val LABEL_W = 104.dp
 private val ROW_H = 44.dp
+
+private fun timelineLayerLabel(doc: ir.sina.tgsstudio.document.LottieDocument, layer: ir.sina.tgsstudio.document.Layer, index: Int): String {
+    val base = layer.name.ifBlank { "Layer ${index + 1}" }
+    val asset = doc.root.arr("assets")?.items
+        ?.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
+        ?.firstOrNull { it.string("id") == layer.refId }
+    val isVideo = layer.type == LayerType.IMAGE && !asset?.string("sinaVideoPath").isNullOrBlank()
+    return when {
+        layer.type == LayerType.AUDIO && !base.contains("audio", ignoreCase = true) -> "$base · Audio"
+        isVideo && !base.contains("video", ignoreCase = true) -> "$base · Video"
+        else -> base
+    }
+}
+
+private fun timelineLayerIcon(doc: ir.sina.tgsstudio.document.LottieDocument, layer: ir.sina.tgsstudio.document.Layer): Ic {
+    if (layer.type == LayerType.AUDIO) return Ic.AudioWave
+    if (layer.type == LayerType.IMAGE) {
+        val asset = doc.root.arr("assets")?.items
+            ?.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
+            ?.firstOrNull { it.string("id") == layer.refId }
+        if (!asset?.string("sinaVideoPath").isNullOrBlank()) return Ic.Video
+        return Ic.Svg
+    }
+    return Ic.Layers
+}
 
 /** Time-based editor for the keyframes of the selected element. Frames run left to right in both languages. */
 @Composable
@@ -226,8 +252,14 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                             Modifier.padding(start = 2.dp, end = 5.dp).width(4.dp).height(20.dp)
                                 .clip(RoundedCornerShape(3.dp)).background(layerTrackColor(index))
                         )
+                        Icon(
+                            timelineLayerIcon(doc, layer),
+                            if (selected) StudioColors.Accent else StudioColors.TextMuted,
+                            14.dp,
+                            Modifier.padding(end = 3.dp),
+                        )
                         Text(
-                            layer.name.ifBlank { "Layer ${index + 1}" },
+                            timelineLayerLabel(doc, layer, index),
                             color = if (selected) StudioColors.Accent else if (layer.hidden) StudioColors.TextMuted else StudioColors.TextPrimary,
                             fontSize = 11.sp,
                             maxLines = 1,
@@ -390,7 +422,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                             )
                             drawLine(Color.White.copy(alpha = 0.55f), Offset(x0 + 2f * density, top + 9f * density), Offset(x0 + 2f * density, top + rowPx - 9f * density), 2f * density)
                             drawLine(Color.White.copy(alpha = 0.55f), Offset(x1 - 2f * density, top + 9f * density), Offset(x1 - 2f * density, top + rowPx - 9f * density), 2f * density)
-                            val clipName = layer.name.ifBlank { "Layer ${index + 1}" }
+                            val clipName = timelineLayerLabel(doc, layer, index)
                             drawContext.canvas.nativeCanvas.save()
                             drawContext.canvas.nativeCanvas.clipRect(x0 + 6f * density, top + 3f * density, (x1 - 6f * density).coerceAtLeast(x0 + 6f * density), top + rowPx - 3f * density)
                             drawContext.canvas.nativeCanvas.drawText(clipName, x0 + 9f * density, top + rowPx * 0.64f, android.graphics.Paint(textPaint(density)).apply { color = android.graphics.Color.WHITE; textSize = 10f * density; typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD) })

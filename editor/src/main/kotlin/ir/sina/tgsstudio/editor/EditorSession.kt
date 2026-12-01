@@ -927,6 +927,14 @@ class EditorSession(val doc: LottieDocument) {
         return LayerTarget(ref).also { select(listOf(it)) }
     }
 
+    private fun mediaLayerDisplayName(name: String, fallback: String): String {
+        val clean = name.trim()
+        val dot = clean.lastIndexOf('.')
+        val suffix = clean.substringAfterLast('.', "")
+        val withoutExtension = if (dot > 0 && suffix.matches(Regex("[A-Za-z0-9]{1,5}"))) clean.substring(0, dot) else clean
+        return withoutExtension.ifBlank { fallback }
+    }
+
     /** Adds an audio file as a timeline row and retains its source for MP4/WebM muxing. */
     fun addAudioTrack(name: String, path: String, durationUs: Long): LayerTarget? {
         if (path.isBlank() || durationUs <= 0L) return null
@@ -940,7 +948,7 @@ class EditorSession(val doc: LottieDocument) {
         val end = (start + durationUs / 1_000_000.0 * doc.frameRate).coerceAtMost(doc.outPoint)
         val layer = JsonObj().apply {
             putInt("ddd", 0); putInt("ind", Creator.nextIndex(doc.root.arr("layers"))); putInt("ty", 6)
-            putString("nm", name.substringBeforeLast('.').ifBlank { "Audio" }); putInt("sr", 1); putString("refId", id)
+            putString("nm", mediaLayerDisplayName(name, "Audio")); putInt("sr", 1); putString("refId", id)
             this["ks"] = Creator.defaultKs(); putDouble("ip", start); putDouble("op", end); putInt("st", 0); putInt("bm", 0)
             putDouble("sinaStartFrame", start)
         }

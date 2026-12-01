@@ -57,6 +57,7 @@ private class LayerRow(val target: Target, val depth: Int, val name: String, val
 
 private fun buildRows(state: EditorState, expanded: Set<String>): List<LayerRow> {
     val doc = state.session.doc
+    val assetsById = doc.root.arr("assets")?.items.orEmpty().filterIsInstance<JsonObj>().associateBy { it.string("id") }
     val rows = ArrayList<LayerRow>()
     fun shapes(layer: LayerRef, items: List<ir.sina.tgsstudio.document.ShapeItem>, prefix: List<Int>, depth: Int) {
         items.forEachIndexed { i, s ->
@@ -76,9 +77,25 @@ private fun buildRows(state: EditorState, expanded: Set<String>): List<LayerRow>
             val i = list.indexOfFirst { it === l }
             val ref = LayerRef(scope, i)
             val key = "l:$scope:$i"
-            val icon = when (l.type) { LayerType.SHAPE -> Ic.Shape; LayerType.NULL -> Ic.NullLayer; LayerType.PRECOMP -> Ic.Precomp; else -> Ic.Layers }
+            val asset = assetsById[l.refId]
+            val isVideo = l.type == LayerType.IMAGE && !asset?.string("sinaVideoPath").isNullOrBlank()
+            val icon = when (l.type) {
+                LayerType.SHAPE -> Ic.Shape
+                LayerType.NULL -> Ic.NullLayer
+                LayerType.PRECOMP -> Ic.Precomp
+                LayerType.AUDIO -> Ic.AudioWave
+                LayerType.IMAGE -> if (isVideo) Ic.Video else Ic.Svg
+                LayerType.TEXT -> Ic.Text
+                else -> Ic.Layers
+            }
+            val baseName = l.name.ifBlank { "Layer ${l.index ?: i}" }
+            val displayName = when {
+                l.type == LayerType.AUDIO && !baseName.contains("audio", ignoreCase = true) -> "$baseName · Audio"
+                isVideo && !baseName.contains("video", ignoreCase = true) -> "$baseName · Video"
+                else -> baseName
+            }
             val expandable = node.children.isNotEmpty() || l.type == LayerType.SHAPE || l.type == LayerType.PRECOMP
-            rows += LayerRow(LayerTarget(ref), d, l.name.ifBlank { "Layer ${l.index ?: i}" }, icon, l.hidden, expandable, key)
+            rows += LayerRow(LayerTarget(ref), d, displayName, icon, l.hidden, expandable, key)
             if (key in expanded) {
                 node.children.forEach { emit(it, d + 1) }
                 if (l.type == LayerType.SHAPE) shapes(ref, l.shapes, emptyList(), d + 1)

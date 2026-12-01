@@ -19,7 +19,7 @@ enum class Ic {
     Back, Play, Pause, Prev, Next, Loop, Eye, EyeOff, Lock, Unlock, Undo, Redo, Save, Export, More, Preview,
     Select, Hand, Pen, Node, AddNode, DeleteNode, SmoothNode, CornerNode, Line, RoundedRect, Arc, Spiral, Rect, Ellipse, Star, Polygon, Text, Svg, Layers, Props, Timeline, Add,
     Close, Plus, Minus, Trash, Copy, Group, Ungroup, Up, Down, Check, Diamond, Folder, Shape, NullLayer, Precomp, Fit, Split,
-    Chevron, ChevronDown, Settings, Info, Path, Key, Link, Draw, Eraser, Effects, Tools, Home,
+    Chevron, ChevronDown, Settings, Info, Path, Key, Link, Draw, Eraser, Effects, Tools, Home, AudioWave, Video,
 }
 
 /** Icons are drawn on a 24-unit grid so the whole set shares one stroke style. */
@@ -112,5 +112,7 @@ private fun DrawScope.drawIcon(ic: Ic, c: Color, u: Float) {
         Ic.Effects -> path({ m(12f, 3f); l(14f, 10f); l(21f, 12f); l(14f, 14f); l(12f, 21f); l(10f, 14f); l(3f, 12f); l(10f, 10f); close() })
         Ic.Tools -> { line(4f, 6f, 20f, 6f); line(4f, 12f, 20f, 12f); line(4f, 18f, 20f, 18f); circle(9f, 6f, 2f, true); circle(15f, 12f, 2f, true); circle(7f, 18f, 2f, true) }
         Ic.Home -> path({ m(3f, 11f); l(12f, 3f); l(21f, 11f); m(6f, 9f); l(6f, 20f); l(18f, 20f); l(18f, 9f); m(10f, 20f); l(10f, 14f); l(14f, 14f); l(14f, 20f) })
+        Ic.AudioWave -> path({ m(2f, 12f); l(5f, 12f); l(7f, 7f); l(9f, 17f); l(12f, 4f); l(15f, 20f); l(17f, 9f); l(19f, 14f); l(22f, 14f) })
+        Ic.Video -> { rect(3f, 6f, 13f, 12f); path({ m(16f, 10f); l(21f, 7f); l(21f, 17f); l(16f, 14f) }) }
     }
 }
