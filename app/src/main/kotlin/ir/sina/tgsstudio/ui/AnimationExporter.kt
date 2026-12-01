@@ -115,9 +115,9 @@ object AnimationExporter {
                 val frame = (doc.inPoint + index * sourceFps / fps).coerceAtMost(doc.outPoint - 0.0001)
                 val scene = builder.build(frame)
                 val background = if (output == AnimationOutput.MP4) mp4Background else null
-                // A clean unsupported-feature report does not guarantee that Compose can draw every
-                // real-world TGS property. Try the native renderer first, but fall back to Airbnb Lottie
-                // if native drawing throws; otherwise one malformed native paint can abort every format.
+                // Imported TGS uses Airbnb Lottie first; native drawing is a second chance when
+                // Lottie parses a composition but returns an empty frame. Native projects keep their
+                // existing native-first path.
                 var nativeFailure: Exception? = null
                 val nativeImage = if (!preferLottieForImportedTgs && scene.unsupported.isEmpty() && scene.hasDrawableContent()) {
                     try {
@@ -143,7 +143,7 @@ object AnimationExporter {
                         renderer.render(frame, background)
                     }
                     val lottieImage = lottieAttempt.getOrNull()
-                    if (lottieImage != null && hasVisiblePixels(lottieImage, background)) {
+                    val chosen = if (lottieImage != null && hasVisiblePixels(lottieImage, background)) {
                         lottieImage
                     } else {
                         lottieImage?.recycle()
@@ -169,6 +169,13 @@ object AnimationExporter {
                             )
                         }
                     }
+                    val videoOnly = scene.videoOnly()
+                    if (videoOnly.layers.isNotEmpty()) {
+                        val overlay = renderFrame(videoOnly, width, height, null, doc.width, doc.height)
+                        android.graphics.Canvas(chosen).drawBitmap(overlay, 0f, 0f, null)
+                        overlay.recycle()
+                    }
+                    chosen
                 } else nativeImage ?: try {
                     val renderer = fallbackRenderer ?: LottieFrameRenderer(doc, width, height)
                         .also { fallbackRenderer = it }
@@ -592,7 +599,7 @@ object AnimationExporter {
                         "-b:v", "12M", "-maxrate", "16M", "-bufsize", "24M", "-profile:v", "high",
                     )
                     "h264_mediacodec" -> common += listOf(
-                        "-b:v", "6M", "-profile:v", "baseline", "-level:v", "3.1",
+                        "-b:v", "12M", "-maxrate", "16M", "-bufsize", "24M",
                     )
                     else -> common += listOf("-q:v", "3")
                 }
