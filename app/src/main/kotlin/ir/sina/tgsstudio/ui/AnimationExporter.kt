@@ -205,7 +205,7 @@ object AnimationExporter {
             arguments,
             { session -> continuation.resume(session) },
             null,
-            { statistics -> onMediaTime(statistics.time.coerceIn(0L, durationMs)) },
+            { statistics -> onMediaTime(statistics.time.toLong().coerceIn(0L, durationMs)) },
         )
     }
 
