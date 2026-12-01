@@ -112,10 +112,21 @@ object AnimationExporter {
                 val frame = (doc.inPoint + index * sourceFps / fps).coerceAtMost(doc.outPoint - 0.0001)
                 val scene = builder.build(frame)
                 val background = if (output == AnimationOutput.MP4) mp4Background else null
-                val image = if (scene.unsupported.isEmpty()) {
-                    renderFrame(scene, width, height, background, doc.width, doc.height)
-                } else {
-                    val renderer = fallbackRenderer ?: LottieFrameRenderer(doc, width, height).also { fallbackRenderer = it }
+                // A clean unsupported-feature report does not guarantee that Compose can draw every
+                // real-world TGS property. Try the native renderer first, but fall back to Airbnb Lottie
+                // if native drawing throws; otherwise one malformed native paint can abort every format.
+                var nativeFailure: Exception? = null
+                val nativeImage = if (scene.unsupported.isEmpty()) {
+                    try {
+                        renderFrame(scene, width, height, background, doc.width, doc.height)
+                    } catch (failure: Exception) {
+                        nativeFailure = failure
+                        null
+                    }
+                } else null
+                val image = nativeImage ?: try {
+                    val renderer = fallbackRenderer ?: LottieFrameRenderer(doc, width, height)
+                        .also { fallbackRenderer = it }
                     val fallback = renderer.render(frame, background)
                     val videoOnly = scene.videoOnly()
                     if (videoOnly.layers.isNotEmpty()) {
@@ -124,6 +135,19 @@ object AnimationExporter {
                         overlay.recycle()
                     }
                     fallback
+                } catch (fallbackFailure: Exception) {
+                    val nativeDetail = nativeFailure?.let {
+                        " Native renderer: ${it.javaClass.simpleName}: ${it.message ?: "no details"}."
+                    }.orEmpty()
+                    val unsupportedDetail = scene.unsupported.takeIf { it.isNotEmpty() }
+                        ?.joinToString().orEmpty()
+                    throw IllegalStateException(
+                        "TGS frame $index could not be rendered. Lottie fallback: " +
+                            "${fallbackFailure.javaClass.simpleName}: ${fallbackFailure.message ?: "no details"}." +
+                            nativeDetail +
+                            if (unsupportedDetail.isNotBlank()) " Unsupported native features: $unsupportedDetail." else "",
+                        fallbackFailure,
+                    )
                 }
                 if (index == 0) expectsAlpha = hasTransparentPixels(image)
                 val frameFile = File(workDir, String.format(Locale.US, "frame-%06d.png", index))
