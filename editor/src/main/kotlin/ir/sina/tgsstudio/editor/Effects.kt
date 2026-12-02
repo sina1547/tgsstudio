@@ -10,6 +10,7 @@ import ir.sina.tgsstudio.document.json.JsonValue
 import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.renderer.PropEval
 import ir.sina.tgsstudio.renderer.Rgba
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
