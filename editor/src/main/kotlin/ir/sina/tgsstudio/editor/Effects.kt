@@ -588,6 +588,14 @@ object EffectEngine {
             addCopy("Depth $i", dx * fraction, dy * fraction,
                 62.0 + 14.0 * (1.0 - fraction), 100.0 - perspective * fraction)
         }
+        // Soft cast shadow and two narrow bevel rims, all represented with normal Lottie layers.
+        addCopy("Shadow", dx * 1.22, dy * 1.22, p.shadow.coerceIn(0.0, 100.0), 100.0 - perspective)
+        val bevel = p.bevel.coerceIn(0.0, 16.0)
+        val nx = -kotlin.math.sin(angle) * bevel
+        val ny = kotlin.math.cos(angle) * bevel
+        addCopy("Bevel Light", -nx, -ny, p.lightIntensity.coerceIn(0.0, 100.0) * 0.28, 100.0)
+        addCopy("Bevel Shade", nx, ny, p.lightIntensity.coerceIn(0.0, 100.0) * 0.16, 100.0)
+
         // Soft cast shadow and two-stop Lottie gradient faces inset over the original shape.
         if (source.type == LayerType.SHAPE) {
             fun addInteriorFace(label: String, scalePercent: Double) {
@@ -614,7 +622,10 @@ object EffectEngine {
                     items.items.add(fillAt.coerceAtMost(items.items.size), Creator.gradientFill(p.fake3dInteriorColor, p.fake3dInteriorFade))
                     gradientGroups++
                 }
-                if (gradientGroups == 0) return
+                if (gradientGroups == 0) {
+                    arr.items.remove(faceParent)
+                    return
+                }
                 arr.items.add(ref.index + 1, face)
                 inserted += 2
             }
@@ -623,13 +634,6 @@ object EffectEngine {
         } else {
             notes += EffectNote.FAKE_3D_INTERIOR_SHAPE_ONLY
         }
-        // Soft cast shadow and two narrow bevel rims, all represented with normal Lottie layers.
-        addCopy("Shadow", dx * 1.22, dy * 1.22, p.shadow.coerceIn(0.0, 100.0), 100.0 - perspective)
-        val bevel = p.bevel.coerceIn(0.0, 16.0)
-        val nx = -kotlin.math.sin(angle) * bevel
-        val ny = kotlin.math.cos(angle) * bevel
-        addCopy("Bevel Light", -nx, -ny, p.lightIntensity.coerceIn(0.0, 100.0) * 0.28, 100.0)
-        addCopy("Bevel Shade", nx, ny, p.lightIntensity.coerceIn(0.0, 100.0) * 0.16, 100.0)
         if (inserted > 1) notes += EffectNote.FAKE_3D_ADDS_LAYERS
         return inserted
     }
