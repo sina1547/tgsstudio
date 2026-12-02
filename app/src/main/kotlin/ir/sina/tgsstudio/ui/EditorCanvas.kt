@@ -123,13 +123,16 @@ fun EditorCanvas(state: EditorState, modifier: Modifier = Modifier) {
                     if (!hasVisiblePixels(bitmap, null)) {
                         if (!transparentFrameReported) {
                             Log.w("TGSCanvasPreview", "Lottie returned a fully transparent frame at frame=$targetFrame; layers=${state.session.doc.layers.size}, assets=${state.session.doc.root.arr("assets")?.items?.size ?: 0}")
-                            state.message = if (state.isFa) "رندرر Lottie اجرا شد، اما فریم کاملاً شفاف است." else "Lottie rendered a fully transparent frame."
+                            state.message = if (state.isFa) "رندرر Lottie اجرا شد، اما فریم کاملاً شفاف است؛ پیش‌نمایش بومی جایگزین شد." else "Lottie returned a transparent frame; native preview fallback is active."
                             transparentFrameReported = true
                         }
+                        // A transparent bitmap must not replace the native scene preview.
+                        // Null intentionally selects drawScene(scene) below.
+                        value = null
                     } else {
                         transparentFrameReported = false
+                        value = bitmap.asImageBitmap()
                     }
-                    value = bitmap.asImageBitmap()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
