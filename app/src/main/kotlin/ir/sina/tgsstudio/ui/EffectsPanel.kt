@@ -100,8 +100,8 @@ private fun Fake3DAxisControl(label: String, value: Double, onValue: (Double) ->
 }
 
 @Composable
-private fun InteriorColorChip(label: String, color: Rgba, onClick: () -> Unit) {
-    Row(Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(StudioColors.PanelRaised).clickable(onClick = onClick).padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+private fun InteriorColorChip(label: String, color: Rgba, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(modifier.clip(RoundedCornerShape(9.dp)).background(StudioColors.PanelRaised).clickable(onClick = onClick).padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Box(Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).background(color.toColor()))
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(label, color = StudioColors.TextPrimary, fontSize = 12.sp)
