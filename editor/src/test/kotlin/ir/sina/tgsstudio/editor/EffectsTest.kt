@@ -1,6 +1,7 @@
 package ir.sina.tgsstudio.editor
 
 import ir.sina.tgsstudio.document.LayerRef
+import ir.sina.tgsstudio.document.LayerType
 import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.renderer.Affine
 import ir.sina.tgsstudio.renderer.Rgba
@@ -208,4 +209,24 @@ class EffectsTest {
         assertEquals(emptyList(), EffectPresets.fromJson("not json")); assertEquals(1, EffectPresets.fromJson("""[{"kind":"zoom_in"},{"kind":"nope"},5]""").size)
         assertEquals(EffectKind.entries.size, EffectKind.entries.map { it.id }.toSet().size)
     }
+
+    @Test fun fake3dCreatesEditableDepthShadowAndBevelCopiesWithoutChangingTheSourceLayer() {
+        val (s, _) = session()
+        val original = s.bounds(0.0)!!
+        val result = apply(s, EffectKind.FAKE_3D, EffectParams(
+            startFrame = 0.0, durationFrames = 30.0, depth = 36.0, perspective = 9.0,
+            bevel = 3.0, lightAngle = 315.0, lightIntensity = 75.0, shadow = 40.0, depthLayers = 5.0,
+        ))
+        assertEquals(1, result.applied)
+        assertEquals("box", s.doc.layers[s.selection.single().layer.index].name)
+        val generated = s.doc.layers.filter { it.name.startsWith("Fx: Fake 3D") }
+        assertEquals(16, generated.size) // five depth copies, one shadow and two bevel copies; each has a Null parent
+        assertEquals(8, generated.count { it.type == LayerType.NULL })
+        assertEquals(8, generated.count { it.type == LayerType.SHAPE })
+        near(original.width, s.bounds(30.0)!!.width, 0.1)
+        near(original.height, s.bounds(30.0)!!.height, 0.1)
+        assertTrue(generated.all { it.raw.arr("ef")?.items.isNullOrEmpty() }, "TGS layer effects must not be introduced")
+        clean(s)
+    }
+
 }

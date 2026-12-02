@@ -80,6 +80,7 @@ fun kindLabel(k: EffectKind): String = when (k) {
     EffectKind.DRAW_ON -> tr("Draw On", "رسم تدریجی")
     EffectKind.DRAW_OFF -> tr("Draw Off", "جمع شدن مسیر")
     EffectKind.GLOW -> tr("Glow", "درخشش")
+    EffectKind.FAKE_3D -> tr("Fake 3D · Hybrid", "سه‌بعدی کاذب · ترکیبی")
     EffectKind.BLUR -> tr("Blur", "محو‌کردن (بلور)")
 }
 
@@ -89,6 +90,7 @@ private data class EffectCategoryUi(val id: String, val en: String, val fa: Stri
 private fun effectCategories() = listOf(
     EffectCategoryUi("draw", "Drawing & Edge", "طراحی و لبه", listOf(EffectKind.DRAW_ON, EffectKind.DRAW_OFF)),
     EffectCategoryUi("color", "Color & Light", "رنگ و نور", listOf(EffectKind.GLOW)),
+    EffectCategoryUi("depth", "3D & Depth", "سه‌بعدی و عمق", listOf(EffectKind.FAKE_3D)),
     EffectCategoryUi("warp", "Distortion / Warp", "اعوجاج و تغییر شکل", listOf(EffectKind.SHAKE, EffectKind.BOUNCE)),
     EffectCategoryUi("blur", "Blur", "محو و بلور", listOf(EffectKind.BLUR)),
     EffectCategoryUi("move", "Move / Transform", "حرکت و تبدیل", listOf(EffectKind.ZOOM_IN, EffectKind.ZOOM_OUT, EffectKind.SCALE, EffectKind.ROTATE, EffectKind.SLIDE_IN, EffectKind.SLIDE_OUT)),
@@ -111,6 +113,7 @@ private fun noteText(state: EditorState, r: EffectResult): String? {
             EffectNote.NO_STROKE -> if (fa) "این شکل خط دور ندارد؛ برش مسیر روی خط دور دیده می‌شود." else "This shape has no stroke; Trim Paths is most visible on strokes."
             EffectNote.NOT_A_SHAPE_LAYER -> if (fa) "این افکت فقط روی لایهٔ شکل کار می‌کند." else "This effect only works on shape layers."
             EffectNote.GLOW_ADDS_LAYERS -> if (fa) "درخشش با دو لایهٔ اضافه ساخته شد (حجم فایل کمی بیشتر می‌شود)." else "Glow was built with two extra layers (the file gets a little bigger)."
+            EffectNote.FAKE_3D_ADDS_LAYERS -> if (fa) "Fake 3D با کپی‌های عمق، سایه و لبه ساخته شد؛ حجم فایل ممکن است بیشتر شود." else "Fake 3D uses editable depth, shadow and bevel copies; file size may increase."
             EffectNote.NO_TARGET -> if (fa) "اول یک لایه را انتخاب کنید." else "Select a layer first."
         }
     }
@@ -190,7 +193,7 @@ private fun EffectMotionPreview(effect: EffectKind) {
             EffectKind.ORBIT -> { dx = cos(phase * 6.28318f) * size.width * 0.12f; dy = sin(phase * 6.28318f) * size.height * 0.12f }
             EffectKind.FLIP -> scale = maxOf(0.08f, abs(cos(phase * 6.28318f)))
             EffectKind.ZOOM_POP -> { scale = if (phase < 0.28f) 0.45f + phase * 2.2f else 1f; alpha = phase.coerceIn(0.1f, 1f) }
-            EffectKind.DRAW_ON, EffectKind.DRAW_OFF, EffectKind.GLOW, EffectKind.BLUR -> Unit
+            EffectKind.DRAW_ON, EffectKind.DRAW_OFF, EffectKind.GLOW, EffectKind.FAKE_3D, EffectKind.BLUR -> Unit
         }
         val w = 30f * scale
         val h = 19f * scale
@@ -198,6 +201,13 @@ private fun EffectMotionPreview(effect: EffectKind) {
         val top = cy - h / 2f + dy
         if (effect == EffectKind.GLOW) {
             drawCircle(StudioColors.Accent.copy(alpha = 0.12f + phase * 0.22f), radius = 25f + phase * 7f, center = Offset(cx, cy))
+        }
+        if (effect == EffectKind.FAKE_3D) {
+            for (i in 6 downTo 1) drawRoundRect(
+                color = StudioColors.Accent.copy(alpha = 0.16f + i * 0.035f),
+                topLeft = Offset(left + i * 1.8f, top + i * 1.5f), size = Size(w, h),
+                cornerRadius = CornerRadius(6f, 6f),
+            )
         }
         if (effect == EffectKind.BLUR) {
             for (i in 1..3) {
@@ -311,7 +321,7 @@ fun EffectsPanel(state: EditorState) {
                     }
                 }
                 val visibleKinds = when (browseMode) {
-                    "popular" -> listOf(EffectKind.FADE_IN, EffectKind.GLOW, EffectKind.SHAKE, EffectKind.SCALE, EffectKind.DRAW_ON, EffectKind.PULSE)
+                    "popular" -> listOf(EffectKind.FAKE_3D, EffectKind.FADE_IN, EffectKind.GLOW, EffectKind.SHAKE, EffectKind.SCALE, EffectKind.DRAW_ON, EffectKind.PULSE)
                     "favorites" -> EffectKind.entries.filter { it.id in favorites }
                     "recent" -> recent.mapNotNull { EffectKind.byId(it) }
                     else -> effectCategories().firstOrNull { it.id == categoryId }?.kinds.orEmpty()
@@ -369,8 +379,17 @@ fun EffectsPanel(state: EditorState) {
                     SmallButton(tr("Playhead", "پخش‌کننده"), { params = params.copy(startFrame = Math.rint(state.frame)) }, modifier = Modifier.padding(top = 18.dp))
                 }
                 Text("${tr("One cycle", "یک دور")} = ${fmt(params.durationFrames / fps, 2)} ${tr("s", "ثانیه")}", color = StudioColors.TextMuted, fontSize = 12.sp)
-                Labeled("${tr("Strength", "شدت")}  ${fmt(params.strength, 0)}%") {
+                if (kind != EffectKind.FAKE_3D) Labeled("${tr("Strength", "شدت")}  ${fmt(params.strength, 0)}%") {
                     GestureSlider(params.strength.toFloat(), 10f..300f, {}, { params = params.copy(strength = it.toDouble()) }, {})
+                }
+                if (kind == EffectKind.FAKE_3D) {
+                    Labeled("${tr("Depth", "عمق")}  ${fmt(params.depth, 0)} px") { GestureSlider(params.depth.toFloat(), 2f..80f, {}, { params = params.copy(depth = it.toDouble()) }, {}) }
+                    Labeled("${tr("Perspective", "پرسپکتیو")}  ${fmt(params.perspective, 0)}%") { GestureSlider(params.perspective.toFloat(), 0f..25f, {}, { params = params.copy(perspective = it.toDouble()) }, {}) }
+                    Labeled("${tr("Bevel", "لبه‌سازی")}  ${fmt(params.bevel, 1)} px") { GestureSlider(params.bevel.toFloat(), 0f..16f, {}, { params = params.copy(bevel = it.toDouble()) }, {}) }
+                    Labeled("${tr("Light angle", "زاویه نور")}  ${fmt(params.lightAngle, 0)}°") { GestureSlider(params.lightAngle.toFloat(), 0f..360f, {}, { params = params.copy(lightAngle = it.toDouble()) }, {}) }
+                    Labeled("${tr("Light intensity", "شدت نور")}  ${fmt(params.lightIntensity, 0)}%") { GestureSlider(params.lightIntensity.toFloat(), 0f..100f, {}, { params = params.copy(lightIntensity = it.toDouble()) }, {}) }
+                    Labeled("${tr("Shadow", "سایه")}  ${fmt(params.shadow, 0)}%") { GestureSlider(params.shadow.toFloat(), 0f..100f, {}, { params = params.copy(shadow = it.toDouble()) }, {}) }
+                    Labeled("${tr("Depth copies", "تعداد لایه عمق")}  ${params.depthLayers.toInt()}") { GestureSlider(params.depthLayers.toFloat(), 2f..8f, {}, { params = params.copy(depthLayers = it.toInt().toDouble()) }, {}) }
                 }
                 if (kind.periodic) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("Repeat until the end", "تکرار تا پایان"), color = StudioColors.TextPrimary, modifier = Modifier.weight(1f))

@@ -14,7 +14,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
-enum class EffectWork { TRANSFORM, OPACITY, TRIM, GLOW, UNSUPPORTED }
+enum class EffectWork { TRANSFORM, OPACITY, TRIM, GLOW, FAKE_3D, UNSUPPORTED }
 
 /** The ready-made effects. [id] is stable (used in saved presets); the English [title] is what layers created by an effect are named after. */
 enum class EffectKind(val id: String, val title: String, val work: EffectWork, val periodic: Boolean = false, val directional: Boolean = false) {
@@ -45,6 +45,7 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
     DRAW_ON("draw_on", "Draw On", EffectWork.TRIM),
     DRAW_OFF("draw_off", "Draw Off", EffectWork.TRIM),
     GLOW("glow", "Glow", EffectWork.GLOW, periodic = true),
+    FAKE_3D("fake_3d", "Fake 3D", EffectWork.FAKE_3D),
     /** Gaussian blur is an After Effects layer effect, which Telegram's TGS format forbids. Listed so users learn why it is missing. */
     BLUR("blur", "Blur", EffectWork.UNSUPPORTED);
 
@@ -74,6 +75,7 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
             ZOOM_POP -> EffectParams(start, sec(0.8))
             DRAW_ON, DRAW_OFF -> EffectParams(start, sec(1.0))
             GLOW -> EffectParams(start, sec(1.5), loop = false)
+            FAKE_3D -> EffectParams(start, sec(0.8), depth = 28.0, perspective = 8.0, bevel = 2.0, lightAngle = 315.0, lightIntensity = 70.0, shadow = 32.0, depthLayers = 5.0)
             BLUR -> EffectParams(start, sec(1.0))
         }
     }
@@ -85,9 +87,22 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
  * [durationFrames] is one cycle; [strength] 100 = the default intensity (0..300); [loop] repeats periodic effects until the
  * end of the timeline; [direction]: 0 left, 1 right, 2 up, 3 down (slides) or 0 anticlockwise / 1 clockwise (rotation).
  */
-data class EffectParams(val startFrame: Double = 0.0, val durationFrames: Double = 30.0, val strength: Double = 100.0, val loop: Boolean = false, val direction: Int = 0)
+data class EffectParams(
+    val startFrame: Double = 0.0,
+    val durationFrames: Double = 30.0,
+    val strength: Double = 100.0,
+    val loop: Boolean = false,
+    val direction: Int = 0,
+    val depth: Double = 28.0,
+    val perspective: Double = 8.0,
+    val bevel: Double = 2.0,
+    val lightAngle: Double = 315.0,
+    val lightIntensity: Double = 70.0,
+    val shadow: Double = 32.0,
+    val depthLayers: Double = 5.0,
+)
 
-enum class EffectNote { BLUR_UNSUPPORTED, SHORTENED_TO_TIMELINE, NOT_ENOUGH_TIME, NO_STROKE, NOT_A_SHAPE_LAYER, GLOW_ADDS_LAYERS, NO_TARGET }
+enum class EffectNote { BLUR_UNSUPPORTED, SHORTENED_TO_TIMELINE, NOT_ENOUGH_TIME, NO_STROKE, NOT_A_SHAPE_LAYER, GLOW_ADDS_LAYERS, FAKE_3D_ADDS_LAYERS, NO_TARGET }
 
 class EffectResult(val targets: List<LayerTarget>, val notes: Set<EffectNote>, val applied: Int)
 
@@ -97,14 +112,21 @@ data class EffectPreset(val name: String, val kind: EffectKind, val params: Effe
 object EffectPresets {
     fun toJson(list: List<EffectPreset>): String = ir.sina.tgsstudio.document.json.JsonWriter.write(JsonArr(list.mapTo(mutableListOf<JsonValue>()) { p ->
         obj("name" to str(p.name), "kind" to str(p.kind.id), "duration" to jn(p.params.durationFrames), "strength" to jn(p.params.strength),
-            "loop" to ir.sina.tgsstudio.document.json.JsonBool(p.params.loop), "direction" to int(p.params.direction))
+            "loop" to ir.sina.tgsstudio.document.json.JsonBool(p.params.loop), "direction" to int(p.params.direction),
+            "depth" to jn(p.params.depth), "perspective" to jn(p.params.perspective), "bevel" to jn(p.params.bevel),
+            "lightAngle" to jn(p.params.lightAngle), "lightIntensity" to jn(p.params.lightIntensity), "shadow" to jn(p.params.shadow), "depthLayers" to jn(p.params.depthLayers))
     }))
 
     fun fromJson(text: String): List<EffectPreset> = runCatching {
         (ir.sina.tgsstudio.document.json.JsonParser.parse(text) as JsonArr).items.mapNotNull { v ->
             val o = v as? JsonObj ?: return@mapNotNull null
             val kind = EffectKind.byId(o.string("kind") ?: return@mapNotNull null) ?: return@mapNotNull null
-            EffectPreset(o.string("name") ?: kind.title, kind, EffectParams(0.0, o.double("duration") ?: 30.0, o.double("strength") ?: 100.0, o.bool("loop") ?: false, o.int("direction") ?: 0))
+            EffectPreset(o.string("name") ?: kind.title, kind, EffectParams(
+                startFrame = 0.0, durationFrames = o.double("duration") ?: 30.0, strength = o.double("strength") ?: 100.0,
+                loop = o.bool("loop") ?: false, direction = o.int("direction") ?: 0,
+                depth = o.double("depth") ?: 28.0, perspective = o.double("perspective") ?: 8.0, bevel = o.double("bevel") ?: 2.0,
+                lightAngle = o.double("lightAngle") ?: 315.0, lightIntensity = o.double("lightIntensity") ?: 70.0,
+                shadow = o.double("shadow") ?: 32.0, depthLayers = o.double("depthLayers") ?: 5.0))
         }
     }.getOrDefault(emptyList())
 }
@@ -141,6 +163,7 @@ object EffectEngine {
                 EffectWork.OPACITY -> { opacity(s, ref, kind, p, timeline); true }
                 EffectWork.TRIM -> trim(s, ref, kind, timeline, notes)
                 EffectWork.GLOW -> glow(s, ref, p, timeline, notes).also { if (it) inserted = 2 }
+                EffectWork.FAKE_3D -> fake3d(s, ref, p, timeline, notes).also { inserted = it; if (it > 0) true else false }
                 EffectWork.UNSUPPORTED -> false
             }
             if (ok) applied++
@@ -421,6 +444,82 @@ object EffectEngine {
             }
         }
         return true
+    }
+
+
+    /**
+     * Hybrid Fake 3D is authored as ordinary Lottie layers: a short stack of offset copies,
+     * each driven by an identity-at-rest Null. It therefore works for shape, solid, image,
+     * precomp and text layer payloads without introducing forbidden TGS layer effects.
+     */
+    private fun fake3d(s: EditorSession, ref: LayerRef, p: EffectParams, tl: Timeline, notes: MutableSet<EffectNote>): Int {
+        val source = s.index.layer(ref) ?: return 0
+        if (source.type == LayerType.NULL || source.type == LayerType.AUDIO ||
+            source.raw.int("td") == 1 || source.raw.int("tt") != null) return 0
+        val arr = s.index.layerArray(ref.scope) ?: return 0
+        val parentToDoc = Spaces.parentToDoc(s.index, LayerTarget(ref), tl.start)
+        val inverse = parentToDoc.inverse() ?: return 0
+        val bounds = Hit.bounds(s.scene(tl.start), ref)
+        val cxDoc = bounds?.centerX ?: parentToDoc.e
+        val cyDoc = bounds?.centerY ?: parentToDoc.f
+        val px = inverse.mapX(cxDoc, cyDoc)
+        val py = inverse.mapY(cxDoc, cyDoc)
+        val oldParent = source.raw.int("parent")
+        val depth = p.depth.coerceIn(1.0, 100.0)
+        val steps = p.depthLayers.toInt().coerceIn(2, 8)
+        val perspective = p.perspective.coerceIn(0.0, 25.0)
+        val angle = Math.toRadians((p.lightAngle + 180.0) % 360.0)
+        val dx = kotlin.math.cos(angle) * depth
+        val dy = kotlin.math.sin(angle) * depth
+        var insertAt = ref.index + 1
+        var inserted = 0
+
+        fun addCopy(label: String, offsetX: Double, offsetY: Double, alpha: Double, scalePercent: Double) {
+            val parent = Creator.nullLayer(s.doc, arr, "${FX_PREFIX}Fake 3D $label")
+            val parentId = parent.int("ind") ?: return
+            if (oldParent != null) parent.putInt("parent", oldParent)
+            val pks = parent.obj("ks") ?: return
+            pks["a"] = staticProp(px, py, 0.0)
+            pks["p"] = staticProp(px, py, 0.0)
+            pks["s"] = staticProp(100.0, 100.0, 100.0)
+            arr.items.add(insertAt++, parent)
+
+            val copy = source.raw.deepCopy() as JsonObj
+            copy.putInt("ind", Creator.nextIndex(arr))
+            copy.putString("nm", "${FX_PREFIX}Fake 3D $label Copy")
+            copy.remove("td")
+            copy.remove("tt")
+            copy.putInt("parent", parentId)
+            arr.items.add(insertAt++, copy)
+
+            positionKeys(pks, px, py, listOf(
+                Key(tl.start, off(0.0, 0.0), easeOut),
+                Key(tl.end, off(offsetX, offsetY), easeOut),
+            ))
+            scaleKeys(pks, listOf(
+                Key(tl.start, scale(100.0)),
+                Key(tl.end, scale(scalePercent)),
+            ))
+            val opacity = pks.obj("o") ?: staticProp(100.0).also { pks["o"] = it }
+            write(opacity, listOf(Key(tl.start, doubleArrayOf(0.0)), Key(tl.end, doubleArrayOf(alpha.coerceIn(0.0, 100.0)))) { it.v }
+            inserted += 2
+        }
+
+        // Extrusion stack: nearest copies are inserted first so the far end paints behind them.
+        for (i in 1..steps) {
+            val fraction = i.toDouble() / steps
+            addCopy("Depth $i", dx * fraction, dy * fraction,
+                62.0 + 14.0 * (1.0 - fraction), 100.0 - perspective * fraction)
+        }
+        // Soft cast shadow and two narrow bevel rims, all represented with normal Lottie layers.
+        addCopy("Shadow", dx * 1.22, dy * 1.22, p.shadow.coerceIn(0.0, 100.0), 100.0 - perspective)
+        val bevel = p.bevel.coerceIn(0.0, 16.0)
+        val nx = -kotlin.math.sin(angle) * bevel
+        val ny = kotlin.math.cos(angle) * bevel
+        addCopy("Bevel Light", -nx, -ny, p.lightIntensity.coerceIn(0.0, 100.0) * 0.28, 100.0)
+        addCopy("Bevel Shade", nx, ny, p.lightIntensity.coerceIn(0.0, 100.0) * 0.16, 100.0)
+        if (inserted > 0) notes += EffectNote.FAKE_3D_ADDS_LAYERS
+        return inserted
     }
 
     // ---- removal ------------------------------------------------------------------------------------------------
