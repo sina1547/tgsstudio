@@ -150,7 +150,7 @@ object EffectPresets {
             "fake3dWidth" to jn(p.params.fake3dWidth), "fake3dHeight" to jn(p.params.fake3dHeight),
             "fake3dPositionX" to jn(p.params.fake3dPositionX), "fake3dPositionY" to jn(p.params.fake3dPositionY), "fake3dPositionZ" to jn(p.params.fake3dPositionZ),
             "fake3dScaleX" to jn(p.params.fake3dScaleX), "fake3dScaleY" to jn(p.params.fake3dScaleY), "fake3dScaleZ" to jn(p.params.fake3dScaleZ),
-            "fake3dLightSourceX" to jn(p.params.fake3dLightSourceX), "fake3dLightSourceY" to jn(p.params.fake3dLightSourceY), "fake3dLightSourceZ" to jn(p.params.fake3dLightSourceZ)))
+            "fake3dLightSourceX" to jn(p.params.fake3dLightSourceX), "fake3dLightSourceY" to jn(p.params.fake3dLightSourceY), "fake3dLightSourceZ" to jn(p.params.fake3dLightSourceZ))
     }))
 
     fun fromJson(text: String): List<EffectPreset> = runCatching {
