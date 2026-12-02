@@ -525,10 +525,15 @@ object EffectEngine {
         val px = inverse.mapX(cxDoc, cyDoc)
         val py = inverse.mapY(cxDoc, cyDoc)
         val oldParent = source.raw.int("parent")
-        val depth = p.depth.coerceIn(1.0, 100.0)
+        val depth = (p.depth.coerceIn(1.0, 100.0) * p.fake3dScaleZ.coerceIn(10.0, 250.0) / 100.0).coerceIn(1.0, 180.0)
         val steps = p.depthLayers.toInt().coerceIn(2, 8)
         val perspective = p.perspective.coerceIn(0.0, 25.0)
-        val angle = Math.toRadians((p.lightAngle + 180.0) % 360.0)
+        val lightX = p.fake3dLightSourceX.coerceIn(-500.0, 500.0)
+        val lightY = p.fake3dLightSourceY.coerceIn(-500.0, 500.0)
+        val lightZ = p.fake3dLightSourceZ.coerceIn(-500.0, 500.0)
+        val angle = if (kotlin.math.hypot(lightX, lightY) < 0.001) Math.toRadians((p.lightAngle + 180.0) % 360.0) else kotlin.math.atan2(lightY, lightX)
+        val lightDistance = kotlin.math.sqrt(lightX * lightX + lightY * lightY + lightZ * lightZ).coerceAtLeast(1.0)
+        val lightFalloff = (250.0 / lightDistance).coerceIn(0.25, 2.0)
         val dx = kotlin.math.cos(angle) * depth
         val dy = kotlin.math.sin(angle) * depth
         val rx = Math.toRadians(p.fake3dRotationX.coerceIn(0.0, 360.0))
@@ -544,8 +549,9 @@ object EffectEngine {
         if (oldParent != null) controller.putInt("parent", oldParent)
         val controllerKs = controller.obj("ks") ?: return 0
         controllerKs["a"] = staticProp(px, py, 0.0)
-        controllerKs["p"] = staticProp(px, py, 0.0)
-        controllerKs["s"] = staticProp(100.0, 100.0, 100.0)
+        controllerKs["p"] = staticProp(px + p.fake3dPositionX.coerceIn(-1000.0, 1000.0), py + p.fake3dPositionY.coerceIn(-1000.0, 1000.0), 0.0)
+        val cameraDepthScale = (1000.0 / (1000.0 + p.fake3dPositionZ.coerceIn(-500.0, 1000.0))).coerceIn(0.5, 2.0)
+        controllerKs["s"] = staticProp(p.fake3dScaleX.coerceIn(10.0, 300.0), p.fake3dScaleY.coerceIn(10.0, 300.0), 100.0)
         arr.items.add(ref.index + 1, controller)
         val controllerRef = LayerRef(ref.scope, ref.index + 1)
         val parenting = ParentOps.setParent(s.index, listOf(ref), controllerRef, tl.start, keepPosition = false)
@@ -560,8 +566,8 @@ object EffectEngine {
         val jellyWave = listOf(0.0, 1.0, -0.65, 0.28, 0.0)
         val tadaWave = listOf(0.0, 1.0, -0.72, 0.38, 0.0)
         val scaleFrames = sampleProgress.mapIndexed { i, progress ->
-            val baseX = 100.0 + (projectedScaleX - 100.0) * progress
-            val baseY = 100.0 + (projectedScaleY - 100.0) * progress
+            val baseX = (100.0 + (projectedScaleX - 100.0) * progress) * p.fake3dScaleX.coerceIn(10.0, 300.0) / 100.0 * cameraDepthScale
+            val baseY = (100.0 + (projectedScaleY - 100.0) * progress) * p.fake3dScaleY.coerceIn(10.0, 300.0) / 100.0 * cameraDepthScale
             val jelly = if (p.fake3dJelly) jellyWave[i] * p.fake3dJellyStrength.coerceIn(0.0, 200.0) / 100.0 else 0.0
             val tada = if (p.fake3dTada) abs(tadaWave[i]) * p.fake3dTadaStrength.coerceIn(0.0, 200.0) / 100.0 * 0.10 else 0.0
             Key(tl.start + tl.period * progress, scaleXY(baseX * (1.0 + jelly * 0.20 + tada), baseY * (1.0 - jelly * 0.14 + tada)), Easing.LINEAR)
@@ -597,7 +603,7 @@ object EffectEngine {
             ))
             scaleKeys(pks, listOf(
                 Key(tl.start, scale(100.0)),
-                Key(tl.end, scale(scalePercent)),
+                Key(tl.end, scaleXY(scalePercent * p.fake3dWidth.coerceIn(10.0, 300.0) / 100.0, scalePercent * p.fake3dHeight.coerceIn(10.0, 300.0) / 100.0)),
             ))
             val opacity = pks.obj("o") ?: staticProp(100.0).also { pks["o"] = it }
             val opacityKeys = listOf(Key(tl.start, doubleArrayOf(0.0)), Key(tl.end, doubleArrayOf(alpha.coerceIn(0.0, 100.0))))
@@ -612,12 +618,12 @@ object EffectEngine {
                 62.0 + 14.0 * (1.0 - fraction), 100.0 - perspective * fraction)
         }
         // Soft cast shadow and two narrow bevel rims, all represented with normal Lottie layers.
-        addCopy("Shadow", dx * 1.22, dy * 1.22, p.shadow.coerceIn(0.0, 100.0), 100.0 - perspective)
+        addCopy("Shadow", dx * 1.22, dy * 1.22, (p.shadow.coerceIn(0.0, 100.0) * lightFalloff).coerceIn(0.0, 100.0), 100.0 - perspective)
         val bevel = p.bevel.coerceIn(0.0, 16.0)
         val nx = -kotlin.math.sin(angle) * bevel
         val ny = kotlin.math.cos(angle) * bevel
-        addCopy("Bevel Light", -nx, -ny, p.lightIntensity.coerceIn(0.0, 100.0) * 0.28, 100.0)
-        addCopy("Bevel Shade", nx, ny, p.lightIntensity.coerceIn(0.0, 100.0) * 0.16, 100.0)
+        addCopy("Bevel Light", -nx, -ny, (p.lightIntensity.coerceIn(0.0, 100.0) * lightFalloff * 0.28).coerceIn(0.0, 100.0), 100.0)
+        addCopy("Bevel Shade", nx, ny, (p.lightIntensity.coerceIn(0.0, 100.0) * lightFalloff * 0.16).coerceIn(0.0, 100.0), 100.0)
 
         // Soft cast shadow and two-stop Lottie gradient faces inset over the original shape.
         if (source.type == LayerType.SHAPE) {
