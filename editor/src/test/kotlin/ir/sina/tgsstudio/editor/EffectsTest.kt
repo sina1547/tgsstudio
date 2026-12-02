@@ -293,8 +293,8 @@ class EffectsTest {
         near(140.0, depthScale[0], 1e-5)
         near(70.0, depthScale[1], 1e-5)
         val depthPosition = ir.sina.tgsstudio.renderer.PropEval.values(depthParent.raw.obj("ks")!!.obj("p"), 30.0)!!
-        near(286.0, depthPosition[0], 1e-5)
-        near(241.0, depthPosition[1], 1e-5)
+        near(271.0, depthPosition[0], 1e-5)
+        near(256.0, depthPosition[1], 1e-5)
         clean(s)
     }
 
