@@ -185,7 +185,7 @@ fun LayersPanel(state: EditorState, onReplacePathFromSvg: (ShapeRef) -> Unit = {
                         row.name, color = if (row.hidden) StudioColors.TextMuted else StudioColors.TextPrimary, fontSize = 14.sp, maxLines = 1,
                         modifier = Modifier.padding(horizontal = 10.dp).weight(1f),
                     )
-                    IconBtn(if (row.hidden) Ic.EyeOff else Ic.Eye, { state.act { setHidden(row.target, !row.hidden) } }, size = 38.dp, iconSize = 18.dp)
+                    IconBtn(if (row.hidden) Ic.EyeOff else Ic.Eye, { state.setLayerVisibility(row.target, !row.hidden) }, size = 38.dp, iconSize = 18.dp)
                     if (row.target is LayerTarget) IconBtn(if (locked) Ic.Lock else Ic.Unlock, { state.act { toggleLock(row.target.layer) } }, size = 38.dp, iconSize = 18.dp, tint = if (locked) StudioColors.Warning else null)
                     Box {
                         IconBtn(Ic.More, { menuFor = row.key }, size = 38.dp, iconSize = 18.dp)
