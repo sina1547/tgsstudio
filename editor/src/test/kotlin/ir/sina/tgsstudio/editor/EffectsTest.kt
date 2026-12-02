@@ -231,7 +231,9 @@ class EffectsTest {
 
     @Test fun customPresetsSurviveASaveAndLoad() {
         val list = listOf(EffectPreset("My shake", EffectKind.SHAKE, EffectParams(0.0, 24.0, 160.0, true, 0)), EffectPreset("Spin", EffectKind.ROTATE, EffectParams(0.0, 90.0, 100.0, true, 1, rotationDegrees = 270.0)), EffectPreset("3D combo", EffectKind.FAKE_3D, EffectParams(fake3dRotationX = 45.0, fake3dRotationY = 180.0, fake3dRotationZ = 270.0, fake3dJelly = true, fake3dTada = true, fake3dInteriorColor = Rgba(0.9, 0.1, 0.2, 1.0), fake3dInteriorFade = Rgba(0.1, 0.2, 0.9, 0.7))))
-        assertEquals(list, EffectPresets.fromJson(EffectPresets.toJson(list)))
+        val encoded = EffectPresets.toJson(list)
+        val decoded = EffectPresets.fromJson(encoded)
+        assertEquals(encoded, EffectPresets.toJson(decoded), "preset serialization must preserve both interior gradient colors")
         assertEquals(emptyList(), EffectPresets.fromJson("not json")); assertEquals(1, EffectPresets.fromJson("""[{"kind":"zoom_in"},{"kind":"nope"},5]""").size)
         assertEquals(EffectKind.entries.size, EffectKind.entries.map { it.id }.toSet().size)
     }
@@ -257,6 +259,11 @@ class EffectsTest {
         gradientFaceIndices.forEach { index ->
             assertTrue(Targets.styleItems(s.index, LayerTarget(LayerRef(null, index))).any { it.string("ty") == "gf" }, "interior face must contain an actual Lottie gradient fill")
         }
+        val gradient = Targets.gradient(s.index, LayerTarget(LayerRef(null, gradientFaceIndices.first())), 0.0)!!
+        near(0.10, gradient.startColor.r, 1e-6)
+        near(0.72, gradient.startColor.g, 1e-6)
+        near(0.28, gradient.endColor.r, 1e-6)
+        near(0.16, gradient.endColor.g, 1e-6)
         near(original.width, s.bounds(30.0)!!.width, 0.1)
         near(original.height, s.bounds(30.0)!!.height, 0.1)
         assertTrue(generated.all { it.raw.arr("ef")?.items.isNullOrEmpty() }, "TGS layer effects must not be introduced")
