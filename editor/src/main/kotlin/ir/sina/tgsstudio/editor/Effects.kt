@@ -115,6 +115,17 @@ data class EffectParams(
     /** Two real Lottie gradient stops used on the inset face overlay. */
     val fake3dInteriorColor: Rgba = Rgba(0.10, 0.72, 0.88, 1.0),
     val fake3dInteriorFade: Rgba = Rgba(0.28, 0.16, 0.62, 1.0),
+    val fake3dWidth: Double = 100.0,
+    val fake3dHeight: Double = 100.0,
+    val fake3dPositionX: Double = 0.0,
+    val fake3dPositionY: Double = 0.0,
+    val fake3dPositionZ: Double = 0.0,
+    val fake3dScaleX: Double = 100.0,
+    val fake3dScaleY: Double = 100.0,
+    val fake3dScaleZ: Double = 100.0,
+    val fake3dLightSourceX: Double = -100.0,
+    val fake3dLightSourceY: Double = 100.0,
+    val fake3dLightSourceZ: Double = 200.0,
 )
 
 enum class EffectNote { BLUR_UNSUPPORTED, SHORTENED_TO_TIMELINE, NOT_ENOUGH_TIME, NO_STROKE, NOT_A_SHAPE_LAYER, GLOW_ADDS_LAYERS, FAKE_3D_ADDS_LAYERS, FAKE_3D_INTERIOR_SHAPE_ONLY, NO_TARGET }
@@ -135,18 +146,24 @@ object EffectPresets {
             "fake3dJelly" to ir.sina.tgsstudio.document.json.JsonBool(p.params.fake3dJelly), "fake3dJellyStrength" to jn(p.params.fake3dJellyStrength),
             "fake3dTada" to ir.sina.tgsstudio.document.json.JsonBool(p.params.fake3dTada), "fake3dTadaStrength" to jn(p.params.fake3dTadaStrength),
             "fake3dInteriorColor" to obj("r" to jn(p.params.fake3dInteriorColor.r), "g" to jn(p.params.fake3dInteriorColor.g), "b" to jn(p.params.fake3dInteriorColor.b), "a" to jn(p.params.fake3dInteriorColor.a)),
-            "fake3dInteriorFade" to obj("r" to jn(p.params.fake3dInteriorFade.r), "g" to jn(p.params.fake3dInteriorFade.g), "b" to jn(p.params.fake3dInteriorFade.b), "a" to jn(p.params.fake3dInteriorFade.a)))
+            "fake3dInteriorFade" to obj("r" to jn(p.params.fake3dInteriorFade.r), "g" to jn(p.params.fake3dInteriorFade.g), "b" to jn(p.params.fake3dInteriorFade.b), "a" to jn(p.params.fake3dInteriorFade.a)),
+            "fake3dWidth" to jn(p.params.fake3dWidth), "fake3dHeight" to jn(p.params.fake3dHeight),
+            "fake3dPositionX" to jn(p.params.fake3dPositionX), "fake3dPositionY" to jn(p.params.fake3dPositionY), "fake3dPositionZ" to jn(p.params.fake3dPositionZ),
+            "fake3dScaleX" to jn(p.params.fake3dScaleX), "fake3dScaleY" to jn(p.params.fake3dScaleY), "fake3dScaleZ" to jn(p.params.fake3dScaleZ),
+            "fake3dLightSourceX" to jn(p.params.fake3dLightSourceX), "fake3dLightSourceY" to jn(p.params.fake3dLightSourceY), "fake3dLightSourceZ" to jn(p.params.fake3dLightSourceZ)))
     }))
 
     fun fromJson(text: String): List<EffectPreset> = runCatching {
         (ir.sina.tgsstudio.document.json.JsonParser.parse(text) as JsonArr).items.mapNotNull { v ->
             val o = v as? JsonObj ?: return@mapNotNull null
             val kind = EffectKind.byId(o.string("kind") ?: return@mapNotNull null) ?: return@mapNotNull null
+            val legacyLightAngle = o.double("lightAngle") ?: 315.0
+            val legacyLightRadians = Math.toRadians((legacyLightAngle + 180.0) % 360.0)
             EffectPreset(o.string("name") ?: kind.title, kind, EffectParams(
                 startFrame = 0.0, durationFrames = o.double("duration") ?: 30.0, strength = o.double("strength") ?: 100.0,
                 loop = o.bool("loop") ?: false, direction = o.int("direction") ?: 0,
                 depth = o.double("depth") ?: 28.0, perspective = o.double("perspective") ?: 8.0, bevel = o.double("bevel") ?: 2.0,
-                lightAngle = o.double("lightAngle") ?: 315.0, lightIntensity = o.double("lightIntensity") ?: 70.0,
+                lightAngle = legacyLightAngle, lightIntensity = o.double("lightIntensity") ?: 70.0,
                 shadow = o.double("shadow") ?: 32.0, depthLayers = o.double("depthLayers") ?: 5.0,
                 rotationDegrees = o.double("rotationDegrees") ?: 360.0,
                 fake3dRotationX = o.double("fake3dRotationX") ?: 0.0,
@@ -157,7 +174,13 @@ object EffectPresets {
                 fake3dTada = o.bool("fake3dTada") ?: false,
                 fake3dTadaStrength = o.double("fake3dTadaStrength") ?: 100.0,
                 fake3dInteriorColor = o.obj("fake3dInteriorColor")?.let { Rgba(it.double("r") ?: 0.10, it.double("g") ?: 0.72, it.double("b") ?: 0.88, it.double("a") ?: 1.0) } ?: Rgba(0.10, 0.72, 0.88, 1.0),
-                fake3dInteriorFade = o.obj("fake3dInteriorFade")?.let { Rgba(it.double("r") ?: 0.28, it.double("g") ?: 0.16, it.double("b") ?: 0.62, it.double("a") ?: 1.0) } ?: Rgba(0.28, 0.16, 0.62, 1.0)))
+                fake3dInteriorFade = o.obj("fake3dInteriorFade")?.let { Rgba(it.double("r") ?: 0.28, it.double("g") ?: 0.16, it.double("b") ?: 0.62, it.double("a") ?: 1.0) } ?: Rgba(0.28, 0.16, 0.62, 1.0),
+                fake3dWidth = o.double("fake3dWidth") ?: 100.0, fake3dHeight = o.double("fake3dHeight") ?: 100.0,
+                fake3dPositionX = o.double("fake3dPositionX") ?: 0.0, fake3dPositionY = o.double("fake3dPositionY") ?: 0.0, fake3dPositionZ = o.double("fake3dPositionZ") ?: 0.0,
+                fake3dScaleX = o.double("fake3dScaleX") ?: 100.0, fake3dScaleY = o.double("fake3dScaleY") ?: 100.0, fake3dScaleZ = o.double("fake3dScaleZ") ?: 100.0,
+                fake3dLightSourceX = o.double("fake3dLightSourceX") ?: kotlin.math.cos(legacyLightRadians) * 100.0,
+                fake3dLightSourceY = o.double("fake3dLightSourceY") ?: kotlin.math.sin(legacyLightRadians) * 100.0,
+                fake3dLightSourceZ = o.double("fake3dLightSourceZ") ?: 200.0))
         }
     }.getOrDefault(emptyList())
 }
