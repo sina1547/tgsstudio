@@ -259,7 +259,7 @@ class EffectsTest {
         gradientFaceIndices.forEach { index ->
             assertTrue(Targets.styleItems(s.index, LayerTarget(LayerRef(null, index))).any { it.string("ty") == "gf" }, "interior face must contain an actual Lottie gradient fill")
         }
-        val gradient = Targets.gradient(s.index, LayerTarget(LayerRef(null, gradientFaceIndices.first())), 0.0)!!
+        val gradient = StyleOps.gradient(s.index, LayerTarget(LayerRef(null, gradientFaceIndices.first())), 0.0)!!
         near(0.10, gradient.startColor.r, 1e-6)
         near(0.72, gradient.startColor.g, 1e-6)
         near(0.28, gradient.endColor.r, 1e-6)
