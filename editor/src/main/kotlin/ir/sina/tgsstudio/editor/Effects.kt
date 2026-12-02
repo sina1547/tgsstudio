@@ -195,7 +195,7 @@ object EffectEngine {
                 EffectWork.TRIM -> trim(s, ref, kind, timeline, notes)
                 EffectWork.GLOW -> glow(s, ref, p, timeline, notes).also { if (it) inserted = 2 }
                 EffectWork.FAKE_3D -> {
-                    val hasShapeInterior = s.index.layer(ref)?.type == LayerType.SHAPE
+                    val hasShapeInterior = s.index.layer(ref)?.type == LayerType.SHAPE && Targets.styleItems(s.index, LayerTarget(ref)).any { it.string("ty") == "fl" || it.string("ty") == "gf" }
                     inserted = fake3d(s, ref, p, timeline, notes)
                     if (inserted > 0 && hasShapeInterior) newRef = LayerRef(ref.scope, ref.index + 4)
                     inserted > 0
