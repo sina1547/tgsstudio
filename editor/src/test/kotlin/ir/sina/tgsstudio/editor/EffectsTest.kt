@@ -22,7 +22,7 @@ class EffectsTest {
     private fun nullsOf(s: EditorSession) = s.effectNullsOf(s.box())
 
     @Test fun everySupportedEffectProducesValidKeyframesAndEntranceEffectsEndAtRest() {
-        val returnsToRest = setOf(EffectKind.ZOOM_IN, EffectKind.SHAKE, EffectKind.BOUNCE, EffectKind.PULSE, EffectKind.ROTATE, EffectKind.SLIDE_IN, EffectKind.FLOAT, EffectKind.WIGGLE, EffectKind.SWING, EffectKind.BREATHE, EffectKind.JELLY, EffectKind.HEARTBEAT, EffectKind.WOBBLE, EffectKind.TADA, EffectKind.HOP, EffectKind.ORBIT, EffectKind.FLIP, EffectKind.ZOOM_POP, EffectKind.FADE_IN, EffectKind.OPACITY, EffectKind.GLOW)
+        val returnsToRest = setOf(EffectKind.ZOOM_IN, EffectKind.SHAKE, EffectKind.BOUNCE, EffectKind.PULSE, EffectKind.ROTATE, EffectKind.SLIDE_IN, EffectKind.FLOAT, EffectKind.WIGGLE, EffectKind.SWING, EffectKind.BREATHE, EffectKind.JELLY, EffectKind.HEARTBEAT, EffectKind.WOBBLE, EffectKind.TADA, EffectKind.HOP, EffectKind.ORBIT, EffectKind.FLIP, EffectKind.ZOOM_POP, EffectKind.FADE_IN, EffectKind.OPACITY, EffectKind.GLOW, EffectKind.FAKE_3D)
         for (k in EffectKind.entries.filter { it.supported && it.work != EffectWork.TRIM }) {
             val (s, _) = session(); val rest = s.world("box", 0.0)
             val r = apply(s, k)
