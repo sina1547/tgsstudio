@@ -40,23 +40,23 @@ internal fun hasVisiblePixels(bitmap: Bitmap, background: Int?): Boolean {
 
 
 /**
- * TGS imports are wrapped by EditorSession.addTgsComposition in a namespaced
- * precomposition (import_<id>_composition). Do not use the document-level
- * "tgs" marker here: TGS Studio's own editable documents also carry tgs=1,
- * and routing every such document through Airbnb Lottie bypasses the native
- * renderer for ordinary editable vector layers.
+ * Imported TGS compositions are kept as namespaced Lottie precompositions.
+ * This broader predicate is retained for export fallback decisions.
  */
 internal fun requiresLottieRendererForImportedTgs(document: LottieDocument): Boolean =
-    document.layers.any { layer ->
-        layer.type == LayerType.PRECOMP && layer.refId?.startsWith("import_") == true
+    document.root.int("tgs") == 1 || document.layers.any { layer ->
+        layer.type == LayerType.PRECOMP
     }
 
 /**
- * Use Airbnb Lottie for imported TGS precompositions and scene constructs that
- * the native renderer explicitly reports as unsupported. Ordinary TGS Studio
- * documents continue through the native renderer.
+ * Keep ordinary TGS vector layers on the native canvas renderer. Use Airbnb Lottie for
+ * precompositions or constructs the native scene renderer explicitly reports unsupported.
+ * The broader imported-TGS predicate above is intentionally not used for canvas routing:
+ * TGS Studio's own editable documents also carry tgs=1.
  */
 internal fun requiresLottieRendererForCanvasPreview(
     document: LottieDocument,
     hasUnsupportedSceneContent: Boolean,
-): Boolean = requiresLottieRendererForImportedTgs(document) || hasUnsupportedSceneContent
+): Boolean = hasUnsupportedSceneContent || document.layers.any { layer ->
+    layer.type == LayerType.PRECOMP
+}
