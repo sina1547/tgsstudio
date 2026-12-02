@@ -163,7 +163,7 @@ object EffectEngine {
                 EffectWork.OPACITY -> { opacity(s, ref, kind, p, timeline); true }
                 EffectWork.TRIM -> trim(s, ref, kind, timeline, notes)
                 EffectWork.GLOW -> glow(s, ref, p, timeline, notes).also { if (it) inserted = 2 }
-                EffectWork.FAKE_3D -> fake3d(s, ref, p, timeline, notes).also { inserted = it; if (it > 0) true else false }
+                EffectWork.FAKE_3D -> { inserted = fake3d(s, ref, p, timeline, notes); inserted > 0 }
                 EffectWork.UNSUPPORTED -> false
             }
             if (ok) applied++
@@ -501,7 +501,8 @@ object EffectEngine {
                 Key(tl.end, scale(scalePercent)),
             ))
             val opacity = pks.obj("o") ?: staticProp(100.0).also { pks["o"] = it }
-            write(opacity, listOf(Key(tl.start, doubleArrayOf(0.0)), Key(tl.end, doubleArrayOf(alpha.coerceIn(0.0, 100.0)))) { it.v }
+            val opacityKeys = listOf(Key(tl.start, doubleArrayOf(0.0)), Key(tl.end, doubleArrayOf(alpha.coerceIn(0.0, 100.0))))
+            write(opacity, opacityKeys) { it.v }
             inserted += 2
         }
 
