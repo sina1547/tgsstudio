@@ -101,14 +101,40 @@ class EffectsTest {
     }
 
     @Test fun rotationTurnsAboutTheCentreInTheChosenDirection() {
-        val (s, _) = session(); apply(s, EffectKind.ROTATE, EffectParams(0.0, 40.0, direction = 1))
+        val (s, _) = session(); apply(s, EffectKind.ROTATE, EffectParams(0.0, 40.0, direction = 1, rotationDegrees = 360.0))
         near(100.0, s.bounds(0.0)!!.width, 0.2)
         near(60.0, s.bounds(10.0)!!.width, 0.5); near(100.0, s.bounds(10.0)!!.height, 0.5)          // quarter turn: width and height swap
         near(100.0, s.bounds(20.0)!!.width, 0.5); near(256.0, s.bounds(20.0)!!.centerX, 0.2)
         val n = LayerTarget(nullsOf(s).single()); val r = s.animatedProps(n).first { it.key == "r" && it.depth == 0 }
         near(360.0, ir.sina.tgsstudio.renderer.PropEval.number(r.prop, 40.0, 0.0), 1e-6)
-        val (a, _) = session(); apply(a, EffectKind.ROTATE, EffectParams(0.0, 40.0, direction = 0))
+        val (a, _) = session(); apply(a, EffectKind.ROTATE, EffectParams(0.0, 40.0, direction = 0, rotationDegrees = 360.0))
         near(-360.0, ir.sina.tgsstudio.renderer.PropEval.number(a.animatedProps(LayerTarget(nullsOf(a).single())).first { it.key == "r" && it.depth == 0 }.prop, 40.0, 0.0), 1e-6)
+    }
+
+
+    @Test fun rotationSupportsEveryAngleAcrossTheFullCircleInBothDirections() {
+        val angles = listOf(0.0, 1.0, 22.5, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0, 359.9, 360.0)
+        for (angle in angles) for (direction in 0..1) {
+            val (s, _) = session()
+            apply(s, EffectKind.ROTATE, EffectParams(0.0, 40.0, direction = direction, rotationDegrees = angle))
+            val rotation = s.animatedProps(LayerTarget(nullsOf(s).single())).first { it.key == "r" && it.depth == 0 }
+            val expected = angle * if (direction == 0) -1.0 else 1.0
+            near(expected, ir.sina.tgsstudio.renderer.PropEval.number(rotation.prop, 40.0, 0.0), 1e-5)
+            clean(s)
+        }
+    }
+
+    @Test fun jellyAndTadaRemainStackableAndReturnToRest() {
+        for (kind in listOf(EffectKind.JELLY, EffectKind.TADA)) {
+            val (s, _) = session()
+            val rest = s.world("box", 0.0)
+            val result = apply(s, kind, EffectParams(0.0, 40.0, strength = 135.0, loop = kind.periodic))
+            assertEquals(1, result.applied)
+            assertEquals(1, nullsOf(s).size)
+            assertTrue(s.animatedProps(LayerTarget(nullsOf(s).single())).any { it.key == "s" || it.key == "r" })
+            clean(s)
+            same(rest, s.world("box", 179.0), 1e-6)
+        }
     }
 
     @Test fun fadesAndOpacityAnimation() {
@@ -204,7 +230,7 @@ class EffectsTest {
     }
 
     @Test fun customPresetsSurviveASaveAndLoad() {
-        val list = listOf(EffectPreset("My shake", EffectKind.SHAKE, EffectParams(0.0, 24.0, 160.0, true, 0)), EffectPreset("Spin", EffectKind.ROTATE, EffectParams(0.0, 90.0, 100.0, true, 1)))
+        val list = listOf(EffectPreset("My shake", EffectKind.SHAKE, EffectParams(0.0, 24.0, 160.0, true, 0)), EffectPreset("Spin", EffectKind.ROTATE, EffectParams(0.0, 90.0, 100.0, true, 1, rotationDegrees = 270.0)))
         assertEquals(list, EffectPresets.fromJson(EffectPresets.toJson(list)))
         assertEquals(emptyList(), EffectPresets.fromJson("not json")); assertEquals(1, EffectPresets.fromJson("""[{"kind":"zoom_in"},{"kind":"nope"},5]""").size)
         assertEquals(EffectKind.entries.size, EffectKind.entries.map { it.id }.toSet().size)

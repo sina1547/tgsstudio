@@ -164,6 +164,8 @@ private fun EffectMotionPreview(effect: EffectKind) {
         val cy = size.height / 2f
         val wave = sin(phase * 6.28318f)
         var scale = 1f
+        var scaleX = 1f
+        var scaleY = 1f
         var alpha = 1f
         var dx = 0f
         var dy = 0f
@@ -185,7 +187,7 @@ private fun EffectMotionPreview(effect: EffectKind) {
             EffectKind.WIGGLE -> angle = sin(phase * 25.13f) * 11f
             EffectKind.SWING -> angle = sin(phase * 6.28318f) * 18f
             EffectKind.BREATHE -> scale = 0.94f + abs(wave) * 0.12f
-            EffectKind.JELLY -> scale = 0.88f + abs(wave) * 0.2f
+            EffectKind.JELLY -> { scaleX = 1f + sin(phase * 12.566f) * 0.20f; scaleY = 1f - sin(phase * 12.566f) * 0.12f }
             EffectKind.HEARTBEAT -> scale = if (phase < 0.25f || phase in 0.4f..0.65f) 1.16f else 1f
             EffectKind.WOBBLE -> { angle = sin(phase * 18.85f) * 7f; scale = 1f + sin(phase * 18.85f + 1.57f) * 0.04f }
             EffectKind.TADA -> { angle = sin(phase * 25.13f) * 7f; scale = 1f + abs(wave) * 0.1f }
@@ -195,8 +197,8 @@ private fun EffectMotionPreview(effect: EffectKind) {
             EffectKind.ZOOM_POP -> { scale = if (phase < 0.28f) 0.45f + phase * 2.2f else 1f; alpha = phase.coerceIn(0.1f, 1f) }
             EffectKind.DRAW_ON, EffectKind.DRAW_OFF, EffectKind.GLOW, EffectKind.FAKE_3D, EffectKind.BLUR -> Unit
         }
-        val w = 30f * scale
-        val h = 19f * scale
+        val w = 30f * scale * scaleX
+        val h = 19f * scale * scaleY
         val left = cx - w / 2f + dx
         val top = cy - h / 2f + dy
         if (effect == EffectKind.GLOW) {
@@ -321,7 +323,7 @@ fun EffectsPanel(state: EditorState) {
                     }
                 }
                 val visibleKinds = when (browseMode) {
-                    "popular" -> listOf(EffectKind.FAKE_3D, EffectKind.FADE_IN, EffectKind.GLOW, EffectKind.SHAKE, EffectKind.SCALE, EffectKind.DRAW_ON, EffectKind.PULSE)
+                    "popular" -> listOf(EffectKind.FAKE_3D, EffectKind.ROTATE, EffectKind.JELLY, EffectKind.TADA, EffectKind.FADE_IN, EffectKind.GLOW, EffectKind.SHAKE, EffectKind.SCALE, EffectKind.DRAW_ON, EffectKind.PULSE)
                     "favorites" -> EffectKind.entries.filter { it.id in favorites }
                     "recent" -> recent.mapNotNull { EffectKind.byId(it) }
                     else -> effectCategories().firstOrNull { it.id == categoryId }?.kinds.orEmpty()
@@ -379,8 +381,17 @@ fun EffectsPanel(state: EditorState) {
                     SmallButton(tr("Playhead", "پخش‌کننده"), { params = params.copy(startFrame = Math.rint(state.frame)) }, modifier = Modifier.padding(top = 18.dp))
                 }
                 Text("${tr("One cycle", "یک دور")} = ${fmt(params.durationFrames / fps, 2)} ${tr("s", "ثانیه")}", color = StudioColors.TextMuted, fontSize = 12.sp)
-                if (kind != EffectKind.FAKE_3D) Labeled("${tr("Strength", "شدت")}  ${fmt(params.strength, 0)}%") {
+                if (kind != EffectKind.FAKE_3D && kind != EffectKind.ROTATE) Labeled("${tr("Strength", "شدت")}  ${fmt(params.strength, 0)}%") {
                     GestureSlider(params.strength.toFloat(), 10f..300f, {}, { params = params.copy(strength = it.toDouble()) }, {})
+                }
+                if (kind == EffectKind.ROTATE) {
+                    Labeled("${tr("Rotation angle", "زاویه چرخش")}  ${fmt(params.rotationDegrees, 1)}°") {
+                        GestureSlider(params.rotationDegrees.toFloat(), 0f..360f, {}, { params = params.copy(rotationDegrees = it.toDouble().coerceIn(0.0, 360.0)) }, {})
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(tr("Exact angle (0°–360°)", "زاویه دقیق (۰ تا ۳۶۰ درجه)"), color = StudioColors.TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        NumberField(params.rotationDegrees, { params = params.copy(rotationDegrees = it.coerceIn(0.0, 360.0)) }, decimals = 1)
+                    }
                 }
                 if (kind == EffectKind.FAKE_3D) {
                     Labeled("${tr("Depth", "عمق")}  ${fmt(params.depth, 0)} px") { GestureSlider(params.depth.toFloat(), 2f..80f, {}, { params = params.copy(depth = it.toDouble()) }, {}) }

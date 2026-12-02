@@ -60,7 +60,7 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
             SHAKE -> EffectParams(start, sec(0.6))
             BOUNCE -> EffectParams(start, sec(1.0))
             PULSE -> EffectParams(start, sec(0.8), loop = true)
-            ROTATE -> EffectParams(start, sec(1.5), loop = true, direction = 1)
+            ROTATE -> EffectParams(start, sec(1.5), loop = true, direction = 1, rotationDegrees = 360.0)
             OPACITY -> EffectParams(start, sec(1.0), loop = true)
             FLOAT, BREATHE -> EffectParams(start, sec(2.0), loop = true)
             WIGGLE -> EffectParams(start, sec(0.7), loop = true)
@@ -86,6 +86,7 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
 /**
  * [durationFrames] is one cycle; [strength] 100 = the default intensity (0..300); [loop] repeats periodic effects until the
  * end of the timeline; [direction]: 0 left, 1 right, 2 up, 3 down (slides) or 0 anticlockwise / 1 clockwise (rotation).
+ * [rotationDegrees] sets the exact rotation sweep for each rotation cycle (0..360 degrees).
  */
 data class EffectParams(
     val startFrame: Double = 0.0,
@@ -100,6 +101,8 @@ data class EffectParams(
     val lightIntensity: Double = 70.0,
     val shadow: Double = 32.0,
     val depthLayers: Double = 5.0,
+    /** Absolute rotation per cycle, in degrees (full 0..360 range). */
+    val rotationDegrees: Double = 360.0,
 )
 
 enum class EffectNote { BLUR_UNSUPPORTED, SHORTENED_TO_TIMELINE, NOT_ENOUGH_TIME, NO_STROKE, NOT_A_SHAPE_LAYER, GLOW_ADDS_LAYERS, FAKE_3D_ADDS_LAYERS, NO_TARGET }
@@ -114,7 +117,8 @@ object EffectPresets {
         obj("name" to str(p.name), "kind" to str(p.kind.id), "duration" to jn(p.params.durationFrames), "strength" to jn(p.params.strength),
             "loop" to ir.sina.tgsstudio.document.json.JsonBool(p.params.loop), "direction" to int(p.params.direction),
             "depth" to jn(p.params.depth), "perspective" to jn(p.params.perspective), "bevel" to jn(p.params.bevel),
-            "lightAngle" to jn(p.params.lightAngle), "lightIntensity" to jn(p.params.lightIntensity), "shadow" to jn(p.params.shadow), "depthLayers" to jn(p.params.depthLayers))
+            "lightAngle" to jn(p.params.lightAngle), "lightIntensity" to jn(p.params.lightIntensity), "shadow" to jn(p.params.shadow), "depthLayers" to jn(p.params.depthLayers),
+            "rotationDegrees" to jn(p.params.rotationDegrees))
     }))
 
     fun fromJson(text: String): List<EffectPreset> = runCatching {
@@ -126,7 +130,8 @@ object EffectPresets {
                 loop = o.bool("loop") ?: false, direction = o.int("direction") ?: 0,
                 depth = o.double("depth") ?: 28.0, perspective = o.double("perspective") ?: 8.0, bevel = o.double("bevel") ?: 2.0,
                 lightAngle = o.double("lightAngle") ?: 315.0, lightIntensity = o.double("lightIntensity") ?: 70.0,
-                shadow = o.double("shadow") ?: 32.0, depthLayers = o.double("depthLayers") ?: 5.0))
+                shadow = o.double("shadow") ?: 32.0, depthLayers = o.double("depthLayers") ?: 5.0,
+                rotationDegrees = o.double("rotationDegrees") ?: 360.0))
         }
     }.getOrDefault(emptyList())
 }
@@ -280,7 +285,8 @@ object EffectEngine {
             })
             EffectKind.ROTATE -> {
                 val sign = if (p.direction == 0) -1.0 else 1.0
-                rotationKeys(ks, (0..tl.cycles).map { k -> Key(tl.start + tl.period * k, doubleArrayOf(sign * 360.0 * str * k), Easing.LINEAR) })
+                val sweep = p.rotationDegrees.coerceIn(0.0, 360.0)
+                rotationKeys(ks, (0..tl.cycles).map { k -> Key(tl.start + tl.period * k, doubleArrayOf(sign * sweep * k), Easing.LINEAR) })
             }
             EffectKind.SHAKE -> positionKeys(ks, px, py, shake(tl, str, s.doc.frameRate, kind.id.hashCode() + tl.start.toInt()))
             EffectKind.BOUNCE -> {
