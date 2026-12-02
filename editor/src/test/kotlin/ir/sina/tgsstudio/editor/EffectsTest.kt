@@ -230,7 +230,7 @@ class EffectsTest {
     }
 
     @Test fun customPresetsSurviveASaveAndLoad() {
-        val list = listOf(EffectPreset("My shake", EffectKind.SHAKE, EffectParams(0.0, 24.0, 160.0, true, 0)), EffectPreset("Spin", EffectKind.ROTATE, EffectParams(0.0, 90.0, 100.0, true, 1, rotationDegrees = 270.0)), EffectPreset("3D combo", EffectKind.FAKE_3D, EffectParams(fake3dRotationX = 45.0, fake3dRotationY = 180.0, fake3dRotationZ = 270.0, fake3dJelly = true, fake3dTada = true, fake3dInteriorColor = Rgba(0.9, 0.1, 0.2, 1.0), fake3dInteriorFade = Rgba(0.1, 0.2, 0.9, 0.7))))
+        val list = listOf(EffectPreset("My shake", EffectKind.SHAKE, EffectParams(0.0, 24.0, 160.0, true, 0)), EffectPreset("Spin", EffectKind.ROTATE, EffectParams(0.0, 90.0, 100.0, true, 1, rotationDegrees = 270.0)), EffectPreset("3D combo", EffectKind.FAKE_3D, EffectParams(fake3dRotationX = 45.0, fake3dRotationY = 180.0, fake3dRotationZ = 270.0, fake3dJelly = true, fake3dTada = true, fake3dInteriorColor = Rgba(0.9, 0.1, 0.2, 1.0), fake3dInteriorFade = Rgba(0.1, 0.2, 0.9, 0.7), fake3dWidth = 135.0, fake3dHeight = 75.0, fake3dPositionX = 24.0, fake3dPositionY = -12.0, fake3dPositionZ = 180.0, fake3dScaleX = 125.0, fake3dScaleY = 80.0, fake3dScaleZ = 140.0, fake3dLightSourceX = 90.0, fake3dLightSourceY = -40.0, fake3dLightSourceZ = 220.0)))
         val encoded = EffectPresets.toJson(list)
         val decoded = EffectPresets.fromJson(encoded)
         assertEquals(encoded, EffectPresets.toJson(decoded), "preset serialization must preserve both interior gradient colors")
@@ -267,6 +267,34 @@ class EffectsTest {
         near(original.width, s.bounds(30.0)!!.width, 0.1)
         near(original.height, s.bounds(30.0)!!.height, 0.1)
         assertTrue(generated.all { it.raw.arr("ef")?.items.isNullOrEmpty() }, "TGS layer effects must not be introduced")
+        clean(s)
+    }
+
+    @Test fun fake3dWidthHeightPositionScaleAndWorldLightAffectGeneratedGeometry() {
+        val (s, _) = session()
+        val params = EffectParams(
+            startFrame = 0.0, durationFrames = 30.0, depth = 20.0, perspective = 0.0, depthLayers = 2.0,
+            fake3dWidth = 140.0, fake3dHeight = 70.0,
+            fake3dPositionX = 20.0, fake3dPositionY = -15.0, fake3dPositionZ = 200.0,
+            fake3dScaleX = 120.0, fake3dScaleY = 80.0, fake3dScaleZ = 150.0,
+            fake3dLightSourceX = 100.0, fake3dLightSourceY = 0.0, fake3dLightSourceZ = 100.0,
+        )
+        assertEquals(1, apply(s, EffectKind.FAKE_3D, params).applied)
+        val controller = s.doc.layers.first { it.name == "Fx: Fake 3D Controller" }
+        val controllerKs = controller.raw.obj("ks")!!
+        val position = ir.sina.tgsstudio.renderer.PropEval.values(controllerKs.obj("p"), 0.0)!!
+        near(276.0, position[0], 1e-6)
+        near(241.0, position[1], 1e-6)
+        val controllerScale = ir.sina.tgsstudio.renderer.PropEval.values(controllerKs.obj("s"), 30.0)!!
+        near(100.0, controllerScale[0], 1e-5)
+        near(66.6666667, controllerScale[1], 1e-4)
+        val depthParent = s.doc.layers.first { it.name == "Fx: Fake 3D Depth 1" }
+        val depthScale = ir.sina.tgsstudio.renderer.PropEval.values(depthParent.raw.obj("ks")!!.obj("s"), 30.0)!!
+        near(140.0, depthScale[0], 1e-5)
+        near(70.0, depthScale[1], 1e-5)
+        val depthPosition = ir.sina.tgsstudio.renderer.PropEval.values(depthParent.raw.obj("ks")!!.obj("p"), 30.0)!!
+        near(286.0, depthPosition[0], 1e-5)
+        near(241.0, depthPosition[1], 1e-5)
         clean(s)
     }
 
