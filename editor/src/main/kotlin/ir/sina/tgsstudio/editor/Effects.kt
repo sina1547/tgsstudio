@@ -103,6 +103,14 @@ data class EffectParams(
     val depthLayers: Double = 5.0,
     /** Absolute rotation per cycle, in degrees (full 0..360 range). */
     val rotationDegrees: Double = 360.0,
+    /** Fake 3D projected rotation angles, independently controlled on each axis. */
+    val fake3dRotationX: Double = 0.0,
+    val fake3dRotationY: Double = 0.0,
+    val fake3dRotationZ: Double = 0.0,
+    val fake3dJelly: Boolean = false,
+    val fake3dJellyStrength: Double = 100.0,
+    val fake3dTada: Boolean = false,
+    val fake3dTadaStrength: Double = 100.0,
 )
 
 enum class EffectNote { BLUR_UNSUPPORTED, SHORTENED_TO_TIMELINE, NOT_ENOUGH_TIME, NO_STROKE, NOT_A_SHAPE_LAYER, GLOW_ADDS_LAYERS, FAKE_3D_ADDS_LAYERS, NO_TARGET }
@@ -118,7 +126,10 @@ object EffectPresets {
             "loop" to ir.sina.tgsstudio.document.json.JsonBool(p.params.loop), "direction" to int(p.params.direction),
             "depth" to jn(p.params.depth), "perspective" to jn(p.params.perspective), "bevel" to jn(p.params.bevel),
             "lightAngle" to jn(p.params.lightAngle), "lightIntensity" to jn(p.params.lightIntensity), "shadow" to jn(p.params.shadow), "depthLayers" to jn(p.params.depthLayers),
-            "rotationDegrees" to jn(p.params.rotationDegrees))
+            "rotationDegrees" to jn(p.params.rotationDegrees),
+            "fake3dRotationX" to jn(p.params.fake3dRotationX), "fake3dRotationY" to jn(p.params.fake3dRotationY), "fake3dRotationZ" to jn(p.params.fake3dRotationZ),
+            "fake3dJelly" to ir.sina.tgsstudio.document.json.JsonBool(p.params.fake3dJelly), "fake3dJellyStrength" to jn(p.params.fake3dJellyStrength),
+            "fake3dTada" to ir.sina.tgsstudio.document.json.JsonBool(p.params.fake3dTada), "fake3dTadaStrength" to jn(p.params.fake3dTadaStrength))
     }))
 
     fun fromJson(text: String): List<EffectPreset> = runCatching {
@@ -131,7 +142,14 @@ object EffectPresets {
                 depth = o.double("depth") ?: 28.0, perspective = o.double("perspective") ?: 8.0, bevel = o.double("bevel") ?: 2.0,
                 lightAngle = o.double("lightAngle") ?: 315.0, lightIntensity = o.double("lightIntensity") ?: 70.0,
                 shadow = o.double("shadow") ?: 32.0, depthLayers = o.double("depthLayers") ?: 5.0,
-                rotationDegrees = o.double("rotationDegrees") ?: 360.0))
+                rotationDegrees = o.double("rotationDegrees") ?: 360.0,
+                fake3dRotationX = o.double("fake3dRotationX") ?: 0.0,
+                fake3dRotationY = o.double("fake3dRotationY") ?: 0.0,
+                fake3dRotationZ = o.double("fake3dRotationZ") ?: 0.0,
+                fake3dJelly = o.bool("fake3dJelly") ?: false,
+                fake3dJellyStrength = o.double("fake3dJellyStrength") ?: 100.0,
+                fake3dTada = o.bool("fake3dTada") ?: false,
+                fake3dTadaStrength = o.double("fake3dTadaStrength") ?: 100.0))
         }
     }.getOrDefault(emptyList())
 }
@@ -477,13 +495,52 @@ object EffectEngine {
         val angle = Math.toRadians((p.lightAngle + 180.0) % 360.0)
         val dx = kotlin.math.cos(angle) * depth
         val dy = kotlin.math.sin(angle) * depth
-        var insertAt = ref.index + 1
-        var inserted = 0
+        val rx = Math.toRadians(p.fake3dRotationX.coerceIn(0.0, 360.0))
+        val ry = Math.toRadians(p.fake3dRotationY.coerceIn(0.0, 360.0))
+        val rz = p.fake3dRotationZ.coerceIn(0.0, 360.0)
+        val projectedScaleX = kotlin.math.cos(ry) * 100.0
+        val projectedScaleY = kotlin.math.cos(rx) * 100.0
+
+        // A shared identity-at-rest controller rotates the original layer and every extrusion copy together.
+        // X/Y are projected to signed 2D scale (Telegram-safe); Z uses native Lottie rotation.
+        val controller = Creator.nullLayer(s.doc, arr, "${FX_PREFIX}Fake 3D Controller")
+        val controllerId = controller.int("ind") ?: return 0
+        if (oldParent != null) controller.putInt("parent", oldParent)
+        val controllerKs = controller.obj("ks") ?: return 0
+        controllerKs["a"] = staticProp(px, py, 0.0)
+        controllerKs["p"] = staticProp(px, py, 0.0)
+        controllerKs["s"] = staticProp(100.0, 100.0, 100.0)
+        arr.items.add(ref.index + 1, controller)
+        val controllerRef = LayerRef(ref.scope, ref.index + 1)
+        val parenting = ParentOps.setParent(s.index, listOf(ref), controllerRef, tl.start, keepPosition = false)
+        if (parenting.linked != 1) {
+            arr.items.removeAt(ref.index + 1)
+            return 0
+        }
+        var insertAt = ref.index + 2
+        var inserted = 1
+
+        val sampleProgress = if (p.fake3dJelly || p.fake3dTada) listOf(0.0, 0.22, 0.48, 0.72, 1.0) else listOf(0.0, 1.0)
+        val jellyWave = listOf(0.0, 1.0, -0.65, 0.28, 0.0)
+        val tadaWave = listOf(0.0, 1.0, -0.72, 0.38, 0.0)
+        val scaleFrames = sampleProgress.mapIndexed { i, progress ->
+            val baseX = 100.0 + (projectedScaleX - 100.0) * progress
+            val baseY = 100.0 + (projectedScaleY - 100.0) * progress
+            val jelly = if (p.fake3dJelly) jellyWave[i] * p.fake3dJellyStrength.coerceIn(0.0, 200.0) / 100.0 else 0.0
+            val tada = if (p.fake3dTada) abs(tadaWave[i]) * p.fake3dTadaStrength.coerceIn(0.0, 200.0) / 100.0 * 0.10 else 0.0
+            Key(tl.start + tl.period * progress, scaleXY(baseX * (1.0 + jelly * 0.20 + tada), baseY * (1.0 - jelly * 0.14 + tada)), Easing.LINEAR)
+        }
+        scaleKeys(controllerKs, scaleFrames)
+        val rotationFrames = sampleProgress.mapIndexed { i, progress ->
+            val tadaKick = if (p.fake3dTada) tadaWave[i] * 9.0 * p.fake3dTadaStrength.coerceIn(0.0, 200.0) / 100.0 else 0.0
+            Key(tl.start + tl.period * progress, doubleArrayOf(rz * progress + tadaKick), Easing.LINEAR)
+        }
+        rotationKeys(controllerKs, rotationFrames)
 
         fun addCopy(label: String, offsetX: Double, offsetY: Double, alpha: Double, scalePercent: Double) {
             val parent = Creator.nullLayer(s.doc, arr, "${FX_PREFIX}Fake 3D $label")
             val parentId = parent.int("ind") ?: return
-            if (oldParent != null) parent.putInt("parent", oldParent)
+            parent.putInt("parent", controllerId)
             val pks = parent.obj("ks") ?: return
             pks["a"] = staticProp(px, py, 0.0)
             pks["p"] = staticProp(px, py, 0.0)
@@ -525,7 +582,7 @@ object EffectEngine {
         val ny = kotlin.math.cos(angle) * bevel
         addCopy("Bevel Light", -nx, -ny, p.lightIntensity.coerceIn(0.0, 100.0) * 0.28, 100.0)
         addCopy("Bevel Shade", nx, ny, p.lightIntensity.coerceIn(0.0, 100.0) * 0.16, 100.0)
-        if (inserted > 0) notes += EffectNote.FAKE_3D_ADDS_LAYERS
+        if (inserted > 1) notes += EffectNote.FAKE_3D_ADDS_LAYERS
         return inserted
     }
 

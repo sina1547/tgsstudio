@@ -230,7 +230,7 @@ class EffectsTest {
     }
 
     @Test fun customPresetsSurviveASaveAndLoad() {
-        val list = listOf(EffectPreset("My shake", EffectKind.SHAKE, EffectParams(0.0, 24.0, 160.0, true, 0)), EffectPreset("Spin", EffectKind.ROTATE, EffectParams(0.0, 90.0, 100.0, true, 1, rotationDegrees = 270.0)))
+        val list = listOf(EffectPreset("My shake", EffectKind.SHAKE, EffectParams(0.0, 24.0, 160.0, true, 0)), EffectPreset("Spin", EffectKind.ROTATE, EffectParams(0.0, 90.0, 100.0, true, 1, rotationDegrees = 270.0)), EffectPreset("3D combo", EffectKind.FAKE_3D, EffectParams(fake3dRotationX = 45.0, fake3dRotationY = 180.0, fake3dRotationZ = 270.0, fake3dJelly = true, fake3dTada = true)))
         assertEquals(list, EffectPresets.fromJson(EffectPresets.toJson(list)))
         assertEquals(emptyList(), EffectPresets.fromJson("not json")); assertEquals(1, EffectPresets.fromJson("""[{"kind":"zoom_in"},{"kind":"nope"},5]""").size)
         assertEquals(EffectKind.entries.size, EffectKind.entries.map { it.id }.toSet().size)
@@ -246,13 +246,40 @@ class EffectsTest {
         assertEquals(1, result.applied)
         assertEquals("box", s.doc.layers[s.selection.single().layer.index].name)
         val generated = s.doc.layers.filter { it.name.startsWith("Fx: Fake 3D") }
-        assertEquals(16, generated.size) // five depth copies, one shadow and two bevel copies; each has a Null parent
-        assertEquals(8, generated.count { it.type == LayerType.NULL })
+        assertEquals(17, generated.size) // shared 3D controller plus five depth copies, shadow and two bevel copies
+        assertEquals(9, generated.count { it.type == LayerType.NULL })
         assertEquals(8, generated.count { it.type == LayerType.SHAPE })
         near(original.width, s.bounds(30.0)!!.width, 0.1)
         near(original.height, s.bounds(30.0)!!.height, 0.1)
         assertTrue(generated.all { it.raw.arr("ef")?.items.isNullOrEmpty() }, "TGS layer effects must not be introduced")
         clean(s)
     }
+
+    @Test fun fake3dCombinesIndependentXYZRotationWithJellyAndTadaOnOneController() {
+        val (s, _) = session()
+        val params = EffectParams(
+            startFrame = 0.0, durationFrames = 40.0, depth = 24.0, depthLayers = 4.0,
+            fake3dRotationX = 90.0, fake3dRotationY = 180.0, fake3dRotationZ = 270.0,
+            fake3dJelly = true, fake3dJellyStrength = 140.0,
+            fake3dTada = true, fake3dTadaStrength = 125.0,
+        )
+        val result = apply(s, EffectKind.FAKE_3D, params)
+        assertEquals(1, result.applied)
+        val controllerIndex = s.doc.layers.indexOfFirst { it.name == "Fx: Fake 3D Controller" }
+        assertTrue(controllerIndex >= 0)
+        val controller = LayerRef(null, controllerIndex)
+        assertEquals(controller, ParentOps.parentOf(s.index, s.box()), "the original artwork and extrusion must share one controller")
+        val props = s.animatedProps(LayerTarget(controller))
+        val scaleProp = props.first { it.key == "s" && it.depth == 0 }
+        val rotationProp = props.first { it.key == "r" && it.depth == 0 }
+        val endScale = ir.sina.tgsstudio.renderer.PropEval.values(scaleProp.prop, 40.0)!!
+        near(-100.0, endScale[0], 1e-4, "Y-axis half-turn projects to a horizontal flip")
+        near(0.0, endScale[1], 1e-4, "X-axis quarter-turn projects edge-on")
+        near(270.0, ir.sina.tgsstudio.renderer.PropEval.number(rotationProp.prop, 40.0, 0.0), 1e-5)
+        assertTrue(KeyframeOps.times(scaleProp.prop).size >= 5, "Jelly/Tada should add intermediate squash-stretch keys")
+        assertTrue(KeyframeOps.times(rotationProp.prop).size >= 5, "Tada should layer impact rotation over the Z sweep")
+        clean(s)
+    }
+
 
 }

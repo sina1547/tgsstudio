@@ -195,7 +195,12 @@ private fun EffectMotionPreview(effect: EffectKind) {
             EffectKind.ORBIT -> { dx = cos(phase * 6.28318f) * size.width * 0.12f; dy = sin(phase * 6.28318f) * size.height * 0.12f }
             EffectKind.FLIP -> scale = maxOf(0.08f, abs(cos(phase * 6.28318f)))
             EffectKind.ZOOM_POP -> { scale = if (phase < 0.28f) 0.45f + phase * 2.2f else 1f; alpha = phase.coerceIn(0.1f, 1f) }
-            EffectKind.DRAW_ON, EffectKind.DRAW_OFF, EffectKind.GLOW, EffectKind.FAKE_3D, EffectKind.BLUR -> Unit
+            EffectKind.FAKE_3D -> {
+                scaleX = 0.35f + abs(cos(phase * 6.28318f)) * 0.65f
+                scaleY = 0.45f + abs(cos(phase * 3.14159f)) * 0.55f
+                angle = phase * 360f + sin(phase * 25.13f) * 8f
+            }
+            EffectKind.DRAW_ON, EffectKind.DRAW_OFF, EffectKind.GLOW, EffectKind.BLUR -> Unit
         }
         val w = 30f * scale * scaleX
         val h = 19f * scale * scaleY
@@ -394,6 +399,23 @@ fun EffectsPanel(state: EditorState) {
                     }
                 }
                 if (kind == EffectKind.FAKE_3D) {
+                    Text(tr("3D Rotation · independent axes", "چرخش سه‌بعدی · محورهای مستقل"), color = StudioColors.Accent, fontSize = 12.sp)
+                    Labeled("${tr("Rotation X", "چرخش محور X")}  ${fmt(params.fake3dRotationX, 1)}°") { GestureSlider(params.fake3dRotationX.toFloat(), 0f..360f, {}, { params = params.copy(fake3dRotationX = it.toDouble().coerceIn(0.0, 360.0)) }, {}) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text(tr("Exact X angle", "زاویه دقیق X"), color = StudioColors.TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f)); NumberField(params.fake3dRotationX, { params = params.copy(fake3dRotationX = it.coerceIn(0.0, 360.0)) }, decimals = 1) }
+                    Labeled("${tr("Rotation Y", "چرخش محور Y")}  ${fmt(params.fake3dRotationY, 1)}°") { GestureSlider(params.fake3dRotationY.toFloat(), 0f..360f, {}, { params = params.copy(fake3dRotationY = it.toDouble().coerceIn(0.0, 360.0)) }, {}) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text(tr("Exact Y angle", "زاویه دقیق Y"), color = StudioColors.TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f)); NumberField(params.fake3dRotationY, { params = params.copy(fake3dRotationY = it.coerceIn(0.0, 360.0)) }, decimals = 1) }
+                    Labeled("${tr("Rotation Z", "چرخش محور Z")}  ${fmt(params.fake3dRotationZ, 1)}°") { GestureSlider(params.fake3dRotationZ.toFloat(), 0f..360f, {}, { params = params.copy(fake3dRotationZ = it.toDouble().coerceIn(0.0, 360.0)) }, {}) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text(tr("Exact Z angle", "زاویه دقیق Z"), color = StudioColors.TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f)); NumberField(params.fake3dRotationZ, { params = params.copy(fake3dRotationZ = it.coerceIn(0.0, 360.0)) }, decimals = 1) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("Jelly motion", "حرکت ژله‌ای"), color = StudioColors.TextPrimary, modifier = Modifier.weight(1f))
+                        Switch(params.fake3dJelly, { params = params.copy(fake3dJelly = it) }, colors = SwitchDefaults.colors(checkedTrackColor = StudioColors.Accent))
+                    }
+                    if (params.fake3dJelly) Labeled("${tr("Jelly intensity", "شدت ژله‌ای")}  ${fmt(params.fake3dJellyStrength, 0)}%") { GestureSlider(params.fake3dJellyStrength.toFloat(), 0f..200f, {}, { params = params.copy(fake3dJellyStrength = it.toDouble()) }, {}) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("Tada motion", "حرکت تادا"), color = StudioColors.TextPrimary, modifier = Modifier.weight(1f))
+                        Switch(params.fake3dTada, { params = params.copy(fake3dTada = it) }, colors = SwitchDefaults.colors(checkedTrackColor = StudioColors.Accent))
+                    }
+                    if (params.fake3dTada) Labeled("${tr("Tada intensity", "شدت تادا")}  ${fmt(params.fake3dTadaStrength, 0)}%") { GestureSlider(params.fake3dTadaStrength.toFloat(), 0f..200f, {}, { params = params.copy(fake3dTadaStrength = it.toDouble()) }, {}) }
                     Labeled("${tr("Depth", "عمق")}  ${fmt(params.depth, 0)} px") { GestureSlider(params.depth.toFloat(), 2f..80f, {}, { params = params.copy(depth = it.toDouble()) }, {}) }
                     Labeled("${tr("Perspective", "پرسپکتیو")}  ${fmt(params.perspective, 0)}%") { GestureSlider(params.perspective.toFloat(), 0f..25f, {}, { params = params.copy(perspective = it.toDouble()) }, {}) }
                     Labeled("${tr("Bevel", "لبه‌سازی")}  ${fmt(params.bevel, 1)} px") { GestureSlider(params.bevel.toFloat(), 0f..16f, {}, { params = params.copy(bevel = it.toDouble()) }, {}) }
