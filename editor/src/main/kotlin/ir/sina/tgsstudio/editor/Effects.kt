@@ -197,7 +197,7 @@ object EffectEngine {
                 EffectWork.FAKE_3D -> {
                     val hasShapeInterior = s.index.layer(ref)?.type == LayerType.SHAPE
                     inserted = fake3d(s, ref, p, timeline, notes)
-                    if (inserted > 0 && hasShapeInterior) newRef = LayerRef(ref.scope, ref.index + 2)
+                    if (inserted > 0 && hasShapeInterior) newRef = LayerRef(ref.scope, ref.index + 4)
                     inserted > 0
                 }
                 EffectWork.UNSUPPORTED -> false
@@ -591,16 +591,17 @@ object EffectEngine {
         // Soft cast shadow and two-stop Lottie gradient faces inset over the original shape.
         if (source.type == LayerType.SHAPE) {
             fun addInteriorFace(label: String, scalePercent: Double) {
-                val faceParent = Creator.nullLayer(s.doc, arr, "\${FX_PREFIX}Fake 3D Interior $label")
+                val faceParent = Creator.nullLayer(s.doc, arr, "${FX_PREFIX}Fake 3D Interior $label")
                 val faceParentId = faceParent.int("ind") ?: return
                 faceParent.putInt("parent", controllerId)
                 val faceKs = faceParent.obj("ks") ?: return
                 faceKs["a"] = staticProp(px, py, 0.0)
                 faceKs["p"] = staticProp(px, py, 0.0)
                 faceKs["s"] = staticProp(scalePercent, scalePercent, 100.0)
+                arr.items.add(ref.index, faceParent)
                 val face = source.raw.deepCopy() as JsonObj
                 face.putInt("ind", Creator.nextIndex(arr))
-                face.putString("nm", "\${FX_PREFIX}Fake 3D Interior $label")
+                face.putString("nm", "${FX_PREFIX}Fake 3D Interior $label")
                 face.remove("td")
                 face.remove("tt")
                 face.putInt("parent", faceParentId)
@@ -614,7 +615,6 @@ object EffectEngine {
                     gradientGroups++
                 }
                 if (gradientGroups == 0) return
-                arr.items.add(ref.index, faceParent)
                 arr.items.add(ref.index + 1, face)
                 inserted += 2
             }
