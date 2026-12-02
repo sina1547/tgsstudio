@@ -100,6 +100,17 @@ private fun Fake3DAxisControl(label: String, value: Double, onValue: (Double) ->
 }
 
 @Composable
+private fun Fake3DValueControl(label: String, value: Double, range: ClosedFloatingPointRange<Float>, suffix: String = "", modifier: Modifier = Modifier, onValue: (Double) -> Unit) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("$label  ${fmt(value, 0)}$suffix", color = StudioColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.weight(1f))
+            NumberField(value, { onValue(it.coerceIn(range.start.toDouble(), range.endInclusive.toDouble())) }, decimals = 0)
+        }
+        GestureSlider(value.toFloat().coerceIn(range.start, range.endInclusive), range, {}, { onValue(it.toDouble()) }, {})
+    }
+}
+
+@Composable
 private fun InteriorColorChip(label: String, color: Rgba, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(modifier.clip(RoundedCornerShape(9.dp)).background(StudioColors.PanelRaised).clickable(onClick = onClick).padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Box(Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).background(color.toColor()))
@@ -446,13 +457,35 @@ fun EffectsPanel(state: EditorState) {
                         Switch(params.fake3dTada, { params = params.copy(fake3dTada = it) }, colors = SwitchDefaults.colors(checkedTrackColor = StudioColors.Accent))
                     }
                     if (params.fake3dTada) Labeled("${tr("Tada intensity", "شدت تادا")}  ${fmt(params.fake3dTadaStrength, 0)}%") { GestureSlider(params.fake3dTadaStrength.toFloat(), 0f..200f, {}, { params = params.copy(fake3dTadaStrength = it.toDouble()) }, {}) }
+                    Text(tr("Geometry", "هندسه"), color = StudioColors.Accent, fontSize = 12.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Fake3DValueControl(tr("Width", "عرض"), params.fake3dWidth, 10f..300f, "%", Modifier.weight(1f)) { params = params.copy(fake3dWidth = it) }
+                        Fake3DValueControl(tr("Height", "ارتفاع"), params.fake3dHeight, 10f..300f, "%", Modifier.weight(1f)) { params = params.copy(fake3dHeight = it) }
+                    }
                     Labeled("${tr("Depth", "عمق")}  ${fmt(params.depth, 0)} px") { GestureSlider(params.depth.toFloat(), 2f..80f, {}, { params = params.copy(depth = it.toDouble()) }, {}) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Fake3DValueControl(tr("Position X", "موقعیت X"), params.fake3dPositionX, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dPositionX = it) }
+                        Fake3DValueControl(tr("Position Y", "موقعیت Y"), params.fake3dPositionY, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dPositionY = it) }
+                    }
+                    Fake3DValueControl(tr("Position Z", "موقعیت Z"), params.fake3dPositionZ, -500f..1000f, " px") { params = params.copy(fake3dPositionZ = it) }
+                    Text(tr("Scale", "مقیاس"), color = StudioColors.Accent, fontSize = 12.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Fake3DValueControl("X", params.fake3dScaleX, 10f..300f, "%", Modifier.weight(1f)) { params = params.copy(fake3dScaleX = it) }
+                        Fake3DValueControl("Y", params.fake3dScaleY, 10f..300f, "%", Modifier.weight(1f)) { params = params.copy(fake3dScaleY = it) }
+                        Fake3DValueControl("Z", params.fake3dScaleZ, 10f..250f, "%", Modifier.weight(1f)) { params = params.copy(fake3dScaleZ = it) }
+                    }
                     Labeled("${tr("Perspective", "پرسپکتیو")}  ${fmt(params.perspective, 0)}%") { GestureSlider(params.perspective.toFloat(), 0f..25f, {}, { params = params.copy(perspective = it.toDouble()) }, {}) }
                     Labeled("${tr("Bevel", "لبه‌سازی")}  ${fmt(params.bevel, 1)} px") { GestureSlider(params.bevel.toFloat(), 0f..16f, {}, { params = params.copy(bevel = it.toDouble()) }, {}) }
-                    Labeled("${tr("Light angle", "زاویه نور")}  ${fmt(params.lightAngle, 0)}°") { GestureSlider(params.lightAngle.toFloat(), 0f..360f, {}, { params = params.copy(lightAngle = it.toDouble()) }, {}) }
+                    Text(tr("Light source · world position", "منبع نور · موقعیت در فضا"), color = StudioColors.Accent, fontSize = 12.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Fake3DValueControl("X", params.fake3dLightSourceX, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceX = it) }
+                        Fake3DValueControl("Y", params.fake3dLightSourceY, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceY = it) }
+                        Fake3DValueControl("Z", params.fake3dLightSourceZ, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceZ = it) }
+                    }
                     Labeled("${tr("Light intensity", "شدت نور")}  ${fmt(params.lightIntensity, 0)}%") { GestureSlider(params.lightIntensity.toFloat(), 0f..100f, {}, { params = params.copy(lightIntensity = it.toDouble()) }, {}) }
                     Labeled("${tr("Shadow", "سایه")}  ${fmt(params.shadow, 0)}%") { GestureSlider(params.shadow.toFloat(), 0f..100f, {}, { params = params.copy(shadow = it.toDouble()) }, {}) }
                     Labeled("${tr("Depth copies", "تعداد لایه عمق")}  ${params.depthLayers.toInt()}") { GestureSlider(params.depthLayers.toFloat(), 2f..8f, {}, { params = params.copy(depthLayers = it.toInt().toDouble()) }, {}) }
+                    Text(tr("Ray Marching needs a separate volumetric GPU renderer and cannot be encoded as native vector TGS. No decorative toggle is shown.", "Ray Marching به رندرر حجمی GPU جداگانه نیاز دارد و در قالب برداری TGS قابل کدگذاری نیست؛ بنابراین گزینه نمایشی اضافه نشده است."), color = StudioColors.TextMuted, fontSize = 10.sp)
                 }
                 if (kind.periodic) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("Repeat until the end", "تکرار تا پایان"), color = StudioColors.TextPrimary, modifier = Modifier.weight(1f))
