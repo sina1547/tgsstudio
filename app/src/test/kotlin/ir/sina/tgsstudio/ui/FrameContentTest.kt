@@ -59,7 +59,7 @@ class FrameContentTest {
                    "layers":[{"ty":4,"ind":1,"nm":"Shape","ip":0,"op":300,"shapes":[]}]}"""
             ) as JsonObj
         )
-        assertFalse(requiresLottieRendererForImportedTgs(imported))
+        assertTrue(requiresLottieRendererForImportedTgs(imported))
         assertFalse(requiresLottieRendererForCanvasPreview(imported, false))
     }
 
