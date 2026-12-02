@@ -29,6 +29,12 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     fun changed() { syncGradientEditingSelection(); tick++ }
     inline fun <T> act(block: EditorSession.() -> T): T { val r = session.block(); changed(); return r }
 
+    /** Clear any stale transient notice before applying a layer visibility change. */
+    fun setLayerVisibility(target: Target, hidden: Boolean) {
+        message = null
+        act { setHidden(target, hidden) }
+    }
+
     private var currentTool by mutableStateOf(Tool.SELECT)
     var tool: Tool
         get() = currentTool
