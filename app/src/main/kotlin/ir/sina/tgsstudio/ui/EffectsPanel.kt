@@ -433,8 +433,8 @@ fun EffectsPanel(state: EditorState) {
                     Fake3DAxisControl(tr("Rotation Z", "چرخش Z"), params.fake3dRotationZ) { params = params.copy(fake3dRotationZ = it) }
                     Text(tr("Interior · two-stop gradient", "سطح داخلی · گرادیان دورنگ"), color = StudioColors.Accent, fontSize = 12.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        InteriorColorChip(tr("Color", "رنگ"), params.fake3dInteriorColor) { showInteriorColorPicker = true }
-                        InteriorColorChip(tr("Fade", "فید"), params.fake3dInteriorFade) { showInteriorFadePicker = true }
+                        InteriorColorChip(tr("Color", "رنگ"), params.fake3dInteriorColor, Modifier.weight(1f)) { showInteriorColorPicker = true }
+                        InteriorColorChip(tr("Fade", "فید"), params.fake3dInteriorFade, Modifier.weight(1f)) { showInteriorFadePicker = true }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("Jelly motion", "حرکت ژله‌ای"), color = StudioColors.TextPrimary, modifier = Modifier.weight(1f))
