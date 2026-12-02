@@ -28,7 +28,7 @@ class FrameContentTest {
     }
 
     @Test
-    fun rawTelegramTgsMetadataForcesLottieCanvasPreviewEvenForNativeLookingLayers() {
+    fun rawTelegramTgsMetadataAloneKeepsNativeCanvasPreview() {
         val imported = LottieDocument(
             JsonParser.parse(
                 """{"tgs":1,"v":"5.5.2","fr":60,"ip":60,"op":240,"w":512,"h":512,
@@ -36,7 +36,7 @@ class FrameContentTest {
             ) as JsonObj
         )
         assertTrue(requiresLottieRendererForImportedTgs(imported))
-        assertTrue(requiresLottieRendererForCanvasPreview(imported, false))
+        assertFalse(requiresLottieRendererForCanvasPreview(imported, false))
     }
 
     @Test
@@ -52,7 +52,7 @@ class FrameContentTest {
     }
 
     @Test
-    fun rawTelegramTgsMetadataUsesTheLottieRendererEvenWithoutPrecomps() {
+    fun rawTelegramTgsMetadataDoesNotForceLottieWithoutImportedPrecomps() {
         val imported = LottieDocument(
             JsonParser.parse(
                 """{"tgs":1,"v":"5.5.2","fr":60,"ip":60,"op":240,"w":512,"h":512,
@@ -60,6 +60,7 @@ class FrameContentTest {
             ) as JsonObj
         )
         assertTrue(requiresLottieRendererForImportedTgs(imported))
+        assertFalse(requiresLottieRendererForCanvasPreview(imported, false))
     }
 
     @Test
@@ -111,6 +112,7 @@ class FrameContentTest {
             ) as JsonObj
         )
         assertTrue(requiresLottieRendererForImportedTgs(compNamedImport))
+        assertTrue(requiresLottieRendererForCanvasPreview(compNamedImport, false))
         assertFalse(requiresLottieRendererForImportedTgs(nativeProject))
     }
 

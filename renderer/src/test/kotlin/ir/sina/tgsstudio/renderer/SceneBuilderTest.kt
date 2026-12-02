@@ -36,6 +36,39 @@ class SceneBuilderTest {
         assertEquals(1, items[0].contours.size)
     }
 
+    @Test fun parentFillIncludesContoursFromNestedGroupsAndComposesTheirTransforms() {
+        val childTransform = """{"ty":"tr","p":${p("[10,20]")},"a":${p("[0,0]")},"s":${p("[100,100]")},"r":${p("0")},"o":${p("100")}}"""
+        val parentTransform = """{"ty":"tr","p":${p("[100,200]")},"a":${p("[0,0]")},"s":${p("[100,100]")},"r":${p("0")},"o":${p("100")}}"""
+        val nested = group(rect, childTransform)
+        val d = doc("[${shapeLayer(1, "Nested", ks(), group(nested, fill, parentTransform))}]")
+
+        val scene = SceneBuilder(d).build(0.0)
+        val item = scene.layers.single().items.single()
+
+        // The parent fill must receive the child's geometry. The child's transform is baked
+        // into the returned contour; the parent transform remains on the PaintItem matrix.
+        assertEquals(1, item.contours.size)
+        near(60.0, item.contours.single().segments.first().x0)
+        near(-30.0, item.contours.single().segments.first().y0)
+        near(100.0, item.matrix.e)
+        near(200.0, item.matrix.f)
+    }
+
+    @Test fun deeplyNestedGroupContoursReachTheOuterPaintOperator() {
+        val innerTransform = """{"ty":"tr","p":${p("[3,4]")},"a":${p("[0,0]")},"s":${p("[100,100]")},"r":${p("0")},"o":${p("100")}}"""
+        val middleTransform = """{"ty":"tr","p":${p("[10,20]")},"a":${p("[0,0]")},"s":${p("[100,100]")},"r":${p("0")},"o":${p("100")}}"""
+        val outerTransform = """{"ty":"tr","p":${p("[100,200]")},"a":${p("[0,0]")},"s":${p("[100,100]")},"r":${p("0")},"o":${p("100")}}"""
+        val nested = group(group(rect, innerTransform), middleTransform)
+        val d = doc("[${shapeLayer(1, "Deep", ks(), group(nested, fill, outerTransform))}]")
+
+        val item = SceneBuilder(d).build(0.0).layers.single().items.single()
+        assertEquals(1, item.contours.size)
+        near(63.0, item.contours.single().segments.first().x0)
+        near(-26.0, item.contours.single().segments.first().y0)
+        near(100.0, item.matrix.e)
+        near(200.0, item.matrix.f)
+    }
+
     @Test fun paintOnlyAppliesToPathsAboveIt() {
         val ell = """{"ty":"el","p":${p("[0,0]")},"s":${p("[10,10]")}}"""
         val d = doc("[${shapeLayer(1, "L", ks(), group(rect, fill, ell, tr))}]")
