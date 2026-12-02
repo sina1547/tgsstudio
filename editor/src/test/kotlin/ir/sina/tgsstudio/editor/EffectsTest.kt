@@ -230,7 +230,7 @@ class EffectsTest {
     }
 
     @Test fun customPresetsSurviveASaveAndLoad() {
-        val list = listOf(EffectPreset("My shake", EffectKind.SHAKE, EffectParams(0.0, 24.0, 160.0, true, 0)), EffectPreset("Spin", EffectKind.ROTATE, EffectParams(0.0, 90.0, 100.0, true, 1, rotationDegrees = 270.0)), EffectPreset("3D combo", EffectKind.FAKE_3D, EffectParams(fake3dRotationX = 45.0, fake3dRotationY = 180.0, fake3dRotationZ = 270.0, fake3dJelly = true, fake3dTada = true)))
+        val list = listOf(EffectPreset("My shake", EffectKind.SHAKE, EffectParams(0.0, 24.0, 160.0, true, 0)), EffectPreset("Spin", EffectKind.ROTATE, EffectParams(0.0, 90.0, 100.0, true, 1, rotationDegrees = 270.0)), EffectPreset("3D combo", EffectKind.FAKE_3D, EffectParams(fake3dRotationX = 45.0, fake3dRotationY = 180.0, fake3dRotationZ = 270.0, fake3dJelly = true, fake3dTada = true, fake3dInteriorColor = Rgba(0.9, 0.1, 0.2, 1.0), fake3dInteriorFade = Rgba(0.1, 0.2, 0.9, 0.7))))
         assertEquals(list, EffectPresets.fromJson(EffectPresets.toJson(list)))
         assertEquals(emptyList(), EffectPresets.fromJson("not json")); assertEquals(1, EffectPresets.fromJson("""[{"kind":"zoom_in"},{"kind":"nope"},5]""").size)
         assertEquals(EffectKind.entries.size, EffectKind.entries.map { it.id }.toSet().size)
@@ -246,9 +246,17 @@ class EffectsTest {
         assertEquals(1, result.applied)
         assertEquals("box", s.doc.layers[s.selection.single().layer.index].name)
         val generated = s.doc.layers.filter { it.name.startsWith("Fx: Fake 3D") }
-        assertEquals(17, generated.size) // shared 3D controller plus five depth copies, shadow and two bevel copies
-        assertEquals(9, generated.count { it.type == LayerType.NULL })
-        assertEquals(8, generated.count { it.type == LayerType.SHAPE })
+        assertEquals(21, generated.size) // controller, depth/shadow/bevel stack and two two-layer interior gradient faces
+        assertEquals(11, generated.count { it.type == LayerType.NULL })
+        assertEquals(10, generated.count { it.type == LayerType.SHAPE })
+        assertEquals("box", s.doc.layers[s.selection.single().layer.index].name, "interior face insertion must keep selection on the source layer")
+        val interiorFaces = s.doc.layers.withIndex().filter { it.value.name.startsWith("Fx: Fake 3D Interior ") }
+        assertEquals(4, interiorFaces.size)
+        val gradientFaceIndices = interiorFaces.filter { it.value.type == LayerType.SHAPE }.map { it.index }
+        assertEquals(2, gradientFaceIndices.size)
+        gradientFaceIndices.forEach { index ->
+            assertTrue(Targets.styleItems(s.index, LayerTarget(LayerRef(null, index))).any { it.string("ty") == "gf" }, "interior face must contain an actual Lottie gradient fill")
+        }
         near(original.width, s.bounds(30.0)!!.width, 0.1)
         near(original.height, s.bounds(30.0)!!.height, 0.1)
         assertTrue(generated.all { it.raw.arr("ef")?.items.isNullOrEmpty() }, "TGS layer effects must not be introduced")
