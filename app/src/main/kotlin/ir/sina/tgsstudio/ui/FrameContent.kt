@@ -40,20 +40,21 @@ internal fun hasVisiblePixels(bitmap: Bitmap, background: Int?): Boolean {
 
 
 /**
- * Imported TGS compositions are kept as namespaced Lottie precompositions.
- * Route those documents through Airbnb Lottie instead of trusting the native
- * scene renderer, which may silently omit valid Lottie constructs.
+ * TGS imports are wrapped by EditorSession.addTgsComposition in a namespaced
+ * precomposition (import_<id>_composition). Do not use the document-level
+ * "tgs" marker here: TGS Studio's own editable documents also carry tgs=1,
+ * and routing every such document through Airbnb Lottie bypasses the native
+ * renderer for ordinary editable vector layers.
  */
 internal fun requiresLottieRendererForImportedTgs(document: LottieDocument): Boolean =
-    document.root.int("tgs") == 1 || document.layers.any { layer ->
-        layer.type == LayerType.PRECOMP
+    document.layers.any { layer ->
+        layer.type == LayerType.PRECOMP && layer.refId?.startsWith("import_") == true
     }
 
 /**
- * Telegram TGS files are always rendered by Airbnb Lottie on the canvas. The native
- * renderer intentionally implements only a subset of the Lottie/TGS specification and
- * can miss valid constructs (for example mattes or merge-path variants) without reliably
- * reporting them for every frame. Keep the native renderer for ordinary non-TGS projects.
+ * Use Airbnb Lottie for imported TGS precompositions and scene constructs that
+ * the native renderer explicitly reports as unsupported. Ordinary TGS Studio
+ * documents continue through the native renderer.
  */
 internal fun requiresLottieRendererForCanvasPreview(
     document: LottieDocument,
