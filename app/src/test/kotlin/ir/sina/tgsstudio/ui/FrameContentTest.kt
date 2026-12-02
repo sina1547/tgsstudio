@@ -35,7 +35,7 @@ class FrameContentTest {
                    "layers":[{"ty":4,"ind":1,"nm":"Shape","ip":0,"op":300,"shapes":[]}]}"""
             ) as JsonObj
         )
-        assertFalse(requiresLottieRendererForImportedTgs(imported))
+        assertTrue(requiresLottieRendererForImportedTgs(imported))
         assertFalse(requiresLottieRendererForCanvasPreview(imported, false))
     }
 
@@ -111,8 +111,8 @@ class FrameContentTest {
                      "ip":0,"op":60,"st":0}]}"""
             ) as JsonObj
         )
-        assertFalse(requiresLottieRendererForImportedTgs(compNamedImport))
-        assertTrue(requiresLottieRendererForCanvasPreview(compNamedImport, true))
+        assertTrue(requiresLottieRendererForImportedTgs(compNamedImport))
+        assertTrue(requiresLottieRendererForCanvasPreview(compNamedImport, false))
         assertFalse(requiresLottieRendererForImportedTgs(nativeProject))
     }
 
