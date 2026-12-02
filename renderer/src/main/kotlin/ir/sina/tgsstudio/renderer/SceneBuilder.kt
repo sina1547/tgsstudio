@@ -149,8 +149,11 @@ class SceneBuilder(private val doc: LottieDocument) {
     /**
      * Lottie lists a group's items top to bottom. A fill/stroke applies to every path above it in the
      * same group (after any Trim Paths above it); the item listed first paints last (on top).
+     *
+     * Child-group contours are returned in the child's local coordinate space. This lets a paint
+     * operator in the parent group consume nested geometry while preserving each group's transform.
      */
-    private fun shapeContent(items: List<ShapeItem>, frame: Double, parent: Affine, parentOpacity: Double, out: MutableList<PaintItem>, prefix: List<Int>) {
+    private fun shapeContent(items: List<ShapeItem>, frame: Double, parent: Affine, parentOpacity: Double, out: MutableList<PaintItem>, prefix: List<Int>): List<Contour> {
         val tr = items.firstOrNull { it.kind == ShapeKind.TRANSFORM }
         val m = parent * (tr?.let { transformOf(it.raw, frame) } ?: Affine.IDENTITY)
         val groupOpacity = parentOpacity * (tr?.let { PropEval.number(it.raw.obj("o"), frame, 100.0) / 100.0 } ?: 1.0)
@@ -165,8 +168,16 @@ class SceneBuilder(private val doc: LottieDocument) {
                 ShapeKind.TRANSFORM -> Unit
                 ShapeKind.GROUP -> {
                     val sub = ArrayList<PaintItem>()
-                    shapeContent(item.children, frame, m, groupOpacity, sub, prefix + idx)
+                    val childPaths = shapeContent(item.children, frame, m, groupOpacity, sub, prefix + idx)
                     topToBottom += sub
+                    if (childPaths.isNotEmpty()) {
+                        // Child contours exclude the child's group transform; bring them into
+                        // this group's local space before applying this group's operators.
+                        val childTr = item.children.firstOrNull { it.kind == ShapeKind.TRANSFORM }
+                            ?.let { transformOf(it.raw, frame) } ?: Affine.IDENTITY
+                        paths = paths + if (childTr == Affine.IDENTITY) childPaths
+                            else childPaths.map { it.transformed(childTr) }
+                    }
                 }
                 ShapeKind.PATH -> PropEval.path(raw.obj("ks"), frame)?.let { paths = paths + it.toContour() }
                 ShapeKind.RECT -> {
@@ -229,6 +240,7 @@ class SceneBuilder(private val doc: LottieDocument) {
             }
         }
         for (entry in topToBottom.asReversed()) out += entry
+        return paths
     }
 
     private fun paintOf(raw: JsonObj, gradient: Boolean, frame: Double, groupOpacity: Double): Paint? {
