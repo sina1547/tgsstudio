@@ -11,12 +11,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -50,6 +52,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import ir.sina.tgsstudio.editor.EffectResult
+import ir.sina.tgsstudio.renderer.Rgba
 
 @Composable
 fun kindLabel(k: EffectKind): String = when (k) {
@@ -85,6 +88,28 @@ fun kindLabel(k: EffectKind): String = when (k) {
 }
 
 
+@Composable
+private fun Fake3DAxisControl(label: String, value: Double, onValue: (Double) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("$label  ${fmt(value, 1)}°", color = StudioColors.TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            NumberField(value, { onValue(it.coerceIn(0.0, 360.0)) }, decimals = 1)
+        }
+        GestureSlider(value.toFloat(), 0f..360f, {}, { onValue(it.toDouble().coerceIn(0.0, 360.0)) }, {})
+    }
+}
+
+@Composable
+private fun InteriorColorChip(label: String, color: Rgba, onClick: () -> Unit) {
+    Row(Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(StudioColors.PanelRaised).clickable(onClick = onClick).padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Box(Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).background(color.toColor()))
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(label, color = StudioColors.TextPrimary, fontSize = 12.sp)
+            Text("#%02X%02X%02X".format((color.r * 255).toInt(), (color.g * 255).toInt(), (color.b * 255).toInt()), color = StudioColors.TextMuted, fontSize = 9.sp)
+        }
+    }
+}
+
 private data class EffectCategoryUi(val id: String, val en: String, val fa: String, val kinds: List<EffectKind>)
 
 private fun effectCategories() = listOf(
@@ -113,7 +138,8 @@ private fun noteText(state: EditorState, r: EffectResult): String? {
             EffectNote.NO_STROKE -> if (fa) "این شکل خط دور ندارد؛ برش مسیر روی خط دور دیده می‌شود." else "This shape has no stroke; Trim Paths is most visible on strokes."
             EffectNote.NOT_A_SHAPE_LAYER -> if (fa) "این افکت فقط روی لایهٔ شکل کار می‌کند." else "This effect only works on shape layers."
             EffectNote.GLOW_ADDS_LAYERS -> if (fa) "درخشش با دو لایهٔ اضافه ساخته شد (حجم فایل کمی بیشتر می‌شود)." else "Glow was built with two extra layers (the file gets a little bigger)."
-            EffectNote.FAKE_3D_ADDS_LAYERS -> if (fa) "Fake 3D با کپی‌های عمق، سایه و لبه ساخته شد؛ حجم فایل ممکن است بیشتر شود." else "Fake 3D uses editable depth, shadow and bevel copies; file size may increase."
+            EffectNote.FAKE_3D_ADDS_LAYERS -> if (fa) "Fake 3D با کپی‌های عمق، سایه، لبه و سطح داخلی ساخته شد؛ حجم فایل ممکن است بیشتر شود." else "Fake 3D uses editable depth, shadow, bevel and inset interior faces; file size may increase."
+            EffectNote.FAKE_3D_INTERIOR_SHAPE_ONLY -> if (fa) "گرادیان Interior فقط روی لایه‌های Shape اعمال می‌شود؛ بقیه بخش‌های Fake 3D همچنان فعال‌اند." else "The Interior gradient is supported on Shape layers; the remaining Fake 3D geometry is still applied."
             EffectNote.NO_TARGET -> if (fa) "اول یک لایه را انتخاب کنید." else "Select a layer first."
         }
     }
@@ -261,6 +287,8 @@ fun EffectsPanel(state: EditorState) {
     var params by remember { mutableStateOf(kind.defaults(fps, state.frame)) }
     var naming by remember { mutableStateOf(false) }
     var showEffectSettings by rememberSaveable { mutableStateOf(false) }
+    var showInteriorColorPicker by remember { mutableStateOf(false) }
+    var showInteriorFadePicker by remember { mutableStateOf(false) }
     var browseMode by rememberSaveable { mutableStateOf("categories") }
     var categoryId by rememberSaveable { mutableStateOf("draw") }
     val catalogPrefs = remember { context.getSharedPreferences("effect_catalog", 0) }
@@ -286,7 +314,7 @@ fun EffectsPanel(state: EditorState) {
 
     DisposableEffect(Unit) { onDispose { if (state.fxPreviewing) discardPreview(state) } }   // closing the panel drops an unkept preview
 
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Ic.Effects, StudioColors.Accent, 20.dp)
             Text(tr("Effects", "افکت‌ها"), color = StudioColors.TextPrimary, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 8.dp).weight(1f))
@@ -400,12 +428,14 @@ fun EffectsPanel(state: EditorState) {
                 }
                 if (kind == EffectKind.FAKE_3D) {
                     Text(tr("3D Rotation · independent axes", "چرخش سه‌بعدی · محورهای مستقل"), color = StudioColors.Accent, fontSize = 12.sp)
-                    Labeled("${tr("Rotation X", "چرخش محور X")}  ${fmt(params.fake3dRotationX, 1)}°") { GestureSlider(params.fake3dRotationX.toFloat(), 0f..360f, {}, { params = params.copy(fake3dRotationX = it.toDouble().coerceIn(0.0, 360.0)) }, {}) }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text(tr("Exact X angle", "زاویه دقیق X"), color = StudioColors.TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f)); NumberField(params.fake3dRotationX, { params = params.copy(fake3dRotationX = it.coerceIn(0.0, 360.0)) }, decimals = 1) }
-                    Labeled("${tr("Rotation Y", "چرخش محور Y")}  ${fmt(params.fake3dRotationY, 1)}°") { GestureSlider(params.fake3dRotationY.toFloat(), 0f..360f, {}, { params = params.copy(fake3dRotationY = it.toDouble().coerceIn(0.0, 360.0)) }, {}) }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text(tr("Exact Y angle", "زاویه دقیق Y"), color = StudioColors.TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f)); NumberField(params.fake3dRotationY, { params = params.copy(fake3dRotationY = it.coerceIn(0.0, 360.0)) }, decimals = 1) }
-                    Labeled("${tr("Rotation Z", "چرخش محور Z")}  ${fmt(params.fake3dRotationZ, 1)}°") { GestureSlider(params.fake3dRotationZ.toFloat(), 0f..360f, {}, { params = params.copy(fake3dRotationZ = it.toDouble().coerceIn(0.0, 360.0)) }, {}) }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text(tr("Exact Z angle", "زاویه دقیق Z"), color = StudioColors.TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f)); NumberField(params.fake3dRotationZ, { params = params.copy(fake3dRotationZ = it.coerceIn(0.0, 360.0)) }, decimals = 1) }
+                    Fake3DAxisControl(tr("Rotation X", "چرخش X"), params.fake3dRotationX) { params = params.copy(fake3dRotationX = it) }
+                    Fake3DAxisControl(tr("Rotation Y", "چرخش Y"), params.fake3dRotationY) { params = params.copy(fake3dRotationY = it) }
+                    Fake3DAxisControl(tr("Rotation Z", "چرخش Z"), params.fake3dRotationZ) { params = params.copy(fake3dRotationZ = it) }
+                    Text(tr("Interior · two-stop gradient", "سطح داخلی · گرادیان دورنگ"), color = StudioColors.Accent, fontSize = 12.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        InteriorColorChip(tr("Color", "رنگ"), params.fake3dInteriorColor) { showInteriorColorPicker = true }
+                        InteriorColorChip(tr("Fade", "فید"), params.fake3dInteriorFade) { showInteriorFadePicker = true }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("Jelly motion", "حرکت ژله‌ای"), color = StudioColors.TextPrimary, modifier = Modifier.weight(1f))
                         Switch(params.fake3dJelly, { params = params.copy(fake3dJelly = it) }, colors = SwitchDefaults.colors(checkedTrackColor = StudioColors.Accent))
@@ -465,5 +495,7 @@ fun EffectsPanel(state: EditorState) {
             }
         }
     }
+    if (showInteriorColorPicker) ColorPickerDialog(params.fake3dInteriorColor, { params = params.copy(fake3dInteriorColor = it) }, { showInteriorColorPicker = false })
+    if (showInteriorFadePicker) ColorPickerDialog(params.fake3dInteriorFade, { params = params.copy(fake3dInteriorFade = it) }, { showInteriorFadePicker = false })
     if (naming) NameDialog(tr("Preset name", "نام پیش‌تنظیم"), kindLabel(kind), { n -> presets = presets + EffectPreset(n, kind, params.copy(startFrame = 0.0)); store.save(presets); naming = false }, { naming = false })
 }
