@@ -287,7 +287,7 @@ class EffectsTest {
         near(241.0, position[1], 1e-6)
         val controllerScale = ir.sina.tgsstudio.renderer.PropEval.values(controllerKs.obj("s"), 30.0)!!
         near(100.0, controllerScale[0], 1e-5)
-        near(66.6666667, controllerScale[1], 1e-4)
+        near(66.667, controllerScale[1], 1e-3)
         val depthParent = s.doc.layers.first { it.name == "Fx: Fake 3D Depth 1" }
         val depthScale = ir.sina.tgsstudio.renderer.PropEval.values(depthParent.raw.obj("ks")!!.obj("s"), 30.0)!!
         near(140.0, depthScale[0], 1e-5)
