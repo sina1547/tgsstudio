@@ -243,7 +243,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                     ) {
                         IconBtn(
                             if (layer.hidden) Ic.EyeOff else Ic.Eye,
-                            { state.act { setHidden(LayerTarget(LayerRef(null, index)), !layer.hidden) } },
+                            { state.setLayerVisibility(LayerTarget(LayerRef(null, index)), !layer.hidden) },
                             size = 30.dp,
                             iconSize = 17.dp,
                             tint = StudioColors.TextMuted,
