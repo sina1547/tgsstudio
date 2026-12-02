@@ -112,9 +112,12 @@ data class EffectParams(
     val fake3dJellyStrength: Double = 100.0,
     val fake3dTada: Boolean = false,
     val fake3dTadaStrength: Double = 100.0,
+    /** Two real Lottie gradient stops used on the inset face overlay. */
+    val fake3dInteriorColor: Rgba = Rgba(0.10, 0.72, 0.88, 1.0),
+    val fake3dInteriorFade: Rgba = Rgba(0.28, 0.16, 0.62, 1.0),
 )
 
-enum class EffectNote { BLUR_UNSUPPORTED, SHORTENED_TO_TIMELINE, NOT_ENOUGH_TIME, NO_STROKE, NOT_A_SHAPE_LAYER, GLOW_ADDS_LAYERS, FAKE_3D_ADDS_LAYERS, NO_TARGET }
+enum class EffectNote { BLUR_UNSUPPORTED, SHORTENED_TO_TIMELINE, NOT_ENOUGH_TIME, NO_STROKE, NOT_A_SHAPE_LAYER, GLOW_ADDS_LAYERS, FAKE_3D_ADDS_LAYERS, FAKE_3D_INTERIOR_SHAPE_ONLY, NO_TARGET }
 
 class EffectResult(val targets: List<LayerTarget>, val notes: Set<EffectNote>, val applied: Int)
 
@@ -130,7 +133,9 @@ object EffectPresets {
             "rotationDegrees" to jn(p.params.rotationDegrees),
             "fake3dRotationX" to jn(p.params.fake3dRotationX), "fake3dRotationY" to jn(p.params.fake3dRotationY), "fake3dRotationZ" to jn(p.params.fake3dRotationZ),
             "fake3dJelly" to ir.sina.tgsstudio.document.json.JsonBool(p.params.fake3dJelly), "fake3dJellyStrength" to jn(p.params.fake3dJellyStrength),
-            "fake3dTada" to ir.sina.tgsstudio.document.json.JsonBool(p.params.fake3dTada), "fake3dTadaStrength" to jn(p.params.fake3dTadaStrength))
+            "fake3dTada" to ir.sina.tgsstudio.document.json.JsonBool(p.params.fake3dTada), "fake3dTadaStrength" to jn(p.params.fake3dTadaStrength),
+            "fake3dInteriorColor" to obj("r" to jn(p.params.fake3dInteriorColor.r), "g" to jn(p.params.fake3dInteriorColor.g), "b" to jn(p.params.fake3dInteriorColor.b), "a" to jn(p.params.fake3dInteriorColor.a)),
+            "fake3dInteriorFade" to obj("r" to jn(p.params.fake3dInteriorFade.r), "g" to jn(p.params.fake3dInteriorFade.g), "b" to jn(p.params.fake3dInteriorFade.b), "a" to jn(p.params.fake3dInteriorFade.a)))
     }))
 
     fun fromJson(text: String): List<EffectPreset> = runCatching {
@@ -150,7 +155,9 @@ object EffectPresets {
                 fake3dJelly = o.bool("fake3dJelly") ?: false,
                 fake3dJellyStrength = o.double("fake3dJellyStrength") ?: 100.0,
                 fake3dTada = o.bool("fake3dTada") ?: false,
-                fake3dTadaStrength = o.double("fake3dTadaStrength") ?: 100.0))
+                fake3dTadaStrength = o.double("fake3dTadaStrength") ?: 100.0,
+                fake3dInteriorColor = o.obj("fake3dInteriorColor")?.let { Rgba(it.double("r") ?: 0.10, it.double("g") ?: 0.72, it.double("b") ?: 0.88, it.double("a") ?: 1.0) } ?: Rgba(0.10, 0.72, 0.88, 1.0),
+                fake3dInteriorFade = o.obj("fake3dInteriorFade")?.let { Rgba(it.double("r") ?: 0.28, it.double("g") ?: 0.16, it.double("b") ?: 0.62, it.double("a") ?: 1.0) } ?: Rgba(0.28, 0.16, 0.62, 1.0)))
         }
     }.getOrDefault(emptyList())
 }
@@ -187,7 +194,12 @@ object EffectEngine {
                 EffectWork.OPACITY -> { opacity(s, ref, kind, p, timeline); true }
                 EffectWork.TRIM -> trim(s, ref, kind, timeline, notes)
                 EffectWork.GLOW -> glow(s, ref, p, timeline, notes).also { if (it) inserted = 2 }
-                EffectWork.FAKE_3D -> { inserted = fake3d(s, ref, p, timeline, notes); inserted > 0 }
+                EffectWork.FAKE_3D -> {
+                    val hasShapeInterior = s.index.layer(ref)?.type == LayerType.SHAPE
+                    inserted = fake3d(s, ref, p, timeline, notes)
+                    if (inserted > 0 && hasShapeInterior) newRef = LayerRef(ref.scope, ref.index + 2)
+                    inserted > 0
+                }
                 EffectWork.UNSUPPORTED -> false
             }
             if (ok) applied++
@@ -575,6 +587,41 @@ object EffectEngine {
             val fraction = i.toDouble() / steps
             addCopy("Depth $i", dx * fraction, dy * fraction,
                 62.0 + 14.0 * (1.0 - fraction), 100.0 - perspective * fraction)
+        }
+        // Soft cast shadow and two-stop Lottie gradient faces inset over the original shape.
+        if (source.type == LayerType.SHAPE) {
+            fun addInteriorFace(label: String, scalePercent: Double) {
+                val faceParent = Creator.nullLayer(s.doc, arr, "\${FX_PREFIX}Fake 3D Interior $label")
+                val faceParentId = faceParent.int("ind") ?: return
+                faceParent.putInt("parent", controllerId)
+                val faceKs = faceParent.obj("ks") ?: return
+                faceKs["a"] = staticProp(px, py, 0.0)
+                faceKs["p"] = staticProp(px, py, 0.0)
+                faceKs["s"] = staticProp(scalePercent, scalePercent, 100.0)
+                val face = source.raw.deepCopy() as JsonObj
+                face.putInt("ind", Creator.nextIndex(arr))
+                face.putString("nm", "\${FX_PREFIX}Fake 3D Interior $label")
+                face.remove("td")
+                face.remove("tt")
+                face.putInt("parent", faceParentId)
+                var gradientGroups = 0
+                for (group in TrimOps.groupsOfLayer(face)) {
+                    val items = group.arr("it") ?: continue
+                    val fillAt = items.items.indexOfFirst { item -> item is JsonObj && item.string("ty") in setOf("fl", "gf") }
+                    if (fillAt < 0) continue
+                    items.items.removeAll { item -> item is JsonObj && item.string("ty") in setOf("fl", "gf") }
+                    items.items.add(fillAt.coerceAtMost(items.items.size), Creator.gradientFill(p.fake3dInteriorColor, p.fake3dInteriorFade))
+                    gradientGroups++
+                }
+                if (gradientGroups == 0) return
+                arr.items.add(ref.index, faceParent)
+                arr.items.add(ref.index + 1, face)
+                inserted += 2
+            }
+            addInteriorFace("Fade", 96.0)
+            addInteriorFace("Color", 91.0)
+        } else {
+            notes += EffectNote.FAKE_3D_INTERIOR_SHAPE_ONLY
         }
         // Soft cast shadow and two narrow bevel rims, all represented with normal Lottie layers.
         addCopy("Shadow", dx * 1.22, dy * 1.22, p.shadow.coerceIn(0.0, 100.0), 100.0 - perspective)
