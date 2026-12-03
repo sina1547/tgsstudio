@@ -620,26 +620,28 @@ class EditorSession(val doc: LottieDocument) {
             val id = raw.int("ind") ?: return@forEach
             layerRefsToDelete[target.layer.scope to id] = target.layer
 
-            // Deleting the original source of an effect also removes its generated group.
-            // Deleting an individual generated child remains local to that selected child.
-            if (!raw.string("nm").orEmpty().startsWith(FX_PREFIX)) {
-                val ancestors = EffectEngine.effectNullsOf(index, target.layer)
-                val rootController = ancestors.lastOrNull()
-                val rootId = rootController?.let { index.layerRaw(it)?.int("ind") }
-                val arr = index.layerArray(target.layer.scope)
-                val rawLayers = arr?.items?.filterIsInstance<JsonObj>().orEmpty()
-                if (rootId != null) {
-                    rawLayers.forEachIndexed { arrayIndex, candidate ->
-                        val candidateId = candidate.int("ind") ?: return@forEachIndexed
-                        var parentId = candidate.int("parent")
-                        var depth = 0
-                        var belongsToGroup = candidateId == rootId
-                        while (!belongsToGroup && parentId != null && depth++ < 32) {
-                            if (parentId == rootId) belongsToGroup = true
-                            else parentId = rawLayers.firstOrNull { it.int("ind") == parentId }?.int("parent")
-                        }
-                        if (belongsToGroup) layerRefsToDelete[target.layer.scope to candidateId] = LayerRef(target.layer.scope, arrayIndex)
+            // Deleting an original effect source removes its full effect group. Deleting a
+            // selected Null/group removes its descendants; a generated leaf remains local.
+            val arr = index.layerArray(target.layer.scope)
+            val rawLayers = arr?.items?.filterIsInstance<JsonObj>().orEmpty()
+            val isNullGroup = raw.int("ty") == 3 && rawLayers.any { it.int("parent") == id }
+            val rootId = when {
+                isNullGroup -> id
+                !raw.string("nm").orEmpty().startsWith(FX_PREFIX) ->
+                    EffectEngine.effectNullsOf(index, target.layer).lastOrNull()?.let { index.layerRaw(it)?.int("ind") }
+                else -> null
+            }
+            if (rootId != null) {
+                rawLayers.forEachIndexed { arrayIndex, candidate ->
+                    val candidateId = candidate.int("ind") ?: return@forEachIndexed
+                    var parentId = candidate.int("parent")
+                    var depth = 0
+                    var belongsToGroup = candidateId == rootId
+                    while (!belongsToGroup && parentId != null && depth++ < 32) {
+                        if (parentId == rootId) belongsToGroup = true
+                        else parentId = rawLayers.firstOrNull { it.int("ind") == parentId }?.int("parent")
                     }
+                    if (belongsToGroup) layerRefsToDelete[target.layer.scope to candidateId] = LayerRef(target.layer.scope, arrayIndex)
                 }
             }
         }
