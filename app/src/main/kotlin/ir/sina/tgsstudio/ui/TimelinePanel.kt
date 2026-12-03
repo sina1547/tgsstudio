@@ -76,18 +76,38 @@ import kotlin.math.hypot
 private val LABEL_W = 128.dp
 private val ROW_H = 42.dp
 
-private data class TimelineLayerRow(val ref: LayerRef, val layer: Layer, val depth: Int, val hasChildren: Boolean)
+private data class TimelineLayerRow(
+    val ref: LayerRef,
+    val layer: Layer,
+    val depth: Int,
+    val hasChildren: Boolean,
+    val effectGroup: Boolean = false,
+)
 
 private fun timelineLayerRows(doc: ir.sina.tgsstudio.document.LottieDocument, expanded: Set<Int>, collapsed: Set<Int>): List<TimelineLayerRow> {
     val indexById = doc.layers.mapIndexedNotNull { index, layer -> layer.index?.let { it to index } }.toMap()
     val out = ArrayList<TimelineLayerRow>()
+    fun append(layer: Layer, depth: Int, hasChildren: Boolean, effectGroup: Boolean = false) {
+        val id = layer.index ?: return
+        val arrayIndex = indexById[id] ?: return
+        out += TimelineLayerRow(LayerRef(null, arrayIndex), layer, depth, hasChildren, effectGroup)
+    }
     fun visit(node: LayerNode, depth: Int) {
         val layer = node.layer
-        val arrayIndex = layer.index?.let(indexById::get) ?: return
         val id = layer.index ?: return
-        out += TimelineLayerRow(LayerRef(null, arrayIndex), layer, depth, node.children.isNotEmpty())
-        val effectGroup = layer.name.startsWith("Fx:")
-        val isExpanded = if (effectGroup) id in expanded else id !in collapsed
+        // Effect controllers are implementation details. Present their original artwork as the
+        // visible parent row and nest generated depth/shadow/bevel layers beneath that source row.
+        val sourceChild = if (layer.type == LayerType.NULL && layer.name.startsWith("Fx:"))
+            node.children.firstOrNull { !it.layer.name.startsWith("Fx:") && it.layer.type != LayerType.NULL }
+        else null
+        if (sourceChild != null) {
+            val generatedChildren = node.children.filterNot { it === sourceChild }
+            append(sourceChild.layer, depth, generatedChildren.isNotEmpty(), effectGroup = true)
+            if (id in expanded) generatedChildren.forEach { visit(it, depth + 1) }
+            return
+        }
+        append(layer, depth, node.children.isNotEmpty())
+        val isExpanded = if (layer.name.startsWith("Fx:")) id in expanded else id !in collapsed
         if (isExpanded) node.children.forEach { visit(it, depth + 1) }
     }
     LayerNode.build(doc.layers).forEach { visit(it, 0) }
@@ -250,7 +270,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
     }
     fun toggleExpanded(row: TimelineLayerRow) {
         val id = row.layer.index ?: return
-        if (row.layer.name.startsWith("Fx:")) {
+        if (row.effectGroup || row.layer.name.startsWith("Fx:")) {
             state.expandedLayerGroups = if (id in state.expandedLayerGroups) state.expandedLayerGroups - id else state.expandedLayerGroups + id
         } else {
             state.collapsedLayerGroups = if (id in state.collapsedLayerGroups) state.collapsedLayerGroups - id else state.collapsedLayerGroups + id
@@ -322,7 +342,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                         )
                         if (row.hasChildren) {
                             val id = layer.index
-                            val expanded = id != null && (if (layer.name.startsWith("Fx:")) id in state.expandedLayerGroups else id !in state.collapsedLayerGroups)
+                            val expanded = id != null && (if (row.effectGroup || layer.name.startsWith("Fx:")) id in state.expandedLayerGroups else id !in state.collapsedLayerGroups)
                             SmallButton(if (expanded) "⌄" else "›", { toggleExpanded(row) }, modifier = Modifier.width(20.dp))
                         } else {
                             Spacer(Modifier.width(20.dp))
