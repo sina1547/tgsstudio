@@ -59,6 +59,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.sina.tgsstudio.document.LayerRef
+import ir.sina.tgsstudio.document.Layer
+import ir.sina.tgsstudio.document.LayerNode
 import ir.sina.tgsstudio.document.LayerType
 import ir.sina.tgsstudio.editor.Easing
 import ir.sina.tgsstudio.editor.LayerTarget
@@ -72,6 +74,24 @@ import kotlin.math.hypot
 
 private val LABEL_W = 128.dp
 private val ROW_H = 42.dp
+
+private data class TimelineLayerRow(val ref: LayerRef, val layer: Layer, val depth: Int, val hasChildren: Boolean)
+
+private fun timelineLayerRows(doc: ir.sina.tgsstudio.document.LottieDocument, expanded: Set<Int>, collapsed: Set<Int>): List<TimelineLayerRow> {
+    val indexById = doc.layers.mapIndexedNotNull { index, layer -> layer.index?.let { it to index } }.toMap()
+    val out = ArrayList<TimelineLayerRow>()
+    fun visit(node: LayerNode, depth: Int) {
+        val layer = node.layer
+        val arrayIndex = layer.index?.let(indexById::get) ?: return
+        val id = layer.index ?: return
+        out += TimelineLayerRow(LayerRef(null, arrayIndex), layer, depth, node.children.isNotEmpty())
+        val effectGroup = layer.name.startsWith("Fx:")
+        val isExpanded = if (effectGroup) id in expanded else id !in collapsed
+        if (isExpanded) node.children.forEach { visit(it, depth + 1) }
+    }
+    LayerNode.build(doc.layers).forEach { visit(it, 0) }
+    return out
+}
 
 private fun timelineLayerLabel(doc: ir.sina.tgsstudio.document.LottieDocument, layer: ir.sina.tgsstudio.document.Layer, index: Int): String {
     val base = layer.name.ifBlank { "Layer ${index + 1}" }
@@ -199,25 +219,36 @@ fun TimelinePanel(state: EditorState) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp, scroll: androidx.compose.foundation.ScrollState, rows: List<PropEntry>, scope: String?) {
-    val layers = state.session.doc.layers
     val doc = state.session.doc
+    val layerRows = remember(tick, state.expandedLayerGroups, state.collapsedLayerGroups) {
+        timelineLayerRows(doc, state.expandedLayerGroups, state.collapsedLayerGroups)
+    }
     val density = LocalDensity.current.density
     val ppf = state.timelinePxPerFrame
     val rulerPx = 28f * density
     val rowPx = 42f * density
-    val selectedIndex = state.session.selection.firstOrNull()?.layer?.takeIf { it.scope == null }?.index
-        ?: layers.lastIndex
-    val hasInlineProperties = selectedIndex in layers.indices && rows.isNotEmpty()
+    val selectedRef = state.session.selection.firstOrNull()?.layer?.takeIf { it.scope == null }
+    val selectedIndex = layerRows.indexOfFirst { it.ref == selectedRef }
+    val hasInlineProperties = selectedIndex >= 0 && rows.isNotEmpty()
     val propertyBlockDp = if (hasInlineProperties) 28.dp + ROW_H * rows.size else 0.dp
     val propertyBlockPx = with(LocalDensity.current) { propertyBlockDp.toPx() }
     val insertTopDp = 28.dp + 42.dp * (selectedIndex + 1)
     val insertTopPx = rulerPx + (selectedIndex + 1) * rowPx
-    fun selectLayer(index: Int) {
-        val target = LayerTarget(LayerRef(null, index))
+    fun selectLayer(ref: LayerRef) {
+        val target = LayerTarget(ref)
         val next = if (state.multiSelect) {
             if (target in state.session.selection) state.session.selection - target else state.session.selection + target
         } else listOf(target)
         state.act { select(next) }
+    }
+    fun toggleExpanded(row: TimelineLayerRow) {
+        val id = row.layer.index ?: return
+        if (row.layer.name.startsWith("Fx:")) {
+            state.expandedLayerGroups = if (id in state.expandedLayerGroups) state.expandedLayerGroups - id else state.expandedLayerGroups + id
+        } else {
+            state.collapsedLayerGroups = if (id in state.collapsedLayerGroups) state.collapsedLayerGroups - id else state.collapsedLayerGroups + id
+        }
+        state.changed()
     }
 
     Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
