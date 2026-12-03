@@ -466,7 +466,8 @@ fun EffectsPanel(state: EditorState) {
                     val rasterMode = params.rasterExtrudeMode
                     val isLegacyFake3D = kind == EffectKind.FAKE_3D
                     Text(
-                        when (rasterMode) {
+                        if (isLegacyFake3D) tr("Fake 3D · full editable geometry and lighting controls", "سه‌بعدی کاذب · کنترل کامل و قابل‌ویرایش هندسه و نور")
+                        else when (rasterMode) {
                             RasterExtrudeMode.STANDARD -> tr("Standard · editable extrusion with manual geometry and lighting", "استاندارد · اکستروژن قابل‌ویرایش با کنترل دستی هندسه و نور")
                             RasterExtrudeMode.GENTLE_PERSPECTIVE -> tr("Gentle Perspective · subtle depth and perspective", "پرسپکتیو ملایم · عمق و پرسپکتیو ظریف")
                             RasterExtrudeMode.PRINTER_3D -> tr("3D Printer · progressive layer-by-layer reveal", "چاپگر سه‌بعدی · آشکارسازی مرحله‌ای لایه‌ها")
