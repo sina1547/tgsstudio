@@ -12,8 +12,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -59,6 +62,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -79,6 +83,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 private data class SvgPathReplacementChoice(val label: String, val geometry: JsonObj)
 
@@ -798,8 +803,6 @@ private fun CanvasArea(state: EditorState, onText: () -> Unit, onSvg: () -> Unit
                     }
                     }
                     Box(Modifier.fillMaxWidth().padding(vertical = 5.dp).height(1.dp).background(StudioColors.Divider))
-                    ToolGroupLabel(tr("Tool settings", "تنظیمات ابزار انتخاب‌شده"))
-                    ContextBars(state, Modifier.fillMaxWidth())
                 }
             } else {
                 Box(
@@ -811,16 +814,67 @@ private fun CanvasArea(state: EditorState, onText: () -> Unit, onSvg: () -> Unit
             }
         }
 
-        // Keep shape controls visible after the tool drawer closes.
-        if (!toolsOpen && state.tool in setOf(Tool.RECT, Tool.ELLIPSE, Tool.STAR, Tool.POLYGON, Tool.ARC, Tool.SPIRAL)) {
-            Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .padding(start = 76.dp, end = 8.dp, bottom = 8.dp)
-            ) {
-                ContextBars(state, Modifier.fillMaxWidth())
-            }
-        }
+        ToolSettingsWindow(state)
 
+    }
+}
+
+@Composable
+private fun ToolSettingsWindow(state: EditorState) {
+    if (!state.toolSettingsOpen) return
+    val toolName = when (state.tool) {
+        Tool.SELECT -> tr("Selection", "انتخاب")
+        Tool.HAND -> tr("Hand / Navigation", "دست / ناوبری")
+        Tool.PEN -> tr("Bezier Pen", "قلم بزیه")
+        Tool.NODE -> tr("Node Editor", "ویرایش گره")
+        Tool.ADD_NODE -> tr("Add Anchor Point", "افزودن گره")
+        Tool.DELETE_NODE -> tr("Delete Anchor Point", "حذف گره")
+        Tool.SMOOTH_NODE -> tr("Smooth Point", "نقطه نرم")
+        Tool.CORNER_NODE -> tr("Corner Point", "نقطه گوشه")
+        Tool.LINE -> tr("Line", "خط")
+        Tool.RECT -> tr("Rectangle", "مستطیل")
+        Tool.ELLIPSE -> tr("Ellipse", "بیضی")
+        Tool.STAR -> tr("Star", "ستاره")
+        Tool.POLYGON -> tr("Polygon", "چندضلعی")
+        Tool.ARC -> tr("Arc", "کمان")
+        Tool.SPIRAL -> tr("Spiral", "مارپیچ")
+        Tool.DRAW -> tr("Freehand Drawing", "طراحی آزاد")
+        Tool.ERASE -> tr("Stroke Eraser", "پاک‌کن خطوط")
+    }
+    Column(
+        Modifier.align(Alignment.TopEnd)
+            .offset { IntOffset(state.toolSettingsOffset.x.roundToInt(), state.toolSettingsOffset.y.roundToInt()) }
+            .padding(top = 10.dp, end = 10.dp)
+            .width(310.dp)
+            .heightIn(max = 430.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(StudioColors.Panel.copy(alpha = 0.98f))
+            .border(1.dp, StudioColors.Divider, RoundedCornerShape(16.dp)),
+    ) {
+        Row(
+            Modifier.fillMaxWidth()
+                .background(StudioColors.PanelRaised)
+                .pointerInput(Unit) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        state.toolSettingsOffset = state.toolSettingsOffset + dragAmount
+                    }
+                }
+                .padding(start = 12.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Ic.Tools, StudioColors.Accent, 19.dp)
+            Text(tr("Tool settings", "تنظیمات ابزار") + " · " + toolName, color = StudioColors.TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(start = 8.dp), maxLines = 1)
+            IconBtn(Ic.Close, { state.toolSettingsOpen = false }, size = 34.dp, iconSize = 17.dp)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 380.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            ContextBars(state, Modifier.fillMaxWidth())
+        }
     }
 }
 
@@ -853,8 +907,6 @@ private fun ToolDrawerItem(state: EditorState, tool: Tool, icon: Ic, label: Stri
                 state.changed()
                 // Close the drawer after every tool selection; the selected tool remains active.
                 close()
-                // Rectangle creation settings live in the Properties panel, not the tool drawer.
-                if (tool == Tool.RECT) state.updatePanel(PanelTab.PROPERTIES)
             }.padding(horizontal = 7.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
