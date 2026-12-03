@@ -9,6 +9,52 @@ import kotlin.test.*
 class SessionTest {
     private fun session() = EditorSession(Creator.blankDocument("t"))
 
+    @Test fun copyPasteLayerPropertiesPreservesAllMatchedKeyframesAndArtworkProperties() {
+        val s = session()
+        val source = s.addRect(100.0, 100.0, 80.0, 60.0)!!
+        val target = s.addEllipse(300.0, 300.0, 40.0, 40.0)!!
+        val sourceLayer = LayerTarget(source.layer)
+        val targetLayer = LayerTarget(target.layer)
+
+        s.frame = 0.0
+        s.addKeyframe(s.animatedProps(sourceLayer).first { it.key == "p" && it.depth == 0 })
+        s.frame = 30.0
+        s.setPosition(sourceLayer, 220.0, 180.0)
+        val sourcePosition = s.animatedProps(sourceLayer).first { it.key == "p" && it.depth == 0 }.prop.deepCopy()
+
+        val targetName = s.index.layerRaw(target.layer)!!.string("nm")
+        assertTrue(s.copyLayerProperties(source.layer) > 0)
+        assertTrue(s.canPasteLayerProperties(target.layer))
+        assertTrue(s.pasteLayerProperties(target.layer) > 0)
+
+        val pastedPosition = s.animatedProps(targetLayer).first { it.key == "p" && it.depth == 0 }.prop
+        assertEquals(sourcePosition, pastedPosition, "the complete transform curve and easing must be copied")
+        assertEquals(targetName, s.index.layerRaw(target.layer)!!.string("nm"), "target layer identity must remain intact")
+        assertTrue(s.animatedProps(targetLayer).any { it.key == "c" }, "matching shape appearance properties are copied too")
+        s.undo()
+        assertNotEquals(sourcePosition, s.animatedProps(targetLayer).first { it.key == "p" && it.depth == 0 }.prop)
+    }
+
+    @Test fun deletingAnimatedPropertyKeepsItsCurrentValueAndUndoRestoresKeyframes() {
+        val s = session()
+        val layer = s.addRect(100.0, 100.0, 80.0, 60.0)!!
+        val target = LayerTarget(layer.layer)
+        s.frame = 0.0
+        s.addKeyframe(s.animatedProps(target).first { it.key == "p" && it.depth == 0 })
+        s.frame = 30.0
+        s.setPosition(target, 220.0, 180.0)
+        s.frame = 15.0
+        val entry = s.animatedProps(target).first { it.key == "p" && it.depth == 0 }
+        val valueBefore = s.valueAt(entry)!!
+        assertTrue(s.clearPropertyAnimation(entry, s.frame))
+        val cleared = s.animatedProps(target).first { it.key == "p" && it.depth == 0 }
+        assertFalse(cleared.isAnimated)
+        val valueAfter = s.valueAt(cleared)!!
+        assertEquals(valueBefore.toList(), valueAfter.toList())
+        s.undo()
+        assertTrue(s.animatedProps(target).first { it.key == "p" && it.depth == 0 }.isAnimated)
+    }
+
     @Test fun addDragUndoRedoCycle() {
         val s = session()
         val t = s.addRect(256.0, 256.0, 100.0, 100.0)!!
