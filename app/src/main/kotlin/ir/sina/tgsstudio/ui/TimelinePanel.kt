@@ -107,6 +107,14 @@ private fun timelineLayerRows(doc: ir.sina.tgsstudio.document.LottieDocument, ex
             if (sourceId in expanded) generatedChildren.forEach { visit(it, depth + 1) }
             return
         }
+        // Collapse controller chains created when several effects are stacked on one source.
+        if (layer.type == LayerType.NULL && layer.name.startsWith("Fx:") && node.children.size == 1) {
+            val child = node.children.single()
+            if (child.layer.type == LayerType.NULL && child.layer.name.startsWith("Fx:")) {
+                visit(child, depth)
+                return
+            }
+        }
         append(layer, depth, node.children.isNotEmpty())
         val isExpanded = if (layer.name.startsWith("Fx:")) id in expanded else id !in collapsed
         if (isExpanded) node.children.forEach { visit(it, depth + 1) }
