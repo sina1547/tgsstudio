@@ -841,6 +841,7 @@ private fun ToolSettingsWindow(state: EditorState) {
         Tool.DRAW -> tr("Freehand Drawing", "طراحی آزاد")
         Tool.ERASE -> tr("Stroke Eraser", "پاک‌کن خطوط")
     }
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier.align(Alignment.TopEnd)
             .offset { IntOffset(state.toolSettingsOffset.x.roundToInt(), state.toolSettingsOffset.y.roundToInt()) }
@@ -875,6 +876,7 @@ private fun ToolSettingsWindow(state: EditorState) {
         ) {
             ContextBars(state, Modifier.fillMaxWidth())
         }
+    }
     }
 }
 
@@ -1047,6 +1049,9 @@ private fun ContextBars(state: EditorState, modifier: Modifier) {
                 SmallButton(tr(if (state.snapToGrid) "Snap ✓" else "Snap", if (state.snapToGrid) "چسبیدن ✓" else "چسبیدن"), { state.persistSnapToGrid(!state.snapToGrid) }, primary = state.snapToGrid)
             }
         }
+        if (state.tool == Tool.SELECT && sel.isEmpty()) {
+            Text(tr("Select an object to access its editing actions.", "برای دسترسی به فرمان‌های ویرایش، یک شیء را انتخاب کنید."), color = StudioColors.TextMuted, fontSize = 12.sp)
+        }
         if (state.tool == Tool.HAND) {
             Row(Modifier.clip(RoundedCornerShape(14.dp)).background(StudioColors.PanelRaised).padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(tr("Canvas navigation", "ناوبری بوم"), color = StudioColors.TextMuted, fontSize = 11.sp)
@@ -1068,7 +1073,10 @@ private fun ContextBars(state: EditorState, modifier: Modifier) {
                     Text(tr("Sides: ${state.polygonSides}", "تعداد اضلاع: ${state.polygonSides}"), color = StudioColors.TextMuted, fontSize = 11.sp)
                     GestureSlider(state.polygonSides.toFloat(), 3f..20f, {}, { state.polygonSides = it.toInt().coerceIn(3, 20) }, {})
                 }
-                Tool.RECT -> Unit
+                Tool.RECT -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelRaised).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Text(tr("Corner radius: ${state.rectRoundness.toInt()} px", "گردی گوشه: ${state.rectRoundness.toInt()} پیکسل"), color = StudioColors.TextMuted, fontSize = 11.sp)
+                    GestureSlider(state.rectRoundness, 0f..120f, {}, { state.rectRoundness = it.coerceIn(0f, 120f) }, {})
+                }
                 Tool.ARC -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelRaised).padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(tr("Arc angle: ${state.arcDegrees}°", "زاویه کمان: ${state.arcDegrees}°"), color = StudioColors.TextMuted, fontSize = 11.sp)
                     GestureSlider(state.arcDegrees.toFloat(), 30f..360f, {}, { state.arcDegrees = it.toInt().coerceIn(30, 360) }, {})
