@@ -679,7 +679,7 @@ object EffectEngine {
             }
             val rawX = when {
                 p.rasterExtrudeMode == RasterExtrudeMode.STANDARD || p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D -> 100.0 + (projectedScaleX - 100.0) * progress
-                spinMode -> kotlin.math.cos(modeAngle) * 100.0
+                spinMode || p.rasterExtrudeMode == RasterExtrudeMode.GENTLE_PERSPECTIVE -> kotlin.math.cos(modeAngle) * 100.0
                 else -> 100.0
             }
             val rawY = when {
