@@ -259,7 +259,12 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
         ) {
             Icon(Ic.Layers, StudioColors.Accent, 18.dp)
             Text(tr("Layers", "لایه‌ها"), color = StudioColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.weight(1f))
-            Text("${layers.size}", color = StudioColors.TextMuted, fontSize = 10.sp)
+            Text("${doc.layers.size}", color = StudioColors.TextMuted, fontSize = 10.sp)
+            SmallButton(if (state.multiSelect) tr("Multi ✓", "چندانتخاب ✓") else tr("Multi", "چندانتخاب"), { state.multiSelect = !state.multiSelect; state.changed() }, primary = state.multiSelect)
+            SmallButton(tr("Delete selected", "حذف انتخاب‌شده‌ها"), {
+                val deleted = state.act { deleteSelection() }
+                state.message = if (deleted) tr("All selected layers deleted · Undo restores them", "همه لایه‌های انتخابی حذف شدند · با واگرد برمی‌گردند") else tr("Nothing selected", "چیزی انتخاب نشده")
+            }, enabled = state.session.selection.isNotEmpty())
             val selectedLayer = state.session.selection.singleOrNull()?.layer
             SmallButton(tr("Copy props", "کپی خواص"), {
                 val count = selectedLayer?.let { state.session.copyLayerProperties(it) } ?: 0
@@ -275,27 +280,29 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
         Row(Modifier.fillMaxWidth().heightIn(max = 168.dp).verticalScroll(rememberScrollState())) {
             Column(Modifier.width(LABEL_W).background(StudioColors.PanelRaised)) {
                 Box(Modifier.height(28.dp))
-                layers.forEachIndexed { index, layer ->
-                    val selected = state.session.selection.any { it.layer.scope == null && it.layer.index == index }
+                layerRows.forEachIndexed { index, row ->
+                    val layer = row.layer
+                    val ref = row.ref
+                    val selected = state.session.selection.any { it.layer == ref }
                     Row(
                         Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 3.dp, vertical = 2.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (selected) StudioColors.AccentSoft else StudioColors.PanelHigh.copy(alpha = 0.45f))
-                            .combinedClickable(onClick = { selectLayer(index) }, onLongClick = { selectLayer(index) })
+                            .combinedClickable(onClick = { selectLayer(ref) }, onLongClick = { state.multiSelect = true; selectLayer(ref) })
                             .padding(horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconBtn(
                             if (layer.hidden) Ic.EyeOff else Ic.Eye,
-                            { state.setLayerVisibility(LayerTarget(LayerRef(null, index)), !layer.hidden) },
+                            { state.setLayerVisibility(LayerTarget(ref), !layer.hidden) },
                             size = 30.dp,
                             iconSize = 17.dp,
                             tint = StudioColors.TextMuted,
                         )
-                        val solo = LayerRef(null, index) in state.session.soloLayers
+                        val solo = ref in state.session.soloLayers
                         IconBtn(
                             Ic.Solo,
-                            { state.act { toggleSolo(LayerRef(null, index)) } },
+                            { state.act { toggleSolo(ref) } },
                             size = 24.dp,
                             iconSize = 15.dp,
                             tint = if (solo) StudioColors.Accent else StudioColors.TextMuted,
@@ -304,6 +311,12 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                             Modifier.padding(start = 2.dp, end = 5.dp).width(4.dp).height(20.dp)
                                 .clip(RoundedCornerShape(3.dp)).background(layerTrackColor(index))
                         )
+                        if (row.hasChildren) {
+                            val expanded = if (layer.name.startsWith("Fx:")) layer.index in state.expandedLayerGroups else layer.index !in state.collapsedLayerGroups
+                            SmallButton(if (expanded) "⌄" else "›", { toggleExpanded(row) }, modifier = Modifier.width(20.dp))
+                        } else {
+                            Spacer(Modifier.width(20.dp))
+                        }
                         Icon(
                             timelineLayerIcon(doc, layer),
                             if (selected) StudioColors.Accent else StudioColors.TextMuted,
@@ -315,7 +328,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                             color = if (selected) StudioColors.Accent else if (layer.hidden) StudioColors.TextMuted else StudioColors.TextPrimary,
                             fontSize = 11.sp,
                             maxLines = 1,
-                            modifier = Modifier.weight(1f).padding(end = 3.dp),
+                            modifier = Modifier.weight(1f).padding(start = (row.depth * 10).dp, end = 3.dp),
                         )
                     }
                     if (index == selectedIndex && rows.isNotEmpty()) {
@@ -370,7 +383,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                 }
             ) {
                 Canvas(
-                    Modifier.width(widthDp).height((28 + 42 * layers.size).dp + propertyBlockDp).background(StudioColors.Panel)
+                    Modifier.width(widthDp).height((28 + 42 * layerRows.size).dp + propertyBlockDp).background(StudioColors.Panel)
                         .pointerInput(ppf, selectedIndex, propertyBlockPx) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -391,9 +404,10 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                                     }
                                     val mappedY = if (hasInlineProperties && down.position.y >= insertTopPx + propertyBlockPx) down.position.y - propertyBlockPx else down.position.y
                                     val row = ((mappedY - rulerPx) / rowPx).toInt()
-                                    if (row in state.session.doc.layers.indices) {
-                                        val layer = state.session.doc.layers[row]
-                                        val ref = LayerRef(null, row)
+                                    if (row in layerRows.indices) {
+                                        val layerRow = layerRows[row]
+                                        val layer = layerRow.layer
+                                        val ref = layerRow.ref
                                         val timing = state.session.layerTiming(ref)
                                         val xIn = ((layer.inPoint - doc.inPoint) * ppf).toFloat()
                                         val xOut = ((layer.outPoint - doc.inPoint) * ppf).toFloat()
@@ -424,7 +438,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                                             state.session.endGesture()
                                             if (changed) state.changed()
                                         } else {
-                                            selectLayer(row)
+                                            selectLayer(ref)
                                             val onClip = down.position.x >= xIn && down.position.x <= xOut
                                             if (timing != null && onClip) {
                                                 var gestureStarted = false
@@ -476,7 +490,9 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                         drawContext.canvas.nativeCanvas.drawText(f.toInt().toString(), x + 3f * density, rulerPx - 6f * density, textPaint(density))
                         f += step
                     }
-                    layers.forEachIndexed { index, layer ->
+                    layerRows.forEachIndexed { index, row ->
+                        val layer = row.layer
+                        val ref = row.ref
                         val top = rulerPx + index * rowPx + if (hasInlineProperties && index > selectedIndex) propertyBlockPx else 0f
                         if (index % 2 == 1) drawRect(StudioColors.PanelRaised.copy(alpha = 0.28f), Offset(0f, top), Size(size.width, rowPx))
                         drawLine(StudioColors.Divider, Offset(0f, top + rowPx), Offset(size.width, top + rowPx), 1f)
@@ -485,7 +501,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                         val x0 = (start * ppf).toFloat()
                         val x1 = (end * ppf).toFloat()
                         if (x1 > x0) {
-                            val selected = state.session.selection.any { it.layer.scope == null && it.layer.index == index }
+                            val selected = state.session.selection.any { it.layer == ref }
                             drawRoundRect(
                                 if (selected) layerTrackColor(index).copy(alpha = 0.95f) else layerTrackColor(index).copy(alpha = if (layer.hidden) 0.22f else 0.58f),
                                 Offset(x0, top + 6f * density),
