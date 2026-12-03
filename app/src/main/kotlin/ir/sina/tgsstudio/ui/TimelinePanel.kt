@@ -236,10 +236,15 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
     val propertyBlockPx = with(LocalDensity.current) { propertyBlockDp.toPx() }
     val insertTopDp = 28.dp + 42.dp * (selectedIndex + 1)
     val insertTopPx = rulerPx + (selectedIndex + 1) * rowPx
-    fun selectLayer(ref: LayerRef) {
+    fun selectLayer(ref: LayerRef, keepSelected: Boolean = false) {
         val target = LayerTarget(ref)
+        val current = state.session.selection
         val next = if (state.multiSelect) {
-            if (target in state.session.selection) state.session.selection - target else state.session.selection + target
+            when {
+                target in current && keepSelected -> current
+                target in current -> current - target
+                else -> current + target
+            }
         } else listOf(target)
         state.act { select(next) }
     }
@@ -292,7 +297,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                         Modifier.fillMaxWidth().height(42.dp).padding(start = (3 + row.depth * 12).dp, end = 3.dp, top = 2.dp, bottom = 2.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (selected) StudioColors.AccentSoft else StudioColors.PanelHigh.copy(alpha = 0.45f))
-                            .combinedClickable(onClick = { selectLayer(ref) }, onLongClick = { state.multiSelect = true; selectLayer(ref) })
+                            .combinedClickable(onClick = { selectLayer(ref) }, onLongClick = { state.multiSelect = true; selectLayer(ref, keepSelected = true) })
                             .padding(horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
