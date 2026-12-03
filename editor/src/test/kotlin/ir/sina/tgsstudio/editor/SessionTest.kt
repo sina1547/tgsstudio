@@ -112,6 +112,8 @@ class SessionTest {
 
     @Test fun deletingAnEffectSourceAlsoRemovesItsGeneratedGroupButKeepsOtherLayers() {
         val s = session()
+        val source = s.addRect(240.0, 160.0, 60.0, 40.0)!!
+        s.rename(source, "box")
         s.addRect(80.0, 100.0, 30.0, 30.0)
         val keepName = s.doc.layers.first().name
         s.select(listOf(LayerTarget(s.boxRefForDeleteTest())))
