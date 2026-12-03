@@ -313,7 +313,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                         )
                         if (row.hasChildren) {
                             val id = layer.index
-                            val expanded = id != null && if (layer.name.startsWith("Fx:")) id in state.expandedLayerGroups else id !in state.collapsedLayerGroups
+                            val expanded = id != null && (if (layer.name.startsWith("Fx:")) id in state.expandedLayerGroups else id !in state.collapsedLayerGroups)
                             SmallButton(if (expanded) "⌄" else "›", { toggleExpanded(row) }, modifier = Modifier.width(20.dp))
                         } else {
                             Spacer(Modifier.width(20.dp))
