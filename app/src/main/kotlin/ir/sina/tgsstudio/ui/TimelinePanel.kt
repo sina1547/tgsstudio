@@ -220,6 +220,7 @@ fun TimelinePanel(state: EditorState) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp, scroll: androidx.compose.foundation.ScrollState, rows: List<PropEntry>, scope: String?) {
+    val tick = state.tick
     val doc = state.session.doc
     val layerRows = remember(tick, state.expandedLayerGroups, state.collapsedLayerGroups) {
         timelineLayerRows(doc, state.expandedLayerGroups, state.collapsedLayerGroups)
@@ -251,6 +252,8 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
         }
         state.changed()
     }
+    val deletedMessage = tr("All selected layers deleted · Undo restores them", "همه لایه‌های انتخابی حذف شدند · با واگرد برمی‌گردند")
+    val nothingSelectedMessage = tr("Nothing selected", "چیزی انتخاب نشده")
 
     Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
         Row(
@@ -264,7 +267,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
             SmallButton(if (state.multiSelect) tr("Multi ✓", "چندانتخاب ✓") else tr("Multi", "چندانتخاب"), { state.multiSelect = !state.multiSelect; state.changed() }, primary = state.multiSelect)
             SmallButton(tr("Delete selected", "حذف انتخاب‌شده‌ها"), {
                 val deleted = state.act { deleteSelection() }
-                state.message = if (deleted) tr("All selected layers deleted · Undo restores them", "همه لایه‌های انتخابی حذف شدند · با واگرد برمی‌گردند") else tr("Nothing selected", "چیزی انتخاب نشده")
+                state.message = if (deleted) deletedMessage else nothingSelectedMessage
             }, enabled = state.session.selection.isNotEmpty())
             val selectedLayer = state.session.selection.singleOrNull()?.layer
             SmallButton(tr("Copy props", "کپی خواص"), {
