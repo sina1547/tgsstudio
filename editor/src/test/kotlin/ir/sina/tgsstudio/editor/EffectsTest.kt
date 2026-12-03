@@ -328,6 +328,18 @@ class EffectsTest {
     }
 
 
+    @Test fun rasterExtrudeControllerCanBeRemovedAndRestoresTheOriginalLayer() {
+        val (s, _) = session()
+        val original = s.world("box", 0.0)
+        assertEquals(1, apply(s, EffectKind.RASTER_EXTRUDE, EffectParams(rasterExtrudeMode = RasterExtrudeMode.SPIN_360)).applied)
+        assertTrue(s.doc.layers.any { it.name == "Fx: Fake 3D Controller" })
+        val controller = s.effectNullsOf(s.box()).single()
+        assertTrue(s.removeEffectNull(controller))
+        assertEquals(listOf("box"), s.doc.layers.map { it.name })
+        same(original, s.world("box", 0.0), 1e-6)
+        assertEquals("box", s.doc.layers[s.selection.single().layer.index].name)
+    }
+
     @Test fun rasterExtrudeModesCreateEditableLottieKeyframesAndRespectLayerDuration() {
         for (mode in RasterExtrudeMode.entries) {
             val (s, _) = session()
