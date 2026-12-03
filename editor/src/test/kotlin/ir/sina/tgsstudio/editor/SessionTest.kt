@@ -97,6 +97,19 @@ class SessionTest {
         s.deleteSelection(); assertEquals(1, s.doc.layers.size)
     }
 
+    @Test fun deletingMultipleSelectedLayersUsesStableIdsAndIsUndoable() {
+        val s = session()
+        val a = s.addRect(80.0, 100.0, 30.0, 30.0)!!
+        val b = s.addRect(160.0, 100.0, 30.0, 30.0)!!
+        val c = s.addRect(240.0, 100.0, 30.0, 30.0)!!
+        s.select(listOf(LayerTarget(a.layer), LayerTarget(b.layer), LayerTarget(c.layer)))
+        assertTrue(s.deleteSelection())
+        assertTrue(s.doc.layers.isEmpty(), "every selected layer must be deleted, not only the first selected row")
+        s.undo()
+        assertEquals(3, s.doc.layers.size)
+        assertEquals(setOf("Rect", "Rect 2", "Rect 3"), s.doc.layers.map { it.name }.toSet())
+    }
+
     @Test fun nodeEditingFlowOnConvertedRectangle() {
         val s = session(); val t = s.addRect(256.0, 256.0, 100.0, 60.0)!!
         s.select(listOf(ShapeTarget(ShapeRef(t.layer, listOf(0)))))
