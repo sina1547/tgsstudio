@@ -95,7 +95,6 @@ private fun Fake3DValueControl(label: String, value: Double, range: ClosedFloati
             Text(label, color = StudioColors.TextMuted, fontSize = 10.sp, maxLines = 1, modifier = Modifier.weight(1f))
             NumberField(value, { onValue(it.coerceIn(range.start.toDouble(), range.endInclusive.toDouble())) }, decimals = 0)
         }
-        Text("${fmt(value, 0)}$suffix", color = StudioColors.TextPrimary, fontSize = 10.sp)
         GestureSlider(value.toFloat().coerceIn(range.start, range.endInclusive), range, {}, { onValue(it.toDouble()) }, {}, Modifier.height(26.dp))
     }
 }
