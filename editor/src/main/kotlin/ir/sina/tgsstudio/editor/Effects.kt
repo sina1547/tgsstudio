@@ -353,10 +353,9 @@ object EffectEngine {
                 rotationKeys(ks, listOf(Key(t0, doubleArrayOf(0.0)), Key(t0 + d * 0.15, doubleArrayOf(7.0 * str)), Key(t0 + d * 0.3, doubleArrayOf(-7.0 * str)), Key(t0 + d * 0.45, doubleArrayOf(5.0 * str)), Key(t0 + d * 0.6, doubleArrayOf(0.0))))
             }
             EffectKind.HOP -> {
-                val d = tl.period
-                positionKeys(ks, px, py, cycles(tl) { t0, _ -> listOf(Key(t0, off(0.0, 0.0)), Key(t0 + d * 0.25, off(0.0, -36.0 * str), easeOut), Key(t0 + d * 0.5, off(0.0, 0.0), easeIn), Key(t0 + d * 0.75, off(0.0, -18.0 * str), easeOut), Key(t0 + d, off(0.0, 0.0))) })
-                scaleKeys(ks, cycles(tl) { t0, _ -> listOf(Key(t0, scaleXY(107.0, 90.0)), Key(t0 + d * 0.25, scaleXY(94.0, 108.0)), Key(t0 + d * 0.5, scaleXY(107.0, 90.0)), Key(t0 + d * 0.75, scaleXY(94.0, 108.0)), Key(t0 + d, scaleXY(100.0, 100.0))) })
-                rotationKeys(ks, cycles(tl) { t0, _ -> listOf(Key(t0, doubleArrayOf(0.0)), Key(t0 + d * 0.25, doubleArrayOf(5.0 * str)), Key(t0 + d * 0.5, doubleArrayOf(0.0)), Key(t0 + d * 0.75, doubleArrayOf(-5.0 * str)), Key(t0 + d, doubleArrayOf(0.0))) })
+                positionKeys(ks, px, py, cycles(tl) { t0, d -> listOf(Key(t0, off(0.0, 0.0)), Key(t0 + d * 0.25, off(0.0, -36.0 * str), easeOut), Key(t0 + d * 0.5, off(0.0, 0.0), easeIn), Key(t0 + d * 0.75, off(0.0, -18.0 * str), easeOut), Key(t0 + d, off(0.0, 0.0))) })
+                scaleKeys(ks, cycles(tl) { t0, d -> listOf(Key(t0, scaleXY(107.0, 90.0)), Key(t0 + d * 0.25, scaleXY(94.0, 108.0)), Key(t0 + d * 0.5, scaleXY(107.0, 90.0)), Key(t0 + d * 0.75, scaleXY(94.0, 108.0)), Key(t0 + d, scaleXY(100.0, 100.0))) })
+                rotationKeys(ks, cycles(tl) { t0, d -> listOf(Key(t0, doubleArrayOf(0.0)), Key(t0 + d * 0.25, doubleArrayOf(5.0 * str)), Key(t0 + d * 0.5, doubleArrayOf(0.0)), Key(t0 + d * 0.75, doubleArrayOf(-5.0 * str)), Key(t0 + d, doubleArrayOf(0.0))) })
             }
             EffectKind.ORBIT -> positionKeys(ks, px, py, cycles(tl) { t0, d ->
                 val r = 22.0 * str
@@ -605,11 +604,17 @@ object EffectEngine {
         if (p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_SPIN ||
             p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_TUMBLE ||
             p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D) {
-            // Fade the shared controller, not the source layer: removing the effect then restores
-            // the artwork's original opacity curve without needing hidden metadata in exported TGS.
-            val controllerOpacity = controllerKs.obj("o") ?: staticProp(100.0).also { controllerKs["o"] = it }
+            val sourceKs = source.raw.obj("ks") ?: Creator.defaultKs().also { source.raw["ks"] = it }
+            val originalOpacity = sourceKs.obj("o")?.deepCopy()
+            val metadata = obj(
+                "sourceId" to int(source.raw.int("ind") ?: return 0),
+                "hadOpacity" to ir.sina.tgsstudio.document.json.JsonBool(originalOpacity != null),
+            )
+            originalOpacity?.let { metadata["originalOpacity"] = it }
+            controller["tgsFxMeta"] = metadata
+            val sourceOpacity = sourceKs.obj("o") ?: staticProp(100.0).also { sourceKs["o"] = it }
             val revealAt = if (p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D) 0.86 else 0.0
-            composeOpacity(controllerOpacity, listOf(tl.start to 0.0, (tl.start + tl.period * revealAt) to 0.0, tl.end to 1.0), easeOut)
+            composeOpacity(sourceOpacity, listOf(tl.start to 0.0, (tl.start + tl.period * revealAt) to 0.0, tl.end to 1.0), easeOut)
         }
         var insertAt = ref.index + 2
         var inserted = 1
@@ -787,6 +792,18 @@ object EffectEngine {
             } ?: return false
             val sourceId = s.index.layer(source)?.raw?.int("ind") ?: return false
             val parent = ParentOps.parentOf(s.index, nullRef)
+            val metadata = layer.raw.obj("tgsFxMeta")
+            if (metadata != null) {
+                val savedSourceId = metadata.int("sourceId") ?: return false
+                val sourceRaw = arr.items.firstOrNull { (it as? JsonObj)?.int("ind") == savedSourceId } as? JsonObj ?: return false
+                val sourceKs = sourceRaw.obj("ks") ?: Creator.defaultKs().also { sourceRaw["ks"] = it }
+                if (metadata.bool("hadOpacity") == true) {
+                    val originalOpacity = metadata["originalOpacity"]?.deepCopy() ?: return false
+                    sourceKs["o"] = originalOpacity
+                } else {
+                    sourceKs.remove("o")
+                }
+            }
 
             // The controller is identity at the effect's first frame. Detach the original artwork
             // before removing generated depth, shadow, bevel and interior-face layers.
