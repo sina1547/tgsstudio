@@ -73,8 +73,10 @@ class EffectsTest {
     @Test fun pulseAndFloatLoopUntilTheEndOfTheTimeline() {
         val (s, _) = session(); apply(s, EffectKind.PULSE, EffectParams(0.0, 40.0, loop = true))
         near(115.0, s.bounds(20.0)!!.width, 0.2); near(115.0, s.bounds(60.0)!!.width, 0.2); near(100.0, s.bounds(40.0)!!.width, 0.2)
-        near(100.0, s.bounds(160.0)!!.width, 0.2)                          // 4 whole cycles of 40 frames fit before frame 179
-        assertTrue(KeyframeOps.times(s.animatedProps(LayerTarget(nullsOf(s).single())).first { it.key == "s" && it.depth == 0 }.prop).last() <= 179.0)
+        near(100.0, s.bounds(160.0)!!.width, 0.2)                          // start of the final partial cycle
+        near(115.0, s.bounds(169.5)!!.width, 0.3)                            // partial cycle still reaches its peak
+        near(100.0, s.bounds(179.0)!!.width, 0.2)                            // and returns to rest at the work-area end
+        assertEquals(179.0, KeyframeOps.times(s.animatedProps(LayerTarget(nullsOf(s).single())).first { it.key == "s" && it.depth == 0 }.prop).last(), 1e-6)
         val (f, _) = session(); apply(f, EffectKind.FLOAT, EffectParams(0.0, 60.0, loop = true))
         near(246.0, f.bounds(15.0)!!.centerY, 0.1); near(266.0, f.bounds(45.0)!!.centerY, 0.1); near(256.0, f.bounds(60.0)!!.centerY, 0.1); near(256.0, f.bounds(120.0)!!.centerY, 0.1)
     }
@@ -353,5 +355,24 @@ class EffectsTest {
         }
     }
 
+
+    @Test fun rasterExtrudeRemovalDeletesItsGeneratedSubtreeAndRestoresSourceOpacity() {
+        val (s, _) = session()
+        val result = apply(s, EffectKind.RASTER_EXTRUDE, EffectParams(
+            startFrame = 0.0, durationFrames = 30.0, rasterExtrudeMode = RasterExtrudeMode.TRANSITION_IN_SPIN,
+            depth = 28.0, depthLayers = 3.0,
+        ))
+        assertEquals(1, result.applied)
+        assertTrue(s.doc.layers.any { it.name.startsWith("Fx: Fake 3D Depth") })
+        assertTrue(s.alpha(0.0) < 0.01, "the transition should fade the shared controller in")
+        val controller = s.effectNullsOf(s.box()).single()
+        assertTrue(s.removeEffectNull(controller))
+        assertEquals(listOf("box"), s.doc.layers.map { it.name })
+        near(1.0, s.alpha(0.0), 1e-6, "removal restores original source opacity")
+        near(1.0, s.alpha(90.0), 1e-6)
+        assertTrue(s.undo(), "removal must remain one undoable operation")
+        assertTrue(s.doc.layers.any { it.name == "Fx: Fake 3D Controller" })
+        clean(s)
+    }
 
 }
