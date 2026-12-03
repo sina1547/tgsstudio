@@ -279,8 +279,9 @@ private fun EffectMotionPreview(effect: EffectKind, rasterMode: RasterExtrudeMod
             }
             EffectKind.DRAW_ON, EffectKind.DRAW_OFF, EffectKind.GLOW, EffectKind.BLUR -> Unit
         }
-        val w = 30f * scale * scaleX
-        val h = 19f * scale * scaleY
+        // Projected 3D flips can produce negative or zero scale; draw a positive, thin silhouette at edge-on poses.
+        val w = 30f * scale * maxOf(0.08f, abs(scaleX))
+        val h = 19f * scale * maxOf(0.08f, abs(scaleY))
         val left = cx - w / 2f + dx
         val top = cy - h / 2f + dy
         if (effect == EffectKind.GLOW) {
