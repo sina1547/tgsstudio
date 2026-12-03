@@ -47,6 +47,7 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
     DRAW_OFF("draw_off", "Draw Off", EffectWork.TRIM),
     GLOW("glow", "Glow", EffectWork.GLOW, periodic = true),
     FAKE_3D("fake_3d", "Fake 3D", EffectWork.FAKE_3D),
+    RASTER_EXTRUDE("raster_extrude", "Raster Extrude", EffectWork.FAKE_3D),
     /** Gaussian blur is an After Effects layer effect, which Telegram's TGS format forbids. Listed so users learn why it is missing. */
     BLUR("blur", "Blur", EffectWork.UNSUPPORTED);
 
@@ -77,6 +78,7 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
             DRAW_ON, DRAW_OFF -> EffectParams(start, sec(1.0))
             GLOW -> EffectParams(start, sec(1.5), loop = false)
             FAKE_3D -> EffectParams(start, sec(0.8), depth = 28.0, perspective = 8.0, bevel = 2.0, lightAngle = 315.0, lightIntensity = 70.0, shadow = 32.0, depthLayers = 5.0)
+            RASTER_EXTRUDE -> EffectParams(start, sec(1.0), depth = 34.0, perspective = 10.0, bevel = 2.0, lightAngle = 315.0, lightIntensity = 78.0, shadow = 38.0, depthLayers = 7.0)
             BLUR -> EffectParams(start, sec(1.0))
         }
     }
@@ -89,6 +91,16 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
  * end of the timeline; [direction]: 0 left, 1 right, 2 up, 3 down (slides) or 0 anticlockwise / 1 clockwise (rotation).
  * [rotationDegrees] sets the exact rotation sweep for each rotation cycle (0..360 degrees).
  */
+enum class RasterExtrudeMode(val id: String, val title: String) {
+    STANDARD("standard", "Standard"),
+    GENTLE_PERSPECTIVE("gentle_perspective", "Gentle Perspective"),
+    PRINTER_3D("3d_printer", "3D Printer"),
+    SPIN_360("spin_360", "Spin 360"),
+    TRANSITION_IN_SPIN("transition_in_spin", "Transition In Spin"),
+    TRANSITION_IN_TUMBLE("transition_in_tumble", "Transition In Tumble");
+    companion object { fun byId(id: String) = entries.firstOrNull { it.id == id } }
+}
+
 data class EffectParams(
     val startFrame: Double = 0.0,
     val durationFrames: Double = 30.0,
@@ -126,6 +138,7 @@ data class EffectParams(
     val fake3dLightSourceX: Double = -100.0,
     val fake3dLightSourceY: Double = 100.0,
     val fake3dLightSourceZ: Double = 200.0,
+    val rasterExtrudeMode: RasterExtrudeMode = RasterExtrudeMode.STANDARD,
 )
 
 enum class EffectNote { BLUR_UNSUPPORTED, SHORTENED_TO_TIMELINE, NOT_ENOUGH_TIME, NO_STROKE, NOT_A_SHAPE_LAYER, GLOW_ADDS_LAYERS, FAKE_3D_ADDS_LAYERS, FAKE_3D_INTERIOR_SHAPE_ONLY, NO_TARGET }
@@ -150,7 +163,8 @@ object EffectPresets {
             "fake3dWidth" to jn(p.params.fake3dWidth), "fake3dHeight" to jn(p.params.fake3dHeight),
             "fake3dPositionX" to jn(p.params.fake3dPositionX), "fake3dPositionY" to jn(p.params.fake3dPositionY), "fake3dPositionZ" to jn(p.params.fake3dPositionZ),
             "fake3dScaleX" to jn(p.params.fake3dScaleX), "fake3dScaleY" to jn(p.params.fake3dScaleY), "fake3dScaleZ" to jn(p.params.fake3dScaleZ),
-            "fake3dLightSourceX" to jn(p.params.fake3dLightSourceX), "fake3dLightSourceY" to jn(p.params.fake3dLightSourceY), "fake3dLightSourceZ" to jn(p.params.fake3dLightSourceZ))
+            "fake3dLightSourceX" to jn(p.params.fake3dLightSourceX), "fake3dLightSourceY" to jn(p.params.fake3dLightSourceY), "fake3dLightSourceZ" to jn(p.params.fake3dLightSourceZ),
+            "rasterExtrudeMode" to str(p.params.rasterExtrudeMode.id))
     }))
 
     fun fromJson(text: String): List<EffectPreset> = runCatching {
@@ -180,7 +194,8 @@ object EffectPresets {
                 fake3dScaleX = o.double("fake3dScaleX") ?: 100.0, fake3dScaleY = o.double("fake3dScaleY") ?: 100.0, fake3dScaleZ = o.double("fake3dScaleZ") ?: 100.0,
                 fake3dLightSourceX = o.double("fake3dLightSourceX") ?: kotlin.math.cos(legacyLightRadians) * 100.0,
                 fake3dLightSourceY = o.double("fake3dLightSourceY") ?: kotlin.math.sin(legacyLightRadians) * 100.0,
-                fake3dLightSourceZ = o.double("fake3dLightSourceZ") ?: 200.0))
+                fake3dLightSourceZ = o.double("fake3dLightSourceZ") ?: 200.0,
+                rasterExtrudeMode = RasterExtrudeMode.byId(o.string("rasterExtrudeMode") ?: "standard") ?: RasterExtrudeMode.STANDARD))
         }
     }.getOrDefault(emptyList())
 }
@@ -206,20 +221,28 @@ object EffectEngine {
         if (!kind.supported) return EffectResult(targets, setOf(EffectNote.BLUR_UNSUPPORTED), 0)
         if (targets.isEmpty()) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
         val notes = LinkedHashSet<EffectNote>()
-        val timeline = timelineFor(s.doc.inPoint, s.doc.outPoint, p, kind, notes) ?: return EffectResult(targets, notes + EffectNote.NOT_ENOUGH_TIME, 0)
         val finished = ArrayList<LayerRef>(); var applied = 0
-        // process bottom-most first, so a layer or null inserted for one target never shifts a target still to do
+        // Process bottom-most first, so inserted effect layers never shift an unprocessed target.
         for (t in targets.sortedByDescending { it.layer.index }) {
             val ref = t.layer
+            // Raster Extrude is an animation preset: derive its timing from the selected layer's own in/out points.
+            val layerRaw = s.index.layerRaw(ref)
+            val targetParams = if (kind == EffectKind.RASTER_EXTRUDE) {
+                val layerIn = layerRaw?.double("ip") ?: s.doc.inPoint
+                val layerOut = layerRaw?.double("op") ?: s.doc.outPoint
+                p.copy(startFrame = layerIn, durationFrames = (layerOut - layerIn).coerceAtLeast(2.0))
+            } else p
+            val timeline = timelineFor(s.doc.inPoint, s.doc.outPoint, targetParams, kind, notes)
+            if (timeline == null) { notes += EffectNote.NOT_ENOUGH_TIME; continue }
             var newRef: LayerRef = ref; var inserted = 0
             val ok = when (kind.work) {
-                EffectWork.TRANSFORM -> { newRef = wrapWithNull(s, ref, kind, p, timeline, notes) ?: ref; inserted = if (newRef != ref) 1 else 0; true }
-                EffectWork.OPACITY -> { opacity(s, ref, kind, p, timeline); true }
+                EffectWork.TRANSFORM -> { newRef = wrapWithNull(s, ref, kind, targetParams, timeline, notes) ?: ref; inserted = if (newRef != ref) 1 else 0; true }
+                EffectWork.OPACITY -> { opacity(s, ref, kind, targetParams, timeline); true }
                 EffectWork.TRIM -> trim(s, ref, kind, timeline, notes)
-                EffectWork.GLOW -> glow(s, ref, p, timeline, notes).also { if (it) inserted = 2 }
+                EffectWork.GLOW -> glow(s, ref, targetParams, timeline, notes).also { if (it) inserted = 2 }
                 EffectWork.FAKE_3D -> {
                     val hasShapeInterior = s.index.layer(ref)?.type == LayerType.SHAPE && Targets.styleItems(s.index, LayerTarget(ref)).any { it.string("ty") == "fl" || it.string("ty") == "gf" }
-                    inserted = fake3d(s, ref, p, timeline, notes)
+                    inserted = fake3d(s, ref, targetParams, timeline, notes)
                     if (inserted > 0 && hasShapeInterior) newRef = LayerRef(ref.scope, ref.index + 4)
                     inserted > 0
                 }
@@ -559,27 +582,63 @@ object EffectEngine {
             arr.items.removeAt(ref.index + 1)
             return 0
         }
+        if (p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_SPIN ||
+            p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_TUMBLE ||
+            p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D) {
+            val sourceKs = source.raw.obj("ks") ?: Creator.defaultKs().also { source.raw["ks"] = it }
+            val sourceOpacity = sourceKs.obj("o") ?: staticProp(100.0).also { sourceKs["o"] = it }
+            val revealAt = if (p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D) 0.86 else 0.0
+            composeOpacity(sourceOpacity, listOf(tl.start to 0.0, (tl.start + tl.period * revealAt) to 0.0, tl.end to 1.0), easeOut)
+        }
         var insertAt = ref.index + 2
         var inserted = 1
 
-        val sampleProgress = if (p.fake3dJelly || p.fake3dTada) listOf(0.0, 0.22, 0.48, 0.72, 1.0) else listOf(0.0, 1.0)
+        val sampleProgress = when (p.rasterExtrudeMode) {
+            RasterExtrudeMode.STANDARD -> if (p.fake3dJelly || p.fake3dTada) listOf(0.0, 0.22, 0.48, 0.72, 1.0) else listOf(0.0, 1.0)
+            RasterExtrudeMode.GENTLE_PERSPECTIVE -> listOf(0.0, 0.25, 0.5, 0.75, 1.0)
+            RasterExtrudeMode.PRINTER_3D -> listOf(0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
+            RasterExtrudeMode.SPIN_360, RasterExtrudeMode.TRANSITION_IN_SPIN, RasterExtrudeMode.TRANSITION_IN_TUMBLE -> (0..12).map { it / 12.0 }
+        }
         val jellyWave = listOf(0.0, 1.0, -0.65, 0.28, 0.0)
         val tadaWave = listOf(0.0, 1.0, -0.72, 0.38, 0.0)
+        fun waveAt(progress: Double, values: List<Double>): Double {
+            val position = progress.coerceIn(0.0, 1.0) * (values.size - 1)
+            val lower = kotlin.math.floor(position).toInt().coerceIn(0, values.lastIndex)
+            val upper = (lower + 1).coerceAtMost(values.lastIndex)
+            val fraction = position - lower
+            return values[lower] + (values[upper] - values[lower]) * fraction
+        }
         val scaleFrames = sampleProgress.mapIndexed { i, progress ->
-            val baseX = (100.0 + (projectedScaleX - 100.0) * progress) * p.fake3dScaleX.coerceIn(10.0, 300.0) / 100.0 * cameraDepthScale
-            val baseY = (100.0 + (projectedScaleY - 100.0) * progress) * p.fake3dScaleY.coerceIn(10.0, 300.0) / 100.0 * cameraDepthScale
-            val jelly = if (p.fake3dJelly) jellyWave[i] * p.fake3dJellyStrength.coerceIn(0.0, 200.0) / 100.0 else 0.0
-            val tada = if (p.fake3dTada) abs(tadaWave[i]) * p.fake3dTadaStrength.coerceIn(0.0, 200.0) / 100.0 * 0.10 else 0.0
+            val modeAngle = when (p.rasterExtrudeMode) {
+                RasterExtrudeMode.GENTLE_PERSPECTIVE -> Math.toRadians(12.0 * progress)
+                RasterExtrudeMode.SPIN_360, RasterExtrudeMode.TRANSITION_IN_SPIN, RasterExtrudeMode.TRANSITION_IN_TUMBLE -> Math.toRadians(360.0 * progress)
+                else -> ry * progress
+            }
+            val tumbleX = if (p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_TUMBLE) Math.toRadians(270.0 * progress) else rx * progress
+            val baseX = (if (p.rasterExtrudeMode == RasterExtrudeMode.STANDARD || p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D)
+                100.0 + (projectedScaleX - 100.0) * progress else kotlin.math.cos(modeAngle) * 100.0) *
+                p.fake3dScaleX.coerceIn(10.0, 300.0) / 100.0 * cameraDepthScale
+            val baseY = (if (p.rasterExtrudeMode == RasterExtrudeMode.STANDARD || p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D)
+                100.0 + (projectedScaleY - 100.0) * progress else kotlin.math.cos(tumbleX) * 100.0) *
+                p.fake3dScaleY.coerceIn(10.0, 300.0) / 100.0 * cameraDepthScale
+            val jelly = if (p.fake3dJelly) waveAt(progress, jellyWave) * p.fake3dJellyStrength.coerceIn(0.0, 200.0) / 100.0 else 0.0
+            val tada = if (p.fake3dTada) abs(waveAt(progress, tadaWave)) * p.fake3dTadaStrength.coerceIn(0.0, 200.0) / 100.0 * 0.10 else 0.0
             Key(tl.start + tl.period * progress, scaleXY(baseX * (1.0 + jelly * 0.20 + tada), baseY * (1.0 - jelly * 0.14 + tada)), Easing.LINEAR)
         }
         scaleKeys(controllerKs, scaleFrames)
         val rotationFrames = sampleProgress.mapIndexed { i, progress ->
-            val tadaKick = if (p.fake3dTada) tadaWave[i] * 9.0 * p.fake3dTadaStrength.coerceIn(0.0, 200.0) / 100.0 else 0.0
-            Key(tl.start + tl.period * progress, doubleArrayOf(rz * progress + tadaKick), Easing.LINEAR)
+            val tadaKick = if (p.fake3dTada) waveAt(progress, tadaWave) * 9.0 * p.fake3dTadaStrength.coerceIn(0.0, 200.0) / 100.0 else 0.0
+            val modeRotation = when (p.rasterExtrudeMode) {
+                RasterExtrudeMode.SPIN_360 -> 0.0
+                RasterExtrudeMode.TRANSITION_IN_SPIN -> -360.0 * (1.0 - progress)
+                RasterExtrudeMode.TRANSITION_IN_TUMBLE -> 180.0 * (1.0 - progress)
+                else -> rz * progress
+            }
+            Key(tl.start + tl.period * progress, doubleArrayOf(modeRotation + tadaKick), Easing.LINEAR)
         }
         rotationKeys(controllerKs, rotationFrames)
 
-        fun addCopy(label: String, offsetX: Double, offsetY: Double, alpha: Double, scalePercent: Double) {
+        fun addCopy(label: String, offsetX: Double, offsetY: Double, alpha: Double, scalePercent: Double, revealFraction: Double = 1.0) {
             val parent = Creator.nullLayer(s.doc, arr, "${FX_PREFIX}Fake 3D $label")
             val parentId = parent.int("ind") ?: return
             parent.putInt("parent", controllerId)
@@ -606,7 +665,17 @@ object EffectEngine {
                 Key(tl.end, scaleXY(scalePercent * p.fake3dWidth.coerceIn(10.0, 300.0) / 100.0, scalePercent * p.fake3dHeight.coerceIn(10.0, 300.0) / 100.0)),
             ))
             val opacity = pks.obj("o") ?: staticProp(100.0).also { pks["o"] = it }
-            val opacityKeys = listOf(Key(tl.start, doubleArrayOf(0.0)), Key(tl.end, doubleArrayOf(alpha.coerceIn(0.0, 100.0))))
+            val finalAlpha = alpha.coerceIn(0.0, 100.0)
+            val opacityKeys = if (p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D) {
+                val reveal = (revealFraction * 0.82).coerceIn(0.0, 0.82)
+                listOf(Key(tl.start, doubleArrayOf(0.0), Easing.LINEAR),
+                    Key(tl.start + tl.period * reveal, doubleArrayOf(0.0), Easing.LINEAR),
+                    Key(tl.start + tl.period * (reveal + 0.16).coerceAtMost(1.0), doubleArrayOf(finalAlpha), Easing.LINEAR),
+                    Key(tl.end, doubleArrayOf(finalAlpha), Easing.LINEAR))
+            } else {
+                val fadesIn = p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_SPIN || p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_TUMBLE
+                listOf(Key(tl.start, doubleArrayOf(if (fadesIn) 0.0 else 0.0)), Key(tl.end, doubleArrayOf(finalAlpha)))
+            }
             write(opacity, opacityKeys) { it.v }
             inserted += 2
         }
@@ -615,7 +684,7 @@ object EffectEngine {
         for (i in 1..steps) {
             val fraction = i.toDouble() / steps
             addCopy("Depth $i", dx * fraction, dy * fraction,
-                62.0 + 14.0 * (1.0 - fraction), 100.0 - perspective * fraction)
+                62.0 + 14.0 * (1.0 - fraction), 100.0 - perspective * fraction, fraction)
         }
         // Soft cast shadow and two narrow bevel rims, all represented with normal Lottie layers.
         addCopy("Shadow", dx * 1.22, dy * 1.22, (p.shadow.coerceIn(0.0, 100.0) * lightFalloff).coerceIn(0.0, 100.0), 100.0 - perspective)

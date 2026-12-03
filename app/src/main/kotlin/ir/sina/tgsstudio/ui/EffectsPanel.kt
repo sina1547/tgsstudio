@@ -52,6 +52,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import ir.sina.tgsstudio.editor.EffectResult
+import ir.sina.tgsstudio.editor.RasterExtrudeMode
 import ir.sina.tgsstudio.renderer.Rgba
 
 @Composable
@@ -84,6 +85,7 @@ fun kindLabel(k: EffectKind): String = when (k) {
     EffectKind.DRAW_OFF -> tr("Draw Off", "جمع شدن مسیر")
     EffectKind.GLOW -> tr("Glow", "درخشش")
     EffectKind.FAKE_3D -> tr("Fake 3D · Hybrid", "سه‌بعدی کاذب · ترکیبی")
+    EffectKind.RASTER_EXTRUDE -> tr("Raster Extrude", "اکسترود رستری")
     EffectKind.BLUR -> tr("Blur", "محو‌کردن (بلور)")
 }
 
@@ -126,7 +128,7 @@ private data class EffectCategoryUi(val id: String, val en: String, val fa: Stri
 private fun effectCategories() = listOf(
     EffectCategoryUi("draw", "Drawing & Edge", "طراحی و لبه", listOf(EffectKind.DRAW_ON, EffectKind.DRAW_OFF)),
     EffectCategoryUi("color", "Color & Light", "رنگ و نور", listOf(EffectKind.GLOW)),
-    EffectCategoryUi("depth", "3D & Depth", "سه‌بعدی و عمق", listOf(EffectKind.FAKE_3D)),
+    EffectCategoryUi("depth", "3D & Depth", "سه‌بعدی و عمق", listOf(EffectKind.RASTER_EXTRUDE, EffectKind.FAKE_3D)),
     EffectCategoryUi("warp", "Distortion / Warp", "اعوجاج و تغییر شکل", listOf(EffectKind.SHAKE, EffectKind.BOUNCE)),
     EffectCategoryUi("blur", "Blur", "محو و بلور", listOf(EffectKind.BLUR)),
     EffectCategoryUi("move", "Move / Transform", "حرکت و تبدیل", listOf(EffectKind.ZOOM_IN, EffectKind.ZOOM_OUT, EffectKind.SCALE, EffectKind.ROTATE, EffectKind.SLIDE_IN, EffectKind.SLIDE_OUT)),
@@ -149,12 +151,19 @@ private fun noteText(state: EditorState, r: EffectResult): String? {
             EffectNote.NO_STROKE -> if (fa) "این شکل خط دور ندارد؛ برش مسیر روی خط دور دیده می‌شود." else "This shape has no stroke; Trim Paths is most visible on strokes."
             EffectNote.NOT_A_SHAPE_LAYER -> if (fa) "این افکت فقط روی لایهٔ شکل کار می‌کند." else "This effect only works on shape layers."
             EffectNote.GLOW_ADDS_LAYERS -> if (fa) "درخشش با دو لایهٔ اضافه ساخته شد (حجم فایل کمی بیشتر می‌شود)." else "Glow was built with two extra layers (the file gets a little bigger)."
-            EffectNote.FAKE_3D_ADDS_LAYERS -> if (fa) "Fake 3D با کپی‌های عمق، سایه، لبه و سطح داخلی ساخته شد؛ حجم فایل ممکن است بیشتر شود." else "Fake 3D uses editable depth, shadow, bevel and inset interior faces; file size may increase."
+            EffectNote.FAKE_3D_ADDS_LAYERS -> if (fa) "اکستروژن سه‌بعدی با لایه‌های عمق، سایه، لبه و سطح داخلی ساخته شد؛ حجم فایل ممکن است بیشتر شود." else "The 3D extrusion uses editable depth, shadow, bevel and inset-face layers; file size may increase."
             EffectNote.FAKE_3D_INTERIOR_SHAPE_ONLY -> if (fa) "گرادیان Interior فقط روی لایه‌های Shape اعمال می‌شود؛ بقیه بخش‌های Fake 3D همچنان فعال‌اند." else "The Interior gradient is supported on Shape layers; the remaining Fake 3D geometry is still applied."
             EffectNote.NO_TARGET -> if (fa) "اول یک لایه را انتخاب کنید." else "Select a layer first."
         }
     }
     return parts.joinToString(" ").ifEmpty { null }
+}
+
+private fun effectStartFrame(state: EditorState, kind: EffectKind, params: EffectParams): Double {
+    if (kind != EffectKind.RASTER_EXTRUDE) return params.startFrame
+    return state.session.selection.mapNotNull { target ->
+        state.session.index.layerRaw(target.layer)?.double("ip")
+    }.minOrNull() ?: params.startFrame
 }
 
 private fun startPreview(state: EditorState, kind: EffectKind, p: EffectParams) {
@@ -167,7 +176,7 @@ private fun startPreview(state: EditorState, kind: EffectKind, p: EffectParams) 
     if (r.applied == 0) { state.session.cancelGesture(); state.session.select(sel); state.message = noteText(state, r); state.changed(); return }
     state.fxPreviewing = true
     state.message = noteText(state, r)
-    state.seek(p.startFrame); state.loop = true; state.playing = true
+    state.seek(effectStartFrame(state, kind, p)); state.loop = true; state.playing = true
     state.changed()
 }
 
@@ -232,7 +241,7 @@ private fun EffectMotionPreview(effect: EffectKind) {
             EffectKind.ORBIT -> { dx = cos(phase * 6.28318f) * size.width * 0.12f; dy = sin(phase * 6.28318f) * size.height * 0.12f }
             EffectKind.FLIP -> scale = maxOf(0.08f, abs(cos(phase * 6.28318f)))
             EffectKind.ZOOM_POP -> { scale = if (phase < 0.28f) 0.45f + phase * 2.2f else 1f; alpha = phase.coerceIn(0.1f, 1f) }
-            EffectKind.FAKE_3D -> {
+            EffectKind.FAKE_3D, EffectKind.RASTER_EXTRUDE -> {
                 scaleX = 0.35f + abs(cos(phase * 6.28318f)) * 0.65f
                 scaleY = 0.45f + abs(cos(phase * 3.14159f)) * 0.55f
                 angle = phase * 360f + sin(phase * 25.13f) * 8f
@@ -246,7 +255,7 @@ private fun EffectMotionPreview(effect: EffectKind) {
         if (effect == EffectKind.GLOW) {
             drawCircle(StudioColors.Accent.copy(alpha = 0.12f + phase * 0.22f), radius = 25f + phase * 7f, center = Offset(cx, cy))
         }
-        if (effect == EffectKind.FAKE_3D) {
+        if (effect == EffectKind.FAKE_3D || effect == EffectKind.RASTER_EXTRUDE) {
             for (i in 6 downTo 1) drawRoundRect(
                 color = StudioColors.Accent.copy(alpha = 0.16f + i * 0.035f),
                 topLeft = Offset(left + i * 1.8f, top + i * 1.5f), size = Size(w, h),
@@ -419,13 +428,29 @@ fun EffectsPanel(state: EditorState) {
             if (!kind.supported) {
                 Text(tr("Blur is a layer effect, and Telegram's TGS format forbids layer effects, so it can't be added. Glow gives a similar soft halo.", "بلور یک افکت لایه است و فرمت TGS تلگرام افکت لایه را ممنوع کرده؛ پس قابل افزودن نیست. «درخشش» حالت هالهٔ نرم مشابهی می‌دهد."), color = StudioColors.Warning, fontSize = 13.sp)
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) { Labeled(tr("Start frame", "فریم شروع")) { NumberField(params.startFrame, { params = params.copy(startFrame = it.coerceAtLeast(0.0)) }, decimals = 0) } }
-                    Column(Modifier.weight(1f)) { Labeled(tr("Duration (frames)", "مدت (فریم)")) { NumberField(params.durationFrames, { params = params.copy(durationFrames = it.coerceAtLeast(2.0)) }, decimals = 0) } }
-                    SmallButton(tr("Playhead", "پخش‌کننده"), { params = params.copy(startFrame = Math.rint(state.frame)) }, modifier = Modifier.padding(top = 18.dp))
+                if (kind == EffectKind.RASTER_EXTRUDE) {
+                    Text(tr("Automatic timing · uses this layer's in/out frames", "زمان‌بندی خودکار · بر اساس فریم ورود و خروج همین لایه"), color = StudioColors.Accent, fontSize = 11.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        RasterExtrudeMode.entries.forEach { mode ->
+                            Chip(tr(mode.title, when (mode) {
+                                RasterExtrudeMode.STANDARD -> "استاندارد"
+                                RasterExtrudeMode.GENTLE_PERSPECTIVE -> "پرسپکتیو ملایم"
+                                RasterExtrudeMode.PRINTER_3D -> "چاپگر سه‌بعدی"
+                                RasterExtrudeMode.SPIN_360 -> "چرخش ۳۶۰"
+                                RasterExtrudeMode.TRANSITION_IN_SPIN -> "ورود چرخشی"
+                                RasterExtrudeMode.TRANSITION_IN_TUMBLE -> "ورود غلتشی"
+                            }), params.rasterExtrudeMode == mode) { params = params.copy(rasterExtrudeMode = mode) }
+                        }
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) { Labeled(tr("Start frame", "فریم شروع")) { NumberField(params.startFrame, { params = params.copy(startFrame = it.coerceAtLeast(0.0)) }, decimals = 0) } }
+                        Column(Modifier.weight(1f)) { Labeled(tr("Duration (frames)", "مدت (فریم)")) { NumberField(params.durationFrames, { params = params.copy(durationFrames = it.coerceAtLeast(2.0)) }, decimals = 0) } }
+                        SmallButton(tr("Playhead", "پخش‌کننده"), { params = params.copy(startFrame = Math.rint(state.frame)) }, modifier = Modifier.padding(top = 18.dp))
+                    }
+                    Text("${tr("One cycle", "یک دور")} = ${fmt(params.durationFrames / fps, 2)} ${tr("s", "ثانیه")}", color = StudioColors.TextMuted, fontSize = 12.sp)
                 }
-                Text("${tr("One cycle", "یک دور")} = ${fmt(params.durationFrames / fps, 2)} ${tr("s", "ثانیه")}", color = StudioColors.TextMuted, fontSize = 12.sp)
-                if (kind != EffectKind.FAKE_3D && kind != EffectKind.ROTATE) Labeled("${tr("Strength", "شدت")}  ${fmt(params.strength, 0)}%") {
+                if (kind != EffectKind.FAKE_3D && kind != EffectKind.RASTER_EXTRUDE && kind != EffectKind.ROTATE) Labeled("${tr("Strength", "شدت")}  ${fmt(params.strength, 0)}%") {
                     GestureSlider(params.strength.toFloat(), 10f..300f, {}, { params = params.copy(strength = it.toDouble()) }, {})
                 }
                 if (kind == EffectKind.ROTATE) {
@@ -437,7 +462,7 @@ fun EffectsPanel(state: EditorState) {
                         NumberField(params.rotationDegrees, { params = params.copy(rotationDegrees = it.coerceIn(0.0, 360.0)) }, decimals = 1)
                     }
                 }
-                if (kind == EffectKind.FAKE_3D) {
+                if (kind == EffectKind.FAKE_3D || kind == EffectKind.RASTER_EXTRUDE) {
                     Fake3DSection(tr("Orientation · XYZ", "جهت‌گیری · سه‌محور")) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Fake3DValueControl("X", params.fake3dRotationX, 0f..360f, "°", Modifier.weight(1f)) { params = params.copy(fake3dRotationX = it) }
@@ -533,7 +558,7 @@ fun EffectsPanel(state: EditorState) {
                             val r = state.act { applyEffect(kind, params) }
                             if (r.applied > 0) rememberRecent(kind)
                             state.message = noteText(state, r) ?: (if (state.isFa) "افکت اعمال شد" else "Effect applied")
-                            if (r.applied > 0) { state.seek(params.startFrame); state.playing = true }
+                            if (r.applied > 0) { state.seek(effectStartFrame(state, kind, params)); state.playing = true }
                         }, primary = true, enabled = selection.isNotEmpty())
                         SmallButton(tr("Save preset", "ذخیره به‌عنوان پیش‌تنظیم"), { naming = true })
                     }
