@@ -352,12 +352,15 @@ class EffectsTest {
                 RasterExtrudeMode.SPIN_360 ->
                     assertTrue(PropEval.values(scale, 89.5)!![0] < 0.0, "Spin 360 must pass through its back-facing phase")
                 RasterExtrudeMode.TRANSITION_IN_SPIN -> {
-                    near(-360.0, PropEval.number(rotation, 0.0, 0.0), 1e-6)
+                    near(0.0, PropEval.number(rotation, 0.0, 0.0), 1e-6, "Y-axis spin is projected, not a flat Z rotation")
                     near(0.0, PropEval.number(rotation, 179.0, 0.0), 1e-6)
+                    assertTrue(PropEval.values(scale, 89.5)!![0] < 0.0, "transition spin passes through its back-facing phase")
                 }
                 RasterExtrudeMode.TRANSITION_IN_TUMBLE -> {
-                    near(180.0, PropEval.number(rotation, 0.0, 0.0), 1e-6)
+                    near(0.0, PropEval.number(rotation, 0.0, 0.0), 1e-6, "X-axis tumble is projected, not a flat Z rotation")
                     near(0.0, PropEval.number(rotation, 179.0, 0.0), 1e-6)
+                    assertTrue(PropEval.values(scale, 0.0)!![1] < 0.0, "tumble starts inverted")
+                    assertTrue(PropEval.values(scale, 179.0)!![1] > 0.0, "tumble ends front-facing")
                 }
                 RasterExtrudeMode.STANDARD -> near(100.0, PropEval.values(scale, 179.0)!![0], 1e-3)
             }
