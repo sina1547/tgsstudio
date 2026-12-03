@@ -328,7 +328,7 @@ class EffectsTest {
     @Test fun rasterExtrudeModesCreateEditableLottieKeyframesAndRespectLayerDuration() {
         for (mode in RasterExtrudeMode.entries) {
             val (s, _) = session()
-            val p = EffectParams(startFrame = 70.0, durationFrames = 12.0, depth = 32.0, depthLayers = 4.0, rasterExtrudeMode = mode)
+            val p = EffectParams(startFrame = 70.0, durationFrames = 12.0, depth = 32.0, depthLayers = 4.0, fake3dJelly = true, fake3dTada = true, rasterExtrudeMode = mode)
             val result = apply(s, EffectKind.RASTER_EXTRUDE, p)
             assertEquals(1, result.applied, mode.id)
             val controller = s.doc.layers.first { it.name == "Fx: Fake 3D Controller" }
