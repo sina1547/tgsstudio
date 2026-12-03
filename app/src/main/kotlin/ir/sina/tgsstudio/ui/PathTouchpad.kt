@@ -1,6 +1,7 @@
 package ir.sina.tgsstudio.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +54,14 @@ internal fun PathTouchpad(state: EditorState, modifier: Modifier = Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (fa) "پنل لمسی مسیر" else "Path touchpad", color = StudioColors.TextPrimary, fontSize = 12.sp)
             Text(toolLabel, color = StudioColors.TextMuted, fontSize = 9.sp, maxLines = 1, modifier = Modifier.weight(1f).padding(start = 9.dp))
+            if (state.tool == Tool.NODE) {
+                val handleLabel = when (state.pathTouchHandleMode) {
+                    1 -> if (fa) "دسته خروجی" else "Out"
+                    2 -> if (fa) "دسته ورودی" else "In"
+                    else -> if (fa) "گره" else "Node"
+                }
+                Text(handleLabel, color = StudioColors.Accent, fontSize = 9.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { state.pathTouchHandleMode = (state.pathTouchHandleMode + 1) % 3 }.padding(horizontal = 6.dp, vertical = 3.dp))
+            }
         }
         Box(
             Modifier.fillMaxWidth().height(62.dp).clip(RoundedCornerShape(10.dp))
@@ -130,13 +139,17 @@ private fun moveSelectedPathNode(state: EditorState, dx: Double, dy: Double) {
     val index = state.nodeIndex
     if (index !in 0 until b.count) return
     val inverse = state.session.pathToDoc(ref).inverse() ?: return
-    val x = b.v[2 * index]
-    val y = b.v[2 * index + 1]
-    val docX = state.session.pathToDoc(ref).mapX(x, y)
-    val docY = state.session.pathToDoc(ref).mapY(x, y)
+    val isHandle = state.pathTouchHandleMode != 0
+    val isOut = state.pathTouchHandleMode == 1
+    val x = b.v[2 * index] + if (isHandle && isOut) b.outT[2 * index] else if (isHandle) b.inT[2 * index] else 0.0
+    val y = b.v[2 * index + 1] + if (isHandle && isOut) b.outT[2 * index + 1] else if (isHandle) b.inT[2 * index + 1] else 0.0
+    val matrix = state.session.pathToDoc(ref)
+    val docX = matrix.mapX(x, y)
+    val docY = matrix.mapY(x, y)
     val nextX = inverse.mapX(docX + dx, docY + dy)
     val nextY = inverse.mapY(docX + dx, docY + dy)
-    state.session.writePath(ref, PathOps.moveVertex(b, index, nextX, nextY))
+    val updated = if (isHandle) PathOps.moveHandle(b, index, isOut, nextX, nextY) else PathOps.moveVertex(b, index, nextX, nextY)
+    state.session.writePath(ref, updated)
     state.pathTouchCursor = Offset((state.pathTouchCursor.x + dx.toFloat()).coerceIn(0f, state.session.doc.width.toFloat()), (state.pathTouchCursor.y + dy.toFloat()).coerceIn(0f, state.session.doc.height.toFloat()))
     state.changed()
 }
@@ -154,7 +167,9 @@ private fun pathTouchTap(state: EditorState) {
                 val scale = sqrt(kotlin.math.abs(state.session.pathToDoc(ref).determinant)).coerceAtLeast(1e-6)
                 val hit = PathOps.hit(b, x, y, 18.0 / state.viewScale.coerceAtLeast(0.05f) / scale, state.nodeIndex)
                 state.nodeIndex = when (hit?.type) {
-                    PathOps.HitType.VERTEX, PathOps.HitType.IN_HANDLE, PathOps.HitType.OUT_HANDLE -> hit.index
+                    PathOps.HitType.VERTEX -> { state.pathTouchHandleMode = 0; hit.index }
+                    PathOps.HitType.OUT_HANDLE -> { state.pathTouchHandleMode = 1; hit.index }
+                    PathOps.HitType.IN_HANDLE -> { state.pathTouchHandleMode = 2; hit.index }
                     PathOps.HitType.SEGMENT -> {
                         if (state.session.structuralPathEdit(ref, "Add node") { PathOps.insert(it, hit.index, hit.t) }) hit.index + 1 else state.nodeIndex
                     }
