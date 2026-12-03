@@ -42,6 +42,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import ir.sina.tgsstudio.editor.Box
 import ir.sina.tgsstudio.editor.PathOps
+import ir.sina.tgsstudio.editor.Targets
 import ir.sina.tgsstudio.document.ShapeRef
 import ir.sina.tgsstudio.renderer.Affine
 import ir.sina.tgsstudio.renderer.Bezier
@@ -240,6 +241,20 @@ private fun DrawScope.drawOverlay(state: EditorState, box: Box?, density: Float)
         val top = Offset((tl.x + br.x) / 2, tl.y); val rot = Offset(top.x, top.y - 28f * density)
         drawLine(accent, top, rot, 1.5f * density)
         drawCircle(accent, 9f * density, rot); drawCircle(Color.White, 3f * density, rot)
+        val selected = state.session.selection.singleOrNull()
+        val selectedName = selected?.let { Targets.name(state.session.index, it) }?.takeIf { it.isNotBlank() }
+        if (selectedName != null) {
+            val labelPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE
+                textSize = 11f * density
+                typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            }
+            val labelWidth = labelPaint.measureText(selectedName).coerceAtMost(220f * density)
+            val labelLeft = tl.x.coerceIn(0f, (size.width - labelWidth - 14f * density).coerceAtLeast(0f))
+            val labelTop = (tl.y - 23f * density).coerceAtLeast(2f * density)
+            drawRoundRect(StudioColors.PanelRaised, Offset(labelLeft, labelTop), Size(labelWidth + 14f * density, 19f * density), CornerRadius(5f * density))
+            drawContext.canvas.nativeCanvas.drawText(selectedName, labelLeft + 7f * density, labelTop + 13.5f * density, labelPaint)
+        }
     }
     if (state.tool == Tool.SELECT) {
         val target = state.session.selection.singleOrNull()
