@@ -64,7 +64,7 @@ internal fun PathTouchpad(state: EditorState, modifier: Modifier = Modifier) {
             }
         }
         Box(
-            Modifier.fillMaxWidth().height(62.dp).clip(RoundedCornerShape(10.dp))
+            Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(10.dp))
                 .background(StudioColors.PanelRaised)
                 .pointerInput(state.tool, state.pathTouchSensitivity, state.nodeIndex) {
                     var movingNode = false
