@@ -216,6 +216,8 @@ private fun EffectMotionPreview(effect: EffectKind, rasterMode: RasterExtrudeMod
         var alpha = 1f
         var dx = 0f
         var dy = 0f
+        var extrusionX = 1.8f
+        var extrusionY = 1.5f
         var angle = 0f
         when (effect) {
             EffectKind.FADE_IN -> alpha = phase
@@ -243,9 +245,11 @@ private fun EffectMotionPreview(effect: EffectKind, rasterMode: RasterExtrudeMod
             EffectKind.FLIP -> scale = maxOf(0.08f, abs(cos(phase * 6.28318f)))
             EffectKind.ZOOM_POP -> { scale = if (phase < 0.28f) 0.45f + phase * 2.2f else 1f; alpha = phase.coerceIn(0.1f, 1f) }
             EffectKind.FAKE_3D -> {
-                scaleX = 0.35f + abs(cos(phase * 6.28318f)) * 0.65f
-                scaleY = 0.45f + abs(cos(phase * 3.14159f)) * 0.55f
-                angle = phase * 360f + sin(phase * 25.13f) * 8f
+                val theta = phase * 6.28318f
+                scaleX = maxOf(0.08f, abs(cos(theta)))
+                scaleY = maxOf(0.08f, abs(cos(phase * 3.14159f)))
+                extrusionX = sin(theta) * 12f
+                extrusionY = 1.5f
             }
             EffectKind.RASTER_EXTRUDE -> when (rasterMode) {
                 RasterExtrudeMode.STANDARD -> {
@@ -264,17 +268,24 @@ private fun EffectMotionPreview(effect: EffectKind, rasterMode: RasterExtrudeMod
                     dy = (1f - phase) * size.height * 0.08f
                 }
                 RasterExtrudeMode.SPIN_360 -> {
-                    scaleX = maxOf(0.06f, abs(cos(phase * 6.28318f)))
+                    val theta = phase * 6.28318f
+                    scaleX = maxOf(0.08f, abs(cos(theta)))
+                    extrusionX = sin(theta) * 12f
+                    extrusionY = 1.5f
                 }
                 RasterExtrudeMode.TRANSITION_IN_SPIN -> {
-                    scaleX = cos(phase * 6.28318f)
-                    angle = -360f * (1f - phase)
+                    val theta = 6.28318f * (1f - phase)
+                    scaleX = maxOf(0.08f, abs(cos(theta)))
+                    extrusionX = sin(theta) * 12f
+                    extrusionY = 1.5f
                     alpha = phase
                 }
                 RasterExtrudeMode.TRANSITION_IN_TUMBLE -> {
-                    scaleX = cos(phase * 6.28318f)
-                    scaleY = cos(phase * 4.71239f)
-                    angle = 180f * (1f - phase)
+                    val theta = 3.14159f * (1f - phase)
+                    scaleX = 1f
+                    scaleY = maxOf(0.08f, abs(cos(theta)))
+                    extrusionX = 1.5f
+                    extrusionY = sin(theta) * 12f
                     alpha = phase
                 }
             }
@@ -291,7 +302,7 @@ private fun EffectMotionPreview(effect: EffectKind, rasterMode: RasterExtrudeMod
         if (effect == EffectKind.FAKE_3D || effect == EffectKind.RASTER_EXTRUDE) {
             for (i in 6 downTo 1) drawRoundRect(
                 color = StudioColors.Accent.copy(alpha = 0.16f + i * 0.035f),
-                topLeft = Offset(left + i * 1.8f, top + i * 1.5f), size = Size(w, h),
+                topLeft = Offset(left + i * extrusionX, top + i * extrusionY), size = Size(w, h),
                 cornerRadius = CornerRadius(6f, 6f),
             )
         }
