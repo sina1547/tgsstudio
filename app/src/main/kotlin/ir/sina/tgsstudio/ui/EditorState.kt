@@ -41,6 +41,7 @@ class EditorState(val projectId: String, var projectName: String, val session: E
         set(value) {
             currentTool = value
             if (value != Tool.SELECT) gradientEditTarget = null
+            if (value != Tool.LINE) pathTouchLineStart = null
         }
     var gradientEditTarget by mutableStateOf<Target?>(null)
     fun syncGradientEditingSelection() {
