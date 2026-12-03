@@ -349,8 +349,14 @@ class EffectsTest {
                     near(0.0, PropEval.number(sourceOpacity, 0.0, 100.0), 1e-6)
                     near(100.0, PropEval.number(sourceOpacity, 179.0, 100.0), 1e-6)
                 }
-                RasterExtrudeMode.SPIN_360 ->
+                RasterExtrudeMode.SPIN_360 -> {
                     assertTrue(PropEval.values(scale, 89.5)!![0] < 0.0, "Spin 360 must pass through its back-facing phase")
+                    val depthParent = s.doc.layers.first { it.name == "Fx: Fake 3D Depth 1" }
+                    val depthPosition = depthParent.raw.obj("ks")!!.obj("p")!!
+                    val frontX = PropEval.values(depthPosition, 0.0)!![0]
+                    val edgeOnX = PropEval.values(depthPosition, 44.75)!![0]
+                    assertTrue(kotlin.math.abs(edgeOnX - frontX) > 30.0, "depth offset must remain visible at the edge-on angle")
+                }
                 RasterExtrudeMode.TRANSITION_IN_SPIN -> {
                     near(0.0, PropEval.number(rotation, 0.0, 0.0), 1e-6, "Y-axis spin is projected, not a flat Z rotation")
                     near(0.0, PropEval.number(rotation, 179.0, 0.0), 1e-6)
