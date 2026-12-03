@@ -34,7 +34,7 @@ object AnimatedProps {
     }
 
     private fun transformProps(block: JsonObj, owner: String, depth: Int, out: MutableList<PropEntry>) {
-        for (k in listOf("a", "p", "s", "r", "o")) block.obj(k)?.takeIf { it.has("k") }?.let { out += PropEntry(k, owner, depth, it, if (k == "r" || k == "o") PropKind.NUMBER else PropKind.VECTOR) }
+        for (k in listOf("a", "p", "s", "r", "rx", "ry", "rz", "sk", "sa", "o")) block.obj(k)?.takeIf { it.has("k") }?.let { out += PropEntry(k, owner, depth, it, if (k in setOf("r", "rx", "ry", "rz", "sk", "sa", "o")) PropKind.NUMBER else PropKind.VECTOR) }
     }
 
     private fun walk(items: List<JsonValue>, depth: Int, out: MutableList<PropEntry>) {
