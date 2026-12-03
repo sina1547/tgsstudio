@@ -593,55 +593,23 @@ class EditorSession(val doc: LottieDocument) {
 
     fun deleteSelection(): Boolean {
         if (selection.isEmpty()) return false
-        // Capture stable Lottie IDs before mutating arrays. Array indices shift after every deletion.
         val targets = selection.toList()
-        val selectedLayerIds = targets.filterIsInstance<LayerTarget>().mapNotNull { target ->
-            index.layerRaw(target.layer)?.int("ind")?.let { target.layer.scope to it }
-        }.toSet()
         edit("Delete selected") {
-            val shapeTargets = targets.filterIsInstance<ShapeTarget>()
-                .filterNot { target ->
-                    val id = index.layerRaw(target.layer)?.int("ind")
-                    id != null && (target.layer.scope to id) in selectedLayerIds
-                }
-                .sortedWith(Comparator { a, b ->
-                    val scopeOrder = (a.ref.layer.scope ?: "").compareTo(b.ref.layer.scope ?: "")
-                    if (scopeOrder != 0) scopeOrder
-                    else {
-                        val layerA = index.layerRaw(a.ref.layer)?.int("ind") ?: -1
-                        val layerB = index.layerRaw(b.ref.layer)?.int("ind") ?: -1
-                        val layerOrder = layerA.compareTo(layerB)
-                        if (layerOrder != 0) layerOrder
-                        else {
-                            val depthOrder = a.ref.path.size.compareTo(b.ref.path.size)
-                            if (depthOrder != 0) depthOrder
-                            else {
-                                var result = 0
-                                for (i in 0 until minOf(a.ref.path.size, b.ref.path.size)) {
-                                    result = a.ref.path[i].compareTo(b.ref.path[i])
-                                    if (result != 0) break
-                                }
-                                result
-                            }
-                        }
-                    }
-                }).asReversed()
-            shapeTargets.forEach { ShapeOps.delete(index, it.ref) }
+            // Delete nested shape selections deepest-first, then layers in descending array order.
+            targets.filterIsInstance<ShapeTarget>()
+                .filterNot { shape -> targets.filterIsInstance<LayerTarget>().any { it.layer == shape.layer } }
+                .sortedWith(compareBy<ShapeTarget>({ it.ref.layer.scope ?: "" }, { it.ref.layer.index }, { it.ref.path.size }, { it.ref.path.joinToString(",") }))
+                .asReversed()
+                .forEach { ShapeOps.delete(index, it.ref) }
 
-            // Resolve every selected layer again by its stable ID immediately before deletion.
-            selectedLayerIds.groupBy({ it.first }, { it.second }).forEach { (scope, ids) ->
-                val orderedIds = ids.distinct().sortedByDescending { id ->
-                    index.layerArray(scope)?.items?.indexOfFirst { (it as? JsonObj)?.int("ind") == id } ?: -1
+            targets.filterIsInstance<LayerTarget>()
+                .distinctBy { it.layer }
+                .sortedWith(compareBy<LayerTarget>({ it.layer.scope ?: "" }, { it.layer.index }))
+                .asReversed()
+                .forEach { target ->
+                    ParentOps.releaseChildren(index, target.layer, frame)
+                    LayerOps.delete(index, target.layer)
                 }
-                orderedIds.forEach { id ->
-                    val currentIndex = index.layerArray(scope)?.items?.indexOfFirst { (it as? JsonObj)?.int("ind") == id } ?: -1
-                    if (currentIndex >= 0) {
-                        val ref = LayerRef(scope, currentIndex)
-                        ParentOps.releaseChildren(index, ref, frame)
-                        LayerOps.delete(index, ref)
-                    }
-                }
-            }
         }
         select(emptyList())
         return true
