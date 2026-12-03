@@ -349,15 +349,24 @@ class EffectsTest {
                     near(0.0, PropEval.number(sourceOpacity, 0.0, 100.0), 1e-6)
                     near(100.0, PropEval.number(sourceOpacity, 179.0, 100.0), 1e-6)
                 }
-                RasterExtrudeMode.SPIN_360 ->
+                RasterExtrudeMode.SPIN_360 -> {
                     assertTrue(PropEval.values(scale, 89.5)!![0] < 0.0, "Spin 360 must pass through its back-facing phase")
+                    val depthParent = s.doc.layers.first { it.name == "Fx: Fake 3D Depth 1" }
+                    val depthPosition = depthParent.raw.obj("ks")!!.obj("p")!!
+                    val frontX = PropEval.values(depthPosition, 0.0)!![0]
+                    val edgeOnX = PropEval.values(depthPosition, 44.75)!![0]
+                    assertTrue(kotlin.math.abs(edgeOnX - frontX) > 30.0, "depth offset must remain visible at the edge-on angle")
+                }
                 RasterExtrudeMode.TRANSITION_IN_SPIN -> {
-                    near(-360.0, PropEval.number(rotation, 0.0, 0.0), 1e-6)
+                    near(0.0, PropEval.number(rotation, 0.0, 0.0), 1e-6, "Y-axis spin is projected, not a flat Z rotation")
                     near(0.0, PropEval.number(rotation, 179.0, 0.0), 1e-6)
+                    assertTrue(PropEval.values(scale, 89.5)!![0] < 0.0, "transition spin passes through its back-facing phase")
                 }
                 RasterExtrudeMode.TRANSITION_IN_TUMBLE -> {
-                    near(180.0, PropEval.number(rotation, 0.0, 0.0), 1e-6)
+                    near(0.0, PropEval.number(rotation, 0.0, 0.0), 1e-6, "X-axis tumble is projected, not a flat Z rotation")
                     near(0.0, PropEval.number(rotation, 179.0, 0.0), 1e-6)
+                    assertTrue(PropEval.values(scale, 0.0)!![1] < 0.0, "tumble starts inverted")
+                    assertTrue(PropEval.values(scale, 179.0)!![1] > 0.0, "tumble ends front-facing")
                 }
                 RasterExtrudeMode.STANDARD -> near(100.0, PropEval.values(scale, 179.0)!![0], 1e-3)
             }
@@ -376,6 +385,58 @@ class EffectsTest {
         }
     }
 
+
+    @Test fun rasterExtrudeWritesMaterialBackdropAndEffectBlendMode() {
+        val (s, _) = session()
+        val params = EffectParams(
+            startFrame = 0.0, durationFrames = 30.0,
+            rasterExtrudeMode = RasterExtrudeMode.SPIN_360,
+            depth = 36.0, depthLayers = 4.0,
+            effectBlendMode = 3,
+            fake3dBackgroundEnabled = true,
+            fake3dBackgroundColor = Rgba(0.02, 0.04, 0.08, 1.0),
+            fake3dBackgroundFade = Rgba(0.08, 0.25, 0.42, 1.0),
+            fake3dLightColor = Rgba(1.0, 0.8, 0.5, 1.0),
+            fake3dShadowColor = Rgba(0.01, 0.02, 0.03, 0.9),
+        )
+        val result = apply(s, EffectKind.RASTER_EXTRUDE, params)
+        assertEquals(1, result.applied)
+        val source = s.doc.layers.first { it.name == "box" }
+        assertEquals(3, source.raw.int("bm"))
+        val background = s.doc.layers.first { it.name == "Fx: Fake 3D Background" }
+        assertEquals(3, background.raw.int("bm"))
+        assertTrue(background.shapes.isNotEmpty())
+        val shadow = s.doc.layers.first { it.name == "Fx: Fake 3D Shadow Copy" }
+        assertEquals(1, shadow.raw.int("bm"), "cast shadow uses multiply compositing")
+        val bevel = s.doc.layers.first { it.name == "Fx: Fake 3D Bevel Light Copy" }
+        assertEquals(2, bevel.raw.int("bm"), "bevel highlight uses screen compositing")
+        val controller = s.doc.layers.first { it.name == "Fx: Fake 3D Controller" }
+        assertTrue(s.doc.layers.filter { it.name.startsWith("Fx: Fake 3D") && it.name != "Fx: Fake 3D Controller" }.all { it.parentIndex != null })
+        val controllerRow = s.doc.layers.indexOfFirst { it.name == "Fx: Fake 3D Controller" }
+        s.select(listOf(LayerTarget(LayerRef(null, controllerRow))))
+        assertNotNull(s.selectionBox(), "selecting an effect group outlines its rendered descendants")
+        val depthRow = s.doc.layers.indexOfFirst { it.name == "Fx: Fake 3D Depth 1" }
+        s.select(listOf(LayerTarget(LayerRef(null, depthRow))))
+        assertNotNull(s.selectionBox(), "selecting a nested depth subgroup outlines its copy")
+        clean(s)
+    }
+
+    @Test fun effectPresetRoundTripKeepsMaterialAndBlendSettings() {
+        val params = EffectParams(
+            effectBlendMode = 14,
+            fake3dBackgroundEnabled = true,
+            fake3dBackgroundColor = Rgba(0.1, 0.2, 0.3, 0.8),
+            fake3dBackgroundFade = Rgba(0.4, 0.5, 0.6, 0.9),
+            fake3dLightColor = Rgba(0.7, 0.8, 0.9, 1.0),
+            fake3dShadowColor = Rgba(0.01, 0.02, 0.03, 0.7),
+        )
+        val restored = EffectPresets.fromJson(EffectPresets.toJson(listOf(EffectPreset("Materials", EffectKind.FAKE_3D, params)))).single().params
+        assertEquals(14, restored.effectBlendMode)
+        assertTrue(restored.fake3dBackgroundEnabled)
+        near(0.3, restored.fake3dBackgroundColor.b, 1e-9)
+        near(0.7, restored.fake3dLightColor.r, 1e-9)
+        near(0.7, restored.fake3dShadowColor.a, 1e-9)
+    }
 
     @Test fun rasterExtrudeRemovalDeletesItsGeneratedSubtreeAndRestoresSourceOpacity() {
         val (s, _) = session()

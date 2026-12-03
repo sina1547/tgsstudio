@@ -8,6 +8,7 @@ import kotlin.test.*
 
 class SessionTest {
     private fun session() = EditorSession(Creator.blankDocument("t"))
+    private fun EditorSession.boxRefForDeleteTest() = LayerRef(null, doc.layers.indexOfFirst { it.name == "box" })
 
     @Test fun copyPasteLayerPropertiesPreservesAllMatchedKeyframesAndArtworkProperties() {
         val s = session()
@@ -95,6 +96,35 @@ class SessionTest {
         s.removeStroke(t); assertNull(s.strokeWidth(t))
         s.duplicateSelection(); assertEquals(2, s.doc.layers.size)
         s.deleteSelection(); assertEquals(1, s.doc.layers.size)
+    }
+
+    @Test fun deletingMultipleSelectedLayersUsesStableIdsAndIsUndoable() {
+        val s = session()
+        val a = s.addRect(80.0, 100.0, 30.0, 30.0)!!
+        val b = s.addRect(160.0, 100.0, 30.0, 30.0)!!
+        val c = s.addRect(240.0, 100.0, 30.0, 30.0)!!
+        s.select(s.doc.layers.indices.map { LayerTarget(LayerRef(null, it)) })
+        assertTrue(s.deleteSelection())
+        assertTrue(s.doc.layers.isEmpty(), "every selected layer must be deleted, not only the first selected row")
+        s.undo()
+        assertEquals(3, s.doc.layers.size, "undo restores the full selection")
+    }
+
+    @Test fun deletingAnEffectSourceAlsoRemovesItsGeneratedGroupButKeepsOtherLayers() {
+        val s = session()
+        val source = s.addRect(240.0, 160.0, 60.0, 40.0)!!
+        s.rename(source, "box")
+        s.addRect(80.0, 100.0, 30.0, 30.0)
+        val keepName = s.doc.layers.first().name
+        s.select(listOf(LayerTarget(s.boxRefForDeleteTest())))
+        val effect = s.applyEffect(EffectKind.RASTER_EXTRUDE, EffectParams(depthLayers = 3.0))
+        assertEquals(1, effect.applied)
+        s.select(listOf(LayerTarget(s.boxRefForDeleteTest())))
+        assertTrue(s.deleteSelection())
+        assertEquals(listOf(keepName), s.doc.layers.map { it.name }, "deleting the source removes its controller and generated children")
+        s.undo()
+        assertTrue(s.doc.layers.any { it.name == "Fx: Fake 3D Controller" })
+        assertTrue(s.doc.layers.any { it.name == "box" })
     }
 
     @Test fun nodeEditingFlowOnConvertedRectangle() {

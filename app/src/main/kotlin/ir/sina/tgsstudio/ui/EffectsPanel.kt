@@ -52,6 +52,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import ir.sina.tgsstudio.editor.EffectResult
+import ir.sina.tgsstudio.editor.Targets
 import ir.sina.tgsstudio.editor.RasterExtrudeMode
 import ir.sina.tgsstudio.renderer.Rgba
 
@@ -215,6 +216,8 @@ private fun EffectMotionPreview(effect: EffectKind, rasterMode: RasterExtrudeMod
         var alpha = 1f
         var dx = 0f
         var dy = 0f
+        var extrusionX = 1.8f
+        var extrusionY = 1.5f
         var angle = 0f
         when (effect) {
             EffectKind.FADE_IN -> alpha = phase
@@ -242,9 +245,11 @@ private fun EffectMotionPreview(effect: EffectKind, rasterMode: RasterExtrudeMod
             EffectKind.FLIP -> scale = maxOf(0.08f, abs(cos(phase * 6.28318f)))
             EffectKind.ZOOM_POP -> { scale = if (phase < 0.28f) 0.45f + phase * 2.2f else 1f; alpha = phase.coerceIn(0.1f, 1f) }
             EffectKind.FAKE_3D -> {
-                scaleX = 0.35f + abs(cos(phase * 6.28318f)) * 0.65f
-                scaleY = 0.45f + abs(cos(phase * 3.14159f)) * 0.55f
-                angle = phase * 360f + sin(phase * 25.13f) * 8f
+                val theta = phase * 6.28318f
+                scaleX = maxOf(0.08f, abs(cos(theta)))
+                scaleY = maxOf(0.08f, abs(cos(phase * 3.14159f)))
+                extrusionX = sin(theta) * 12f
+                extrusionY = 1.5f
             }
             EffectKind.RASTER_EXTRUDE -> when (rasterMode) {
                 RasterExtrudeMode.STANDARD -> {
@@ -263,17 +268,24 @@ private fun EffectMotionPreview(effect: EffectKind, rasterMode: RasterExtrudeMod
                     dy = (1f - phase) * size.height * 0.08f
                 }
                 RasterExtrudeMode.SPIN_360 -> {
-                    scaleX = maxOf(0.06f, abs(cos(phase * 6.28318f)))
+                    val theta = phase * 6.28318f
+                    scaleX = maxOf(0.08f, abs(cos(theta)))
+                    extrusionX = sin(theta) * 12f
+                    extrusionY = 1.5f
                 }
                 RasterExtrudeMode.TRANSITION_IN_SPIN -> {
-                    scaleX = cos(phase * 6.28318f)
-                    angle = -360f * (1f - phase)
+                    val theta = 6.28318f * (1f - phase)
+                    scaleX = maxOf(0.08f, abs(cos(theta)))
+                    extrusionX = sin(theta) * 12f
+                    extrusionY = 1.5f
                     alpha = phase
                 }
                 RasterExtrudeMode.TRANSITION_IN_TUMBLE -> {
-                    scaleX = cos(phase * 6.28318f)
-                    scaleY = cos(phase * 4.71239f)
-                    angle = 180f * (1f - phase)
+                    val theta = 3.14159f * (1f - phase)
+                    scaleX = 1f
+                    scaleY = maxOf(0.08f, abs(cos(theta)))
+                    extrusionX = 1.5f
+                    extrusionY = sin(theta) * 12f
                     alpha = phase
                 }
             }
@@ -290,7 +302,7 @@ private fun EffectMotionPreview(effect: EffectKind, rasterMode: RasterExtrudeMod
         if (effect == EffectKind.FAKE_3D || effect == EffectKind.RASTER_EXTRUDE) {
             for (i in 6 downTo 1) drawRoundRect(
                 color = StudioColors.Accent.copy(alpha = 0.16f + i * 0.035f),
-                topLeft = Offset(left + i * 1.8f, top + i * 1.5f), size = Size(w, h),
+                topLeft = Offset(left + i * extrusionX, top + i * extrusionY), size = Size(w, h),
                 cornerRadius = CornerRadius(6f, 6f),
             )
         }
@@ -341,6 +353,10 @@ fun EffectsPanel(state: EditorState) {
     var showEffectSettings by rememberSaveable { mutableStateOf(false) }
     var showInteriorColorPicker by remember { mutableStateOf(false) }
     var showInteriorFadePicker by remember { mutableStateOf(false) }
+    var showBackgroundColorPicker by remember { mutableStateOf(false) }
+    var showBackgroundFadePicker by remember { mutableStateOf(false) }
+    var showLightColorPicker by remember { mutableStateOf(false) }
+    var showShadowColorPicker by remember { mutableStateOf(false) }
     var browseMode by rememberSaveable { mutableStateOf("categories") }
     var categoryId by rememberSaveable { mutableStateOf("draw") }
     val catalogPrefs = remember { context.getSharedPreferences("effect_catalog", 0) }
@@ -544,6 +560,24 @@ fun EffectsPanel(state: EditorState) {
                             }
                         }
                     }
+                    Fake3DSection(tr("Materials · backdrop and lighting", "متریال · پس‌زمینه و نورپردازی")) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(tr("Enable 3D backdrop", "فعال‌سازی پس‌زمینه سه‌بعدی"), color = StudioColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                            Switch(params.fake3dBackgroundEnabled, { params = params.copy(fake3dBackgroundEnabled = it) }, colors = SwitchDefaults.colors(checkedTrackColor = StudioColors.Accent))
+                        }
+                        if (params.fake3dBackgroundEnabled) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                InteriorColorChip(tr("Backdrop", "پس‌زمینه"), params.fake3dBackgroundColor, Modifier.weight(1f)) { showBackgroundColorPicker = true }
+                                InteriorColorChip(tr("Backdrop fade", "گرادیان پس‌زمینه"), params.fake3dBackgroundFade, Modifier.weight(1f)) { showBackgroundFadePicker = true }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            InteriorColorChip(tr("Light color", "رنگ نور"), params.fake3dLightColor, Modifier.weight(1f)) { showLightColorPicker = true }
+                            InteriorColorChip(tr("Shadow color", "رنگ سایه"), params.fake3dShadowColor, Modifier.weight(1f)) { showShadowColorPicker = true }
+                        }
+                        val sourceName = selection.singleOrNull()?.let { Targets.name(state.session.index, it) } ?: tr("No source layer selected", "لایه منبع انتخاب نشده")
+                        Text(tr("3D source: $sourceName · select an SVG, vector or image layer before applying.", "منبع سه‌بعدی: $sourceName · پیش از اعمال، یک لایه SVG، وکتور یا تصویر انتخاب کنید."), color = StudioColors.TextMuted, fontSize = 10.sp)
+                    }
                     Fake3DSection(tr("Geometry · dimensions", "هندسه · ابعاد")) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Fake3DValueControl(tr("Width", "عرض"), params.fake3dWidth, 10f..300f, "%", Modifier.weight(1f)) { params = params.copy(fake3dWidth = it) }
@@ -570,30 +604,52 @@ fun EffectsPanel(state: EditorState) {
                         }
                     }
                     if (isLegacyFake3D || rasterMode in setOf(RasterExtrudeMode.STANDARD, RasterExtrudeMode.GENTLE_PERSPECTIVE, RasterExtrudeMode.PRINTER_3D)) {
-                        Fake3DSection(tr("Surface & lighting", "سطح و نورپردازی")) {
+                        Fake3DSection(tr("Surface geometry", "هندسه سطح")) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Fake3DValueControl(tr("Perspective", "پرسپکتیو"), params.perspective, 0f..25f, "%", Modifier.weight(1f)) { params = params.copy(perspective = it) }
                                 Fake3DValueControl(tr("Bevel", "لبه"), params.bevel, 0f..16f, " px", Modifier.weight(1f)) { params = params.copy(bevel = it) }
                             }
                         }
-                        Fake3DSection(tr("Lighting · source and intensity", "نورپردازی · منبع و شدت")) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Fake3DValueControl("X", params.fake3dLightSourceX, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceX = it) }
-                                Fake3DValueControl("Y", params.fake3dLightSourceY, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceY = it) }
-                                Fake3DValueControl("Z", params.fake3dLightSourceZ, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceZ = it) }
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Fake3DValueControl(tr("Intensity", "شدت نور"), params.lightIntensity, 0f..100f, "%", Modifier.weight(1f)) { params = params.copy(lightIntensity = it) }
-                                Fake3DValueControl(tr("Shadow", "سایه"), params.shadow, 0f..100f, "%", Modifier.weight(1f)) { params = params.copy(shadow = it) }
-                                Fake3DValueControl(tr("Depth copies", "کپی عمق"), params.depthLayers, 2f..8f, "", Modifier.weight(1f)) { params = params.copy(depthLayers = it.toInt().toDouble()) }
-                            }
+                    }
+                    Fake3DSection(tr("Lighting · source and intensity", "نورپردازی · منبع و شدت")) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Fake3DValueControl("X", params.fake3dLightSourceX, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceX = it) }
+                            Fake3DValueControl("Y", params.fake3dLightSourceY, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceY = it) }
+                            Fake3DValueControl("Z", params.fake3dLightSourceZ, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceZ = it) }
                         }
-                    } else {
-                        Fake3DSection(tr("Extrusion layers", "لایه‌های اکستروژن")) {
-                            Fake3DValueControl(tr("Depth copies", "کپی عمق"), params.depthLayers, 2f..8f, "", Modifier.fillMaxWidth()) { params = params.copy(depthLayers = it.toInt().toDouble()) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Fake3DValueControl(tr("Intensity", "شدت نور"), params.lightIntensity, 0f..100f, "%", Modifier.weight(1f)) { params = params.copy(lightIntensity = it) }
+                            Fake3DValueControl(tr("Shadow", "سایه"), params.shadow, 0f..100f, "%", Modifier.weight(1f)) { params = params.copy(shadow = it) }
+                            Fake3DValueControl(tr("Depth copies", "کپی عمق"), params.depthLayers, 2f..8f, "", Modifier.weight(1f)) { params = params.copy(depthLayers = it.toInt().toDouble()) }
                         }
                     }
                     Text(tr("Only controls used by this mode are shown; the original Fake 3D keeps its full control set.", "فقط کنترل‌های مؤثر بر این حالت نمایش داده می‌شوند؛ تمام تنظیمات Fake 3D اصلی حفظ شده‌اند."), color = StudioColors.TextMuted, fontSize = 10.sp)
+                }
+                Fake3DSection(tr("Effect blend mode", "حالت ترکیب افکت")) {
+                    Text(tr("Keep preserves the selected layer's current blend mode. Other modes are applied with the effect in the same undo step.", "حفظ یعنی حالت فعلی لایه تغییر نکند؛ سایر حالت‌ها همراه افکت و در همان مرحله واگرد اعمال می‌شوند."), color = StudioColors.TextMuted, fontSize = 10.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf(
+                            -1 to tr("Keep", "حفظ"),
+                            0 to tr("Normal", "عادی"),
+                            1 to tr("Multiply", "ضرب"),
+                            2 to tr("Screen", "اسکرین"),
+                            3 to tr("Overlay", "روهم"),
+                            4 to tr("Darken", "تیره"),
+                            5 to tr("Lighten", "روشن"),
+                            6 to tr("Dodge", "دوج"),
+                            7 to tr("Burn", "برن"),
+                            8 to tr("Hard Light", "نور سخت"),
+                            9 to tr("Soft Light", "نور نرم"),
+                            10 to tr("Difference", "تفاضل"),
+                            11 to tr("Exclusion", "حذف"),
+                            12 to tr("Hue", "فام"),
+                            13 to tr("Saturation", "اشباع"),
+                            14 to tr("Color", "رنگ"),
+                            15 to tr("Luminosity", "درخشندگی"),
+                        ).forEach { (mode, label) ->
+                            Chip(label, params.effectBlendMode == mode) { params = params.copy(effectBlendMode = mode) }
+                        }
+                    }
                 }
                 if (kind.periodic) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("Repeat until the end", "تکرار تا پایان"), color = StudioColors.TextPrimary, modifier = Modifier.weight(1f))
@@ -638,5 +694,9 @@ fun EffectsPanel(state: EditorState) {
     }
     if (showInteriorColorPicker) ColorPickerDialog(params.fake3dInteriorColor, { params = params.copy(fake3dInteriorColor = it) }, { showInteriorColorPicker = false })
     if (showInteriorFadePicker) ColorPickerDialog(params.fake3dInteriorFade, { params = params.copy(fake3dInteriorFade = it) }, { showInteriorFadePicker = false })
+    if (showBackgroundColorPicker) ColorPickerDialog(params.fake3dBackgroundColor, { params = params.copy(fake3dBackgroundColor = it) }, { showBackgroundColorPicker = false })
+    if (showBackgroundFadePicker) ColorPickerDialog(params.fake3dBackgroundFade, { params = params.copy(fake3dBackgroundFade = it) }, { showBackgroundFadePicker = false })
+    if (showLightColorPicker) ColorPickerDialog(params.fake3dLightColor, { params = params.copy(fake3dLightColor = it) }, { showLightColorPicker = false })
+    if (showShadowColorPicker) ColorPickerDialog(params.fake3dShadowColor, { params = params.copy(fake3dShadowColor = it) }, { showShadowColorPicker = false })
     if (naming) NameDialog(tr("Preset name", "نام پیش‌تنظیم"), kindLabel(kind), { n -> presets = presets + EffectPreset(n, kind, params.copy(startFrame = 0.0)); store.save(presets); naming = false }, { naming = false })
 }

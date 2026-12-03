@@ -198,9 +198,29 @@ class EditorSession(val doc: LottieDocument) {
     fun selectionBox(): Box? {
         val sc = scene()
         var box: Box? = null
-        for (t in selection) {
-            val b = when (t) { is LayerTarget -> Hit.bounds(sc, t.layer); is ShapeTarget -> Hit.bounds(sc, t.layer, t.ref.path) } ?: continue
-            box = box?.union(b) ?: b
+        fun include(bounds: Box?) { if (bounds != null) box = box?.union(bounds) ?: bounds }
+        for (target in selection) {
+            when (target) {
+                is ShapeTarget -> include(Hit.bounds(sc, target.ref.layer, target.ref.path))
+                is LayerTarget -> {
+                    val direct = Hit.bounds(sc, target.layer)
+                    if (direct != null) include(direct) else {
+                        // Null/group rows have no pixels of their own; outline the rendered bounds
+                        // of all descendants so selecting a subgroup is visible on the canvas.
+                        val rootId = index.layerRaw(target.layer)?.int("ind") ?: continue
+                        for ((arrayIndex, layer) in doc.layers.withIndex()) {
+                            var parentId = layer.parentIndex
+                            var depth = 0
+                            var descendant = false
+                            while (parentId != null && depth++ < 32) {
+                                if (parentId == rootId) { descendant = true; break }
+                                parentId = doc.layers.firstOrNull { it.index == parentId }?.parentIndex
+                            }
+                            if (descendant) include(Hit.bounds(sc, LayerRef(target.layer.scope, arrayIndex)))
+                        }
+                    }
+                }
+            }
         }
         return box
     }
@@ -593,14 +613,61 @@ class EditorSession(val doc: LottieDocument) {
 
     fun deleteSelection(): Boolean {
         if (selection.isEmpty()) return false
-        // delete deepest/last first so earlier refs stay valid
-        val targets = selection
-        edit("Delete") {
-            targets.filterIsInstance<ShapeTarget>().sortedWith(compareBy({ it.ref.layer.scope ?: "" }, { it.ref.layer.index }, { it.ref.path.size }, { it.ref.path.lastOrNull() ?: 0 })).asReversed()
-                .forEach { ShapeOps.delete(index, it.ref) }
-            targets.filterIsInstance<LayerTarget>().sortedWith(compareBy({ it.layer.scope ?: "" }, { it.layer.index })).asReversed().forEach { ParentOps.releaseChildren(index, it.layer, frame); LayerOps.delete(index, it.layer) }
+        val targets = selection.toList()
+        val layerRefsToDelete = LinkedHashMap<Pair<String?, Int>, LayerRef>()
+        targets.filterIsInstance<LayerTarget>().forEach { target ->
+            val raw = index.layerRaw(target.layer) ?: return@forEach
+            val id = raw.int("ind") ?: return@forEach
+            layerRefsToDelete[target.layer.scope to id] = target.layer
+
+            // Deleting an original effect source removes its full effect group. Deleting a
+            // selected Null/group removes its descendants; a generated leaf remains local.
+            val arr = index.layerArray(target.layer.scope)
+            val rawLayers = arr?.items?.filterIsInstance<JsonObj>().orEmpty()
+            val isNullGroup = raw.int("ty") == 3 && rawLayers.any { it.int("parent") == id }
+            val rootId = when {
+                isNullGroup -> id
+                !raw.string("nm").orEmpty().startsWith("Fx:") ->
+                    EffectEngine.effectNullsOf(index, target.layer).lastOrNull()?.let { index.layerRaw(it)?.int("ind") }
+                else -> null
+            }
+            if (rootId != null) {
+                rawLayers.forEachIndexed { arrayIndex, candidate ->
+                    val candidateId = candidate.int("ind") ?: return@forEachIndexed
+                    var parentId = candidate.int("parent")
+                    var depth = 0
+                    var belongsToGroup = candidateId == rootId
+                    while (!belongsToGroup && parentId != null && depth++ < 32) {
+                        if (parentId == rootId) belongsToGroup = true
+                        else parentId = rawLayers.firstOrNull { it.int("ind") == parentId }?.int("parent")
+                    }
+                    if (belongsToGroup) layerRefsToDelete[target.layer.scope to candidateId] = LayerRef(target.layer.scope, arrayIndex)
+                }
+            }
         }
-        select(emptyList()); return true
+        edit("Delete selected") {
+            // Delete nested shape selections deepest-first, then every selected/effect-owned layer in descending array order.
+            targets.filterIsInstance<ShapeTarget>()
+                .filterNot { shape -> targets.filterIsInstance<LayerTarget>().any { it.layer == shape.layer } }
+                .sortedWith(compareBy<ShapeTarget>({ it.ref.layer.scope ?: "" }, { it.ref.layer.index }, { it.ref.path.size }, { it.ref.path.joinToString(",") }))
+                .asReversed()
+                .forEach { ShapeOps.delete(index, it.ref) }
+
+            layerRefsToDelete.values
+                .distinctBy { it.scope to (index.layerRaw(it)?.int("ind") ?: -1) }
+                .sortedWith(compareBy<LayerRef>({ it.scope ?: "" }, { it.index }))
+                .asReversed()
+                .forEach { ref ->
+                    val current = index.layerArray(ref.scope)?.items?.getOrNull(ref.index) as? JsonObj
+                    if (current != null) {
+                        val currentRef = LayerRef(ref.scope, ref.index)
+                        ParentOps.releaseChildren(index, currentRef, frame)
+                        LayerOps.delete(index, currentRef)
+                    }
+                }
+        }
+        select(emptyList())
+        return true
     }
 
     /** Replaces vector artwork and keeps the destination layer's own properties. */

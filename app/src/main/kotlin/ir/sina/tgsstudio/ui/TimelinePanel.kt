@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -59,6 +60,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.sina.tgsstudio.document.LayerRef
+import ir.sina.tgsstudio.document.Layer
+import ir.sina.tgsstudio.document.LayerNode
 import ir.sina.tgsstudio.document.LayerType
 import ir.sina.tgsstudio.editor.Easing
 import ir.sina.tgsstudio.editor.LayerTarget
@@ -72,6 +75,53 @@ import kotlin.math.hypot
 
 private val LABEL_W = 128.dp
 private val ROW_H = 42.dp
+
+private data class TimelineLayerRow(
+    val ref: LayerRef,
+    val layer: Layer,
+    val depth: Int,
+    val hasChildren: Boolean,
+    val effectGroup: Boolean = false,
+)
+
+private fun timelineLayerRows(doc: ir.sina.tgsstudio.document.LottieDocument, expanded: Set<Int>, collapsed: Set<Int>): List<TimelineLayerRow> {
+    val indexById = doc.layers.mapIndexedNotNull { index, layer -> layer.index?.let { it to index } }.toMap()
+    val out = ArrayList<TimelineLayerRow>()
+    fun append(layer: Layer, depth: Int, hasChildren: Boolean, effectGroup: Boolean = false) {
+        val id = layer.index ?: return
+        val arrayIndex = indexById[id] ?: return
+        out += TimelineLayerRow(LayerRef(null, arrayIndex), layer, depth, hasChildren, effectGroup)
+    }
+    fun visit(node: LayerNode, depth: Int) {
+        val layer = node.layer
+        val id = layer.index ?: return
+        // Effect controllers are implementation details. Present their original artwork as the
+        // visible parent row and nest generated depth/shadow/bevel layers beneath that source row.
+        val sourceChild = if (layer.type == LayerType.NULL && layer.name.startsWith("Fx:"))
+            node.children.firstOrNull { !it.layer.name.startsWith("Fx:") && it.layer.type != LayerType.NULL }
+        else null
+        if (sourceChild != null) {
+            val generatedChildren = node.children.filterNot { it === sourceChild }
+            val sourceId = sourceChild.layer.index ?: return
+            append(sourceChild.layer, depth, generatedChildren.isNotEmpty(), effectGroup = true)
+            if (sourceId in expanded) generatedChildren.forEach { visit(it, depth + 1) }
+            return
+        }
+        // Collapse controller chains created when several effects are stacked on one source.
+        if (layer.type == LayerType.NULL && layer.name.startsWith("Fx:") && node.children.size == 1) {
+            val child = node.children.single()
+            if (child.layer.type == LayerType.NULL && child.layer.name.startsWith("Fx:")) {
+                visit(child, depth)
+                return
+            }
+        }
+        append(layer, depth, node.children.isNotEmpty())
+        val isExpanded = if (layer.name.startsWith("Fx:")) id in expanded else id !in collapsed
+        if (isExpanded) node.children.forEach { visit(it, depth + 1) }
+    }
+    LayerNode.build(doc.layers).forEach { visit(it, 0) }
+    return out
+}
 
 private fun timelineLayerLabel(doc: ir.sina.tgsstudio.document.LottieDocument, layer: ir.sina.tgsstudio.document.Layer, index: Int): String {
     val base = layer.name.ifBlank { "Layer ${index + 1}" }
@@ -199,26 +249,45 @@ fun TimelinePanel(state: EditorState) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp, scroll: androidx.compose.foundation.ScrollState, rows: List<PropEntry>, scope: String?) {
-    val layers = state.session.doc.layers
+    val tick = state.tick
     val doc = state.session.doc
+    val layerRows = remember(tick, state.expandedLayerGroups, state.collapsedLayerGroups) {
+        timelineLayerRows(doc, state.expandedLayerGroups, state.collapsedLayerGroups)
+    }
     val density = LocalDensity.current.density
     val ppf = state.timelinePxPerFrame
     val rulerPx = 28f * density
     val rowPx = 42f * density
-    val selectedIndex = state.session.selection.firstOrNull()?.layer?.takeIf { it.scope == null }?.index
-        ?: layers.lastIndex
-    val hasInlineProperties = selectedIndex in layers.indices && rows.isNotEmpty()
+    val selectedRef = state.session.selection.firstOrNull()?.layer?.takeIf { it.scope == null }
+    val selectedIndex = layerRows.indexOfFirst { it.ref == selectedRef }
+    val hasInlineProperties = selectedIndex >= 0 && rows.isNotEmpty()
     val propertyBlockDp = if (hasInlineProperties) 28.dp + ROW_H * rows.size else 0.dp
     val propertyBlockPx = with(LocalDensity.current) { propertyBlockDp.toPx() }
     val insertTopDp = 28.dp + 42.dp * (selectedIndex + 1)
     val insertTopPx = rulerPx + (selectedIndex + 1) * rowPx
-    fun selectLayer(index: Int) {
-        val target = LayerTarget(LayerRef(null, index))
+    fun selectLayer(ref: LayerRef, keepSelected: Boolean = false) {
+        val target = LayerTarget(ref)
+        val current = state.session.selection
         val next = if (state.multiSelect) {
-            if (target in state.session.selection) state.session.selection - target else state.session.selection + target
+            when {
+                target in current && keepSelected -> current
+                target in current -> current - target
+                else -> current + target
+            }
         } else listOf(target)
         state.act { select(next) }
     }
+    fun toggleExpanded(row: TimelineLayerRow) {
+        val id = row.layer.index ?: return
+        if (row.effectGroup || row.layer.name.startsWith("Fx:")) {
+            state.expandedLayerGroups = if (id in state.expandedLayerGroups) state.expandedLayerGroups - id else state.expandedLayerGroups + id
+        } else {
+            state.collapsedLayerGroups = if (id in state.collapsedLayerGroups) state.collapsedLayerGroups - id else state.collapsedLayerGroups + id
+        }
+        state.changed()
+    }
+    val deletedMessage = tr("All selected layers deleted · Undo restores them", "همه لایه‌های انتخابی حذف شدند · با واگرد برمی‌گردند")
+    val nothingSelectedMessage = tr("Nothing selected", "چیزی انتخاب نشده")
 
     Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
         Row(
@@ -228,7 +297,12 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
         ) {
             Icon(Ic.Layers, StudioColors.Accent, 18.dp)
             Text(tr("Layers", "لایه‌ها"), color = StudioColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.weight(1f))
-            Text("${layers.size}", color = StudioColors.TextMuted, fontSize = 10.sp)
+            Text("${layerRows.size}/${doc.layers.size}", color = StudioColors.TextMuted, fontSize = 10.sp)
+            SmallButton(if (state.multiSelect) tr("Multi ✓", "چندانتخاب ✓") else tr("Multi", "چندانتخاب"), { state.multiSelect = !state.multiSelect; state.changed() }, primary = state.multiSelect)
+            IconBtn(Ic.Trash, {
+                val deleted = state.act { deleteSelection() }
+                state.message = if (deleted) deletedMessage else nothingSelectedMessage
+            }, enabled = state.session.selection.isNotEmpty(), size = 30.dp, iconSize = 16.dp, tint = StudioColors.Danger)
             val selectedLayer = state.session.selection.singleOrNull()?.layer
             SmallButton(tr("Copy props", "کپی خواص"), {
                 val count = selectedLayer?.let { state.session.copyLayerProperties(it) } ?: 0
@@ -244,27 +318,29 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
         Row(Modifier.fillMaxWidth().heightIn(max = 168.dp).verticalScroll(rememberScrollState())) {
             Column(Modifier.width(LABEL_W).background(StudioColors.PanelRaised)) {
                 Box(Modifier.height(28.dp))
-                layers.forEachIndexed { index, layer ->
-                    val selected = state.session.selection.any { it.layer.scope == null && it.layer.index == index }
+                layerRows.forEachIndexed { index, row ->
+                    val layer = row.layer
+                    val ref = row.ref
+                    val selected = state.session.selection.any { it.layer == ref }
                     Row(
-                        Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 3.dp, vertical = 2.dp)
+                        Modifier.fillMaxWidth().height(42.dp).padding(start = (3 + row.depth * 12).dp, end = 3.dp, top = 2.dp, bottom = 2.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (selected) StudioColors.AccentSoft else StudioColors.PanelHigh.copy(alpha = 0.45f))
-                            .combinedClickable(onClick = { selectLayer(index) }, onLongClick = { selectLayer(index) })
+                            .combinedClickable(onClick = { selectLayer(ref) }, onLongClick = { state.multiSelect = true; selectLayer(ref, keepSelected = true) })
                             .padding(horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconBtn(
                             if (layer.hidden) Ic.EyeOff else Ic.Eye,
-                            { state.setLayerVisibility(LayerTarget(LayerRef(null, index)), !layer.hidden) },
+                            { state.setLayerVisibility(LayerTarget(ref), !layer.hidden) },
                             size = 30.dp,
                             iconSize = 17.dp,
                             tint = StudioColors.TextMuted,
                         )
-                        val solo = LayerRef(null, index) in state.session.soloLayers
+                        val solo = ref in state.session.soloLayers
                         IconBtn(
                             Ic.Solo,
-                            { state.act { toggleSolo(LayerRef(null, index)) } },
+                            { state.act { toggleSolo(ref) } },
                             size = 24.dp,
                             iconSize = 15.dp,
                             tint = if (solo) StudioColors.Accent else StudioColors.TextMuted,
@@ -273,6 +349,13 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                             Modifier.padding(start = 2.dp, end = 5.dp).width(4.dp).height(20.dp)
                                 .clip(RoundedCornerShape(3.dp)).background(layerTrackColor(index))
                         )
+                        if (row.hasChildren) {
+                            val id = layer.index
+                            val expanded = id != null && (if (row.effectGroup || layer.name.startsWith("Fx:")) id in state.expandedLayerGroups else id !in state.collapsedLayerGroups)
+                            SmallButton(if (expanded) "⌄" else "›", { toggleExpanded(row) }, modifier = Modifier.width(20.dp))
+                        } else {
+                            Spacer(Modifier.width(20.dp))
+                        }
                         Icon(
                             timelineLayerIcon(doc, layer),
                             if (selected) StudioColors.Accent else StudioColors.TextMuted,
@@ -339,7 +422,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                 }
             ) {
                 Canvas(
-                    Modifier.width(widthDp).height((28 + 42 * layers.size).dp + propertyBlockDp).background(StudioColors.Panel)
+                    Modifier.width(widthDp).height((28 + 42 * layerRows.size).dp + propertyBlockDp).background(StudioColors.Panel)
                         .pointerInput(ppf, selectedIndex, propertyBlockPx) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -360,9 +443,10 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                                     }
                                     val mappedY = if (hasInlineProperties && down.position.y >= insertTopPx + propertyBlockPx) down.position.y - propertyBlockPx else down.position.y
                                     val row = ((mappedY - rulerPx) / rowPx).toInt()
-                                    if (row in state.session.doc.layers.indices) {
-                                        val layer = state.session.doc.layers[row]
-                                        val ref = LayerRef(null, row)
+                                    if (row in layerRows.indices) {
+                                        val layerRow = layerRows[row]
+                                        val layer = layerRow.layer
+                                        val ref = layerRow.ref
                                         val timing = state.session.layerTiming(ref)
                                         val xIn = ((layer.inPoint - doc.inPoint) * ppf).toFloat()
                                         val xOut = ((layer.outPoint - doc.inPoint) * ppf).toFloat()
@@ -393,7 +477,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                                             state.session.endGesture()
                                             if (changed) state.changed()
                                         } else {
-                                            selectLayer(row)
+                                            selectLayer(ref)
                                             val onClip = down.position.x >= xIn && down.position.x <= xOut
                                             if (timing != null && onClip) {
                                                 var gestureStarted = false
@@ -445,7 +529,9 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                         drawContext.canvas.nativeCanvas.drawText(f.toInt().toString(), x + 3f * density, rulerPx - 6f * density, textPaint(density))
                         f += step
                     }
-                    layers.forEachIndexed { index, layer ->
+                    layerRows.forEachIndexed { index, row ->
+                        val layer = row.layer
+                        val ref = row.ref
                         val top = rulerPx + index * rowPx + if (hasInlineProperties && index > selectedIndex) propertyBlockPx else 0f
                         if (index % 2 == 1) drawRect(StudioColors.PanelRaised.copy(alpha = 0.28f), Offset(0f, top), Size(size.width, rowPx))
                         drawLine(StudioColors.Divider, Offset(0f, top + rowPx), Offset(size.width, top + rowPx), 1f)
@@ -454,7 +540,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                         val x0 = (start * ppf).toFloat()
                         val x1 = (end * ppf).toFloat()
                         if (x1 > x0) {
-                            val selected = state.session.selection.any { it.layer.scope == null && it.layer.index == index }
+                            val selected = state.session.selection.any { it.layer == ref }
                             drawRoundRect(
                                 if (selected) layerTrackColor(index).copy(alpha = 0.95f) else layerTrackColor(index).copy(alpha = if (layer.hidden) 0.22f else 0.58f),
                                 Offset(x0, top + 6f * density),

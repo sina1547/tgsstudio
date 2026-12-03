@@ -71,6 +71,9 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     var panelHeightDp by mutableFloatStateOf(prefs.panelHeightDp)
     var previewMode by mutableStateOf(false)
     var multiSelect by mutableStateOf(false)
+    /** Timeline tree state: generated effect layers are collapsed under their controller by default. */
+    var expandedLayerGroups by mutableStateOf<Set<Int>>(emptySet())
+    var collapsedLayerGroups by mutableStateOf<Set<Int>>(emptySet())
     var message by mutableStateOf<String?>(null)
     var eyedropperActive by mutableStateOf(false)
     var eyedropperCallback by mutableStateOf<((Rgba) -> Unit)?>(null)
