@@ -139,6 +139,13 @@ data class EffectParams(
     val fake3dLightSourceY: Double = 100.0,
     val fake3dLightSourceZ: Double = 200.0,
     val rasterExtrudeMode: RasterExtrudeMode = RasterExtrudeMode.STANDARD,
+    /** Blend mode selected for the applied effect/source layer; -1 keeps the existing mode. */
+    val effectBlendMode: Int = -1,
+    val fake3dBackgroundEnabled: Boolean = false,
+    val fake3dBackgroundColor: Rgba = Rgba(0.035, 0.055, 0.09, 1.0),
+    val fake3dBackgroundFade: Rgba = Rgba(0.12, 0.28, 0.42, 1.0),
+    val fake3dLightColor: Rgba = Rgba(1.0, 0.92, 0.76, 1.0),
+    val fake3dShadowColor: Rgba = Rgba(0.015, 0.02, 0.035, 0.82),
 )
 
 enum class EffectNote { BLUR_UNSUPPORTED, SHORTENED_TO_TIMELINE, NOT_ENOUGH_TIME, NO_STROKE, NOT_A_SHAPE_LAYER, GLOW_ADDS_LAYERS, FAKE_3D_ADDS_LAYERS, FAKE_3D_INTERIOR_SHAPE_ONLY, NO_TARGET }
@@ -164,7 +171,13 @@ object EffectPresets {
             "fake3dPositionX" to jn(p.params.fake3dPositionX), "fake3dPositionY" to jn(p.params.fake3dPositionY), "fake3dPositionZ" to jn(p.params.fake3dPositionZ),
             "fake3dScaleX" to jn(p.params.fake3dScaleX), "fake3dScaleY" to jn(p.params.fake3dScaleY), "fake3dScaleZ" to jn(p.params.fake3dScaleZ),
             "fake3dLightSourceX" to jn(p.params.fake3dLightSourceX), "fake3dLightSourceY" to jn(p.params.fake3dLightSourceY), "fake3dLightSourceZ" to jn(p.params.fake3dLightSourceZ),
-            "rasterExtrudeMode" to str(p.params.rasterExtrudeMode.id))
+            "rasterExtrudeMode" to str(p.params.rasterExtrudeMode.id),
+            "effectBlendMode" to int(p.params.effectBlendMode),
+            "fake3dBackgroundEnabled" to ir.sina.tgsstudio.document.json.JsonBool(p.params.fake3dBackgroundEnabled),
+            "fake3dBackgroundColor" to obj("r" to jn(p.params.fake3dBackgroundColor.r), "g" to jn(p.params.fake3dBackgroundColor.g), "b" to jn(p.params.fake3dBackgroundColor.b), "a" to jn(p.params.fake3dBackgroundColor.a)),
+            "fake3dBackgroundFade" to obj("r" to jn(p.params.fake3dBackgroundFade.r), "g" to jn(p.params.fake3dBackgroundFade.g), "b" to jn(p.params.fake3dBackgroundFade.b), "a" to jn(p.params.fake3dBackgroundFade.a)),
+            "fake3dLightColor" to obj("r" to jn(p.params.fake3dLightColor.r), "g" to jn(p.params.fake3dLightColor.g), "b" to jn(p.params.fake3dLightColor.b), "a" to jn(p.params.fake3dLightColor.a)),
+            "fake3dShadowColor" to obj("r" to jn(p.params.fake3dShadowColor.r), "g" to jn(p.params.fake3dShadowColor.g), "b" to jn(p.params.fake3dShadowColor.b), "a" to jn(p.params.fake3dShadowColor.a)))
     }))
 
     fun fromJson(text: String): List<EffectPreset> = runCatching {
@@ -195,7 +208,13 @@ object EffectPresets {
                 fake3dLightSourceX = o.double("fake3dLightSourceX") ?: kotlin.math.cos(legacyLightRadians) * 100.0,
                 fake3dLightSourceY = o.double("fake3dLightSourceY") ?: kotlin.math.sin(legacyLightRadians) * 100.0,
                 fake3dLightSourceZ = o.double("fake3dLightSourceZ") ?: 200.0,
-                rasterExtrudeMode = RasterExtrudeMode.byId(o.string("rasterExtrudeMode") ?: "standard") ?: RasterExtrudeMode.STANDARD))
+                rasterExtrudeMode = RasterExtrudeMode.byId(o.string("rasterExtrudeMode") ?: "standard") ?: RasterExtrudeMode.STANDARD,
+                effectBlendMode = (o.int("effectBlendMode") ?: -1).coerceIn(-1, 15),
+                fake3dBackgroundEnabled = o.bool("fake3dBackgroundEnabled") ?: false,
+                fake3dBackgroundColor = o.obj("fake3dBackgroundColor")?.let { Rgba(it.double("r") ?: 0.035, it.double("g") ?: 0.055, it.double("b") ?: 0.09, it.double("a") ?: 1.0) } ?: Rgba(0.035, 0.055, 0.09, 1.0),
+                fake3dBackgroundFade = o.obj("fake3dBackgroundFade")?.let { Rgba(it.double("r") ?: 0.12, it.double("g") ?: 0.28, it.double("b") ?: 0.42, it.double("a") ?: 1.0) } ?: Rgba(0.12, 0.28, 0.42, 1.0),
+                fake3dLightColor = o.obj("fake3dLightColor")?.let { Rgba(it.double("r") ?: 1.0, it.double("g") ?: 0.92, it.double("b") ?: 0.76, it.double("a") ?: 1.0) } ?: Rgba(1.0, 0.92, 0.76, 1.0),
+                fake3dShadowColor = o.obj("fake3dShadowColor")?.let { Rgba(it.double("r") ?: 0.015, it.double("g") ?: 0.02, it.double("b") ?: 0.035, it.double("a") ?: 0.82) } ?: Rgba(0.015, 0.02, 0.035, 0.82)))
         }
     }.getOrDefault(emptyList())
 }
@@ -227,6 +246,7 @@ object EffectEngine {
             val ref = t.layer
             // Raster Extrude is an animation preset: derive its timing from the selected layer's own in/out points.
             val layerRaw = s.index.layerRaw(ref)
+            if (targetParamsBlendEnabled(p)) layerRaw?.putInt("bm", p.effectBlendMode.coerceIn(0, 15))
             val targetParams = if (kind == EffectKind.RASTER_EXTRUDE) {
                 val layerIn = layerRaw?.double("ip") ?: s.doc.inPoint
                 val layerOut = layerRaw?.double("op") ?: s.doc.outPoint
@@ -262,6 +282,7 @@ object EffectEngine {
 
     /** First frame, one-cycle length and cycle count after fitting into the timeline. */
     private class Timeline(val start: Double, val period: Double, val cycles: Int, val end: Double)
+    private fun targetParamsBlendEnabled(p: EffectParams) = p.effectBlendMode in 0..15
 
     private fun timelineFor(ip: Double, op: Double, p: EffectParams, kind: EffectKind, notes: MutableSet<EffectNote>): Timeline? {
         val last = op - 1
@@ -527,6 +548,7 @@ object EffectEngine {
             val g = src.deepCopy() as JsonObj
             g.putInt("ind", Creator.nextIndex(arr)); g.remove("td"); g.remove("tt")
             g.putString("nm", "${FX_PREFIX}Glow $label")
+            if (p.effectBlendMode in 0..15) g.putInt("bm", p.effectBlendMode)
             for (group in TrimOps.groupsOfLayer(g)) {
                 val items = group.arr("it") ?: continue
                 items.items.removeAll { it is JsonObj && it.string("ty") == "st" }
@@ -680,6 +702,19 @@ object EffectEngine {
             copy.remove("td")
             copy.remove("tt")
             copy.putInt("parent", parentId)
+            val materialBlend = when (label) { "Shadow" -> 1; "Bevel Light" -> 2; else -> p.effectBlendMode }
+            if (materialBlend in 0..15) copy.putInt("bm", materialBlend)
+            if (source.type == LayerType.SHAPE && label in setOf("Shadow", "Bevel Light", "Bevel Shade")) {
+                for (group in TrimOps.groupsOfLayer(copy)) {
+                    val items = group.arr("it") ?: continue
+                    val styleTypes = if (label == "Shadow") setOf("fl", "gf", "st", "gs") else setOf("fl", "gf")
+                    items.items.removeAll { it is JsonObj && it.string("ty") in styleTypes }
+                    val style = if (label == "Shadow") Creator.fill(p.fake3dShadowColor)
+                        else Creator.gradientFill(if (label == "Bevel Light") p.fake3dLightColor else p.fake3dShadowColor, p.fake3dInteriorFade)
+                    val trAt = items.items.indexOfFirst { it is JsonObj && it.string("ty") == "tr" }
+                    items.items.add(if (trAt >= 0) trAt else items.items.size, style)
+                }
+            }
             arr.items.add(insertAt++, copy)
 
             positionKeys(pks, px, py, listOf(
@@ -721,6 +756,20 @@ object EffectEngine {
         addCopy("Bevel Shade", nx, ny, (p.lightIntensity.coerceIn(0.0, 100.0) * lightFalloff * 0.16).coerceIn(0.0, 100.0), 100.0)
 
         // Soft cast shadow and two-stop Lottie gradient faces inset over the original shape.
+        if (p.fake3dBackgroundEnabled && bounds != null) {
+            val bgWidth = (bounds.maxX - bounds.minX + depth * 2.0 + 48.0).coerceIn(16.0, s.doc.width * 2.0)
+            val bgHeight = (bounds.maxY - bounds.minY + depth * 2.0 + 48.0).coerceIn(16.0, s.doc.height * 2.0)
+            val background = Creator.shapeLayer(
+                s.doc, arr, "${FX_PREFIX}Fake 3D Background",
+                bounds.centerX, bounds.centerY,
+                Creator.group("3D Backdrop", Creator.rectItem(bgWidth, bgHeight, 12.0), Creator.gradientFill(p.fake3dBackgroundColor, p.fake3dBackgroundFade)),
+            )
+            background.putInt("parent", controllerId)
+            if (p.effectBlendMode in 0..15) background.putInt("bm", p.effectBlendMode)
+            arr.items.add(insertAt++, background)
+            inserted++
+        }
+
         if (source.type == LayerType.SHAPE) {
             fun addInteriorFace(label: String, scalePercent: Double) {
                 val faceParent = Creator.nullLayer(s.doc, arr, "${FX_PREFIX}Fake 3D Interior $label")
