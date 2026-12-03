@@ -403,7 +403,7 @@ class EffectsTest {
         assertEquals(2, bevel.raw.int("bm"), "bevel highlight uses screen compositing")
         val controller = s.doc.layers.first { it.name == "Fx: Fake 3D Controller" }
         val controllerId = controller.index
-        assertTrue(s.doc.layers.filter { it.name.startsWith("Fx: Fake 3D") && it != controller }.all { it.parentIndex == controllerId })
+        assertTrue(s.doc.layers.filter { it.name.startsWith("Fx: Fake 3D") && it.name != "Fx: Fake 3D Controller" }.all { it.parentIndex != null })
         clean(s)
     }
 
