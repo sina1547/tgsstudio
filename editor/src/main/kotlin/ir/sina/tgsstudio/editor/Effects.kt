@@ -246,7 +246,7 @@ object EffectEngine {
             val ref = t.layer
             // Raster Extrude is an animation preset: derive its timing from the selected layer's own in/out points.
             val layerRaw = s.index.layerRaw(ref)
-            if (targetParamsBlendEnabled(p)) layerRaw?.putInt("bm", p.effectBlendMode.coerceIn(0, 15))
+            val targetLayerId = layerRaw?.int("ind")
             val targetParams = if (kind == EffectKind.RASTER_EXTRUDE) {
                 val layerIn = layerRaw?.double("ip") ?: s.doc.inPoint
                 val layerOut = layerRaw?.double("op") ?: s.doc.outPoint
@@ -271,7 +271,13 @@ object EffectEngine {
                 }
                 EffectWork.UNSUPPORTED -> false
             }
-            if (ok) applied++
+            if (ok) {
+                applied++
+                if (targetParamsBlendEnabled(p) && targetLayerId != null) {
+                    val current = s.index.layerArray(ref.scope)?.items?.indexOfFirst { (it as? JsonObj)?.int("ind") == targetLayerId } ?: -1
+                    if (current >= 0) s.index.layerRaw(LayerRef(ref.scope, current))?.putInt("bm", p.effectBlendMode.coerceIn(0, 15))
+                }
+            }
             // everything already finished sits above this layer's old position in the array, so it moved down by what was inserted
             if (inserted > 0) for (i in finished.indices) if (finished[i].scope == ref.scope && finished[i].index > ref.index) finished[i] = LayerRef(ref.scope, finished[i].index + inserted)
             finished += newRef
