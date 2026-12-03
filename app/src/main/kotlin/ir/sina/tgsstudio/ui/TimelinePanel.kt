@@ -102,8 +102,9 @@ private fun timelineLayerRows(doc: ir.sina.tgsstudio.document.LottieDocument, ex
         else null
         if (sourceChild != null) {
             val generatedChildren = node.children.filterNot { it === sourceChild }
+            val sourceId = sourceChild.layer.index ?: return
             append(sourceChild.layer, depth, generatedChildren.isNotEmpty(), effectGroup = true)
-            if (id in expanded) generatedChildren.forEach { visit(it, depth + 1) }
+            if (sourceId in expanded) generatedChildren.forEach { visit(it, depth + 1) }
             return
         }
         append(layer, depth, node.children.isNotEmpty())
