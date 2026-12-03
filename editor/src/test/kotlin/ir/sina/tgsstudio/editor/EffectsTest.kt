@@ -340,6 +340,26 @@ class EffectsTest {
             assertTrue(KeyframeOps.times(rotation).size >= 2, "${mode.id} rotation keys")
             assertEquals(0.0, KeyframeOps.times(scale).first(), 1e-6, "${mode.id} starts at layer in-point")
             assertTrue(KeyframeOps.times(scale).last() >= 178.0, "${mode.id} fills layer duration")
+            when (mode) {
+                RasterExtrudeMode.GENTLE_PERSPECTIVE ->
+                    near(kotlin.math.cos(Math.toRadians(12.0)) * 100.0, PropEval.values(scale, 179.0)!![0], 1e-3)
+                RasterExtrudeMode.PRINTER_3D -> {
+                    val opacity = controller.raw.obj("ks")!!.obj("o")!!
+                    near(0.0, PropEval.number(opacity, 0.0, 100.0), 1e-6)
+                    near(100.0, PropEval.number(opacity, 179.0, 100.0), 1e-6)
+                }
+                RasterExtrudeMode.SPIN_360 ->
+                    assertTrue(PropEval.values(scale, 89.5)!![0] < 0.0, "Spin 360 must pass through its back-facing phase")
+                RasterExtrudeMode.TRANSITION_IN_SPIN -> {
+                    near(-360.0, PropEval.number(rotation, 0.0, 0.0), 1e-6)
+                    near(0.0, PropEval.number(rotation, 179.0, 0.0), 1e-6)
+                }
+                RasterExtrudeMode.TRANSITION_IN_TUMBLE -> {
+                    near(180.0, PropEval.number(rotation, 0.0, 0.0), 1e-6)
+                    near(0.0, PropEval.number(rotation, 179.0, 0.0), 1e-6)
+                }
+                RasterExtrudeMode.STANDARD -> near(100.0, PropEval.values(scale, 179.0)!![0], 1e-3)
+            }
             assertTrue(s.doc.layers.any { it.name == "Fx: Fake 3D Depth 1" })
             clean(s)
         }
