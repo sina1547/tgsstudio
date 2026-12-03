@@ -151,12 +151,19 @@ private fun noteText(state: EditorState, r: EffectResult): String? {
             EffectNote.NO_STROKE -> if (fa) "این شکل خط دور ندارد؛ برش مسیر روی خط دور دیده می‌شود." else "This shape has no stroke; Trim Paths is most visible on strokes."
             EffectNote.NOT_A_SHAPE_LAYER -> if (fa) "این افکت فقط روی لایهٔ شکل کار می‌کند." else "This effect only works on shape layers."
             EffectNote.GLOW_ADDS_LAYERS -> if (fa) "درخشش با دو لایهٔ اضافه ساخته شد (حجم فایل کمی بیشتر می‌شود)." else "Glow was built with two extra layers (the file gets a little bigger)."
-            EffectNote.FAKE_3D_ADDS_LAYERS -> if (fa) "Fake 3D با کپی‌های عمق، سایه، لبه و سطح داخلی ساخته شد؛ حجم فایل ممکن است بیشتر شود." else "Fake 3D uses editable depth, shadow, bevel and inset interior faces; file size may increase."
+            EffectNote.FAKE_3D_ADDS_LAYERS -> if (fa) "اکستروژن سه‌بعدی با لایه‌های عمق، سایه، لبه و سطح داخلی ساخته شد؛ حجم فایل ممکن است بیشتر شود." else "The 3D extrusion uses editable depth, shadow, bevel and inset-face layers; file size may increase."
             EffectNote.FAKE_3D_INTERIOR_SHAPE_ONLY -> if (fa) "گرادیان Interior فقط روی لایه‌های Shape اعمال می‌شود؛ بقیه بخش‌های Fake 3D همچنان فعال‌اند." else "The Interior gradient is supported on Shape layers; the remaining Fake 3D geometry is still applied."
             EffectNote.NO_TARGET -> if (fa) "اول یک لایه را انتخاب کنید." else "Select a layer first."
         }
     }
     return parts.joinToString(" ").ifEmpty { null }
+}
+
+private fun effectStartFrame(state: EditorState, kind: EffectKind, params: EffectParams): Double {
+    if (kind != EffectKind.RASTER_EXTRUDE) return params.startFrame
+    return state.session.selection.mapNotNull { target ->
+        state.session.index.layerRaw(target.layer)?.double("ip")
+    }.minOrNull() ?: params.startFrame
 }
 
 private fun startPreview(state: EditorState, kind: EffectKind, p: EffectParams) {
@@ -169,7 +176,7 @@ private fun startPreview(state: EditorState, kind: EffectKind, p: EffectParams) 
     if (r.applied == 0) { state.session.cancelGesture(); state.session.select(sel); state.message = noteText(state, r); state.changed(); return }
     state.fxPreviewing = true
     state.message = noteText(state, r)
-    state.seek(p.startFrame); state.loop = true; state.playing = true
+    state.seek(effectStartFrame(state, kind, p)); state.loop = true; state.playing = true
     state.changed()
 }
 
@@ -551,7 +558,7 @@ fun EffectsPanel(state: EditorState) {
                             val r = state.act { applyEffect(kind, params) }
                             if (r.applied > 0) rememberRecent(kind)
                             state.message = noteText(state, r) ?: (if (state.isFa) "افکت اعمال شد" else "Effect applied")
-                            if (r.applied > 0) { state.seek(params.startFrame); state.playing = true }
+                            if (r.applied > 0) { state.seek(effectStartFrame(state, kind, params)); state.playing = true }
                         }, primary = true, enabled = selection.isNotEmpty())
                         SmallButton(tr("Save preset", "ذخیره به‌عنوان پیش‌تنظیم"), { naming = true })
                     }
