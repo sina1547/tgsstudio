@@ -66,6 +66,54 @@ class EditorSession(val doc: LottieDocument) {
     private data class LayerClipboard(val scope: String?, val rootOffset: Int, val layers: List<JsonObj>)
     private var layerClipboard: LayerClipboard? = null
 
+    private data class PropertySlot(val key: String, val depth: Int, val kind: PropKind, val occurrence: Int)
+    private data class LayerPropertyValue(val slot: PropertySlot, val value: JsonObj)
+    private var layerPropertyClipboard: List<LayerPropertyValue> = emptyList()
+
+    private fun propertySlots(entries: List<PropEntry>): List<Pair<PropertySlot, PropEntry>> {
+        val counts = HashMap<Triple<String, Int, PropKind>, Int>()
+        return entries.map { entry ->
+            val base = Triple(entry.key, entry.depth, entry.kind)
+            val occurrence = counts[base] ?: 0
+            counts[base] = occurrence + 1
+            PropertySlot(entry.key, entry.depth, entry.kind, occurrence) to entry
+        }
+    }
+
+    /** Copies every exposed Lottie layer/shape property, including static values and complete keyframe curves. */
+    fun copyLayerProperties(ref: LayerRef): Int {
+        if (index.layerRaw(ref) == null) return 0
+        val entries = AnimatedProps.of(index, LayerTarget(ref))
+        if (entries.isEmpty()) return 0
+        layerPropertyClipboard = propertySlots(entries).map { (slot, entry) ->
+            LayerPropertyValue(slot, entry.prop.deepCopy() as JsonObj)
+        }
+        return layerPropertyClipboard.size
+    }
+
+    fun canPasteLayerProperties(ref: LayerRef): Boolean {
+        if (index.layerRaw(ref) == null || layerPropertyClipboard.isEmpty()) return false
+        val available = propertySlots(AnimatedProps.of(index, LayerTarget(ref))).map { it.first }.toSet()
+        return layerPropertyClipboard.any { it.slot in available }
+    }
+
+    /** Pastes matching property slots only; target layer identity, timing, parenting and artwork geometry remain intact. */
+    fun pasteLayerProperties(ref: LayerRef): Int {
+        if (index.layerRaw(ref) == null || layerPropertyClipboard.isEmpty()) return 0
+        val destination = propertySlots(AnimatedProps.of(index, LayerTarget(ref))).toMap()
+        val matches = layerPropertyClipboard.mapNotNull { source ->
+            destination[source.slot]?.let { target -> source.value to target.prop }
+        }
+        if (matches.isEmpty()) return 0
+        edit("Paste layer properties") {
+            matches.forEach { (source, target) ->
+                target.fields.clear()
+                source.fields.forEach { (key, value) -> target[key] = value.deepCopy() }
+            }
+        }
+        return matches.size
+    }
+
     /** Copies a layer together with every nested child layer in its parent hierarchy. */
     fun copyLayer(ref: LayerRef): Boolean {
         if (index.layerRaw(ref) == null) return false
@@ -1127,6 +1175,29 @@ class EditorSession(val doc: LottieDocument) {
     fun setEasing(p: PropEntry, i: Int, e: Easing) = edit("Easing") { KeyframeOps.setEasing(p.prop, i, e) }
     fun pasteKeyframe(p: PropEntry, kf: ir.sina.tgsstudio.document.json.JsonObj) = edit("Paste keyframe") { KeyframeOps.paste(p.prop, kf, frame) }
     fun valueAt(p: PropEntry): DoubleArray? = PropEval.values(p.prop, frame)
+
+    /** Removes a property's animation while preserving its evaluated value at the current document frame. */
+    fun clearPropertyAnimation(p: PropEntry, atFrame: Double, scope: String? = null): Boolean {
+        if (!p.isAnimated) return false
+        var cleared = false
+        edit("Remove property keyframes") {
+            val localFrame = Spaces.localFrame(index, scope, atFrame)
+            when (p.kind) {
+                PropKind.PATH -> {
+                    val path = PropEval.path(p.prop, localFrame) ?: return@edit
+                    p.prop["k"] = bezierJson(path)
+                }
+                else -> {
+                    val values = PropEval.values(p.prop, localFrame) ?: return@edit
+                    val old = p.prop["k"]
+                    p.prop["k"] = if (old is ir.sina.tgsstudio.document.json.JsonNum && values.size == 1) jn(values[0]) else jarr(values)
+                }
+            }
+            p.prop.putInt("a", 0)
+            cleared = true
+        }
+        return cleared
+    }
 
     fun setFrameRate(fps: Double) = edit("Frame rate") { doc.frameRate = fps.coerceIn(1.0, 120.0) }
 
