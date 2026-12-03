@@ -286,7 +286,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                     val ref = row.ref
                     val selected = state.session.selection.any { it.layer == ref }
                     Row(
-                        Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 3.dp, vertical = 2.dp)
+                        Modifier.fillMaxWidth().height(42.dp).padding(start = (3 + row.depth * 12).dp, end = 3.dp, top = 2.dp, bottom = 2.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (selected) StudioColors.AccentSoft else StudioColors.PanelHigh.copy(alpha = 0.45f))
                             .combinedClickable(onClick = { selectLayer(ref) }, onLongClick = { state.multiSelect = true; selectLayer(ref) })
@@ -330,7 +330,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                             color = if (selected) StudioColors.Accent else if (layer.hidden) StudioColors.TextMuted else StudioColors.TextPrimary,
                             fontSize = 11.sp,
                             maxLines = 1,
-                            modifier = Modifier.weight(1f).padding(start = (row.depth * 10).dp, end = 3.dp),
+                            modifier = Modifier.weight(1f).padding(end = 3.dp),
                         )
                     }
                     if (index == selectedIndex && rows.isNotEmpty()) {
