@@ -405,8 +405,13 @@ class EffectsTest {
         val bevel = s.doc.layers.first { it.name == "Fx: Fake 3D Bevel Light Copy" }
         assertEquals(2, bevel.raw.int("bm"), "bevel highlight uses screen compositing")
         val controller = s.doc.layers.first { it.name == "Fx: Fake 3D Controller" }
-        val controllerId = controller.index
         assertTrue(s.doc.layers.filter { it.name.startsWith("Fx: Fake 3D") && it.name != "Fx: Fake 3D Controller" }.all { it.parentIndex != null })
+        val controllerRow = s.doc.layers.indexOfFirst { it.name == "Fx: Fake 3D Controller" }
+        s.select(listOf(LayerTarget(LayerRef(null, controllerRow))))
+        assertNotNull(s.selectionBox(), "selecting an effect group outlines its rendered descendants")
+        val depthRow = s.doc.layers.indexOfFirst { it.name == "Fx: Fake 3D Depth 1" }
+        s.select(listOf(LayerTarget(LayerRef(null, depthRow))))
+        assertNotNull(s.selectionBox(), "selecting a nested depth subgroup outlines its copy")
         clean(s)
     }
 
