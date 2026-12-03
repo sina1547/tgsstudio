@@ -58,7 +58,7 @@ class EditorState(val projectId: String, var projectName: String, val session: E
         }
     }
     var toolsDrawerOpen by mutableStateOf(false)
-    var toolSettingsOpen by mutableStateOf(true)
+    var toolSettingsOpen by mutableStateOf(false)
     var toolSettingsOffset by mutableStateOf(Offset.Zero)
     var constrainShape by mutableStateOf(false)
     var drawFromCenter by mutableStateOf(false)
