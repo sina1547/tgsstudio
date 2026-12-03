@@ -270,8 +270,6 @@ object EffectEngine {
         val looping = kind.periodic && p.loop
         if (!looping && start + period > last) { period = Math.rint(last - start); notes += EffectNote.SHORTENED_TO_TIMELINE }
         if (period < 2.0) return null
-        if (!looping && start + period > last) { period = Math.rint(last - start); notes += EffectNote.SHORTENED_TO_TIMELINE }
-        if (period < 2.0) return null
         val available = last - start
         val cycles = if (looping) kotlin.math.ceil(available / period).toInt().coerceAtLeast(1) else 1
         return Timeline(start, period, cycles, if (looping) last else start + period)
