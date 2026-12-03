@@ -1192,9 +1192,16 @@ class EditorSession(val doc: LottieDocument) {
     fun effectNullsOf(layer: LayerRef): List<LayerRef> = EffectEngine.effectNullsOf(index, layer)
 
     fun removeEffectNull(nullRef: LayerRef): Boolean {
+        val sourceId = ParentOps.childrenOf(index, nullRef).firstNotNullOfOrNull { child ->
+            val raw = index.layerRaw(child) ?: return@firstNotNullOfOrNull null
+            if (raw.string("nm").orEmpty().startsWith(EffectEngine.FX_PREFIX)) null else raw.int("ind")
+        }
         var ok = false
         edit("Remove effect") { ok = EffectEngine.removeEffectNull(this, nullRef) }
-        select(emptyList())
+        val sourceIndex = if (ok && sourceId != null) {
+            index.layerArray(nullRef.scope)?.items?.indexOfFirst { (it as? JsonObj)?.int("ind") == sourceId } ?: -1
+        } else -1
+        if (sourceIndex >= 0) select(listOf(LayerTarget(LayerRef(nullRef.scope, sourceIndex)))) else select(emptyList())
         return ok
     }
 
