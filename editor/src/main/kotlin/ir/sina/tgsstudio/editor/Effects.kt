@@ -601,6 +601,13 @@ object EffectEngine {
         }
         val jellyWave = listOf(0.0, 1.0, -0.65, 0.28, 0.0)
         val tadaWave = listOf(0.0, 1.0, -0.72, 0.38, 0.0)
+        fun waveAt(progress: Double, values: List<Double>): Double {
+            val position = progress.coerceIn(0.0, 1.0) * (values.size - 1)
+            val lower = kotlin.math.floor(position).toInt().coerceIn(0, values.lastIndex)
+            val upper = (lower + 1).coerceAtMost(values.lastIndex)
+            val fraction = position - lower
+            return values[lower] + (values[upper] - values[lower]) * fraction
+        }
         val scaleFrames = sampleProgress.mapIndexed { i, progress ->
             val modeAngle = when (p.rasterExtrudeMode) {
                 RasterExtrudeMode.GENTLE_PERSPECTIVE -> Math.toRadians(12.0 * progress)
@@ -614,13 +621,13 @@ object EffectEngine {
             val baseY = (if (p.rasterExtrudeMode == RasterExtrudeMode.STANDARD || p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D)
                 100.0 + (projectedScaleY - 100.0) * progress else kotlin.math.cos(tumbleX) * 100.0) *
                 p.fake3dScaleY.coerceIn(10.0, 300.0) / 100.0 * cameraDepthScale
-            val jelly = if (p.fake3dJelly) jellyWave[i] * p.fake3dJellyStrength.coerceIn(0.0, 200.0) / 100.0 else 0.0
-            val tada = if (p.fake3dTada) abs(tadaWave[i]) * p.fake3dTadaStrength.coerceIn(0.0, 200.0) / 100.0 * 0.10 else 0.0
+            val jelly = if (p.fake3dJelly) waveAt(progress, jellyWave) * p.fake3dJellyStrength.coerceIn(0.0, 200.0) / 100.0 else 0.0
+            val tada = if (p.fake3dTada) abs(waveAt(progress, tadaWave)) * p.fake3dTadaStrength.coerceIn(0.0, 200.0) / 100.0 * 0.10 else 0.0
             Key(tl.start + tl.period * progress, scaleXY(baseX * (1.0 + jelly * 0.20 + tada), baseY * (1.0 - jelly * 0.14 + tada)), Easing.LINEAR)
         }
         scaleKeys(controllerKs, scaleFrames)
         val rotationFrames = sampleProgress.mapIndexed { i, progress ->
-            val tadaKick = if (p.fake3dTada) tadaWave[i] * 9.0 * p.fake3dTadaStrength.coerceIn(0.0, 200.0) / 100.0 else 0.0
+            val tadaKick = if (p.fake3dTada) waveAt(progress, tadaWave) * 9.0 * p.fake3dTadaStrength.coerceIn(0.0, 200.0) / 100.0 else 0.0
             val modeRotation = when (p.rasterExtrudeMode) {
                 RasterExtrudeMode.SPIN_360 -> 0.0
                 RasterExtrudeMode.TRANSITION_IN_SPIN -> -360.0 * (1.0 - progress)
