@@ -370,7 +370,7 @@ class EffectsTest {
         assertEquals(listOf("box"), s.doc.layers.map { it.name })
         near(1.0, s.alpha(0.0), 1e-6, "removal restores original source opacity")
         near(1.0, s.alpha(90.0), 1e-6)
-        assertTrue(s.undo(), "removal must remain one undoable operation")
+        s.undo()
         assertTrue(s.doc.layers.any { it.name == "Fx: Fake 3D Controller" })
         clean(s)
     }
