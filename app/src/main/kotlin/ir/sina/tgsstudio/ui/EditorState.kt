@@ -13,6 +13,9 @@ import ir.sina.tgsstudio.editor.EditorSession
 import ir.sina.tgsstudio.renderer.Bezier
 import ir.sina.tgsstudio.renderer.Rgba
 import ir.sina.tgsstudio.editor.Target
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 enum class Tool { SELECT, HAND, PEN, NODE, ADD_NODE, DELETE_NODE, SMOOTH_NODE, CORNER_NODE, LINE, RECT, ELLIPSE, STAR, POLYGON, ARC, SPIRAL, DRAW, ERASE }
 enum class Workspace { DESIGN, ANIMATION, ADVANCED }
@@ -40,9 +43,13 @@ class EditorState(val projectId: String, var projectName: String, val session: E
         get() = currentTool
         set(value) {
             currentTool = value
+            toolSettingsOpen = true
             if (value != Tool.SELECT) gradientEditTarget = null
             if (value != Tool.LINE) pathTouchLineStart = null
             if (value in PATH_TOUCHPAD_TOOLS) updatePanel(PanelTab.PROPERTIES)
+            if (value in setOf(Tool.LINE, Tool.RECT, Tool.ELLIPSE, Tool.STAR, Tool.POLYGON, Tool.ARC, Tool.SPIRAL)) {
+                createDefaultToolObject(value)
+            }
         }
     var gradientEditTarget by mutableStateOf<Target?>(null)
     fun syncGradientEditingSelection() {
@@ -51,6 +58,8 @@ class EditorState(val projectId: String, var projectName: String, val session: E
         }
     }
     var toolsDrawerOpen by mutableStateOf(false)
+    var toolSettingsOpen by mutableStateOf(false)
+    var toolSettingsOffset by mutableStateOf(Offset.Zero)
     var constrainShape by mutableStateOf(false)
     var drawFromCenter by mutableStateOf(false)
     // Parametric shape defaults; each creation uses the current values.
@@ -60,6 +69,30 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     var arcDegrees by mutableIntStateOf(270)
     var spiralTurns by mutableIntStateOf(3)
     fun openToolsDrawer() { toolsDrawerOpen = true }
+
+    /** Create a centered starter object at half the composition width and height when a shape tool is activated. */
+    private fun createDefaultToolObject(value: Tool) {
+        val width = session.doc.width * 0.5
+        val height = session.doc.height * 0.5
+        val cx = session.doc.width / 2.0
+        val cy = session.doc.height / 2.0
+        val radius = minOf(width, height) / 2.0
+        act {
+            when (value) {
+                Tool.LINE -> addFreeform(
+                    Bezier(false, doubleArrayOf(cx - width / 2.0, cy - height / 2.0, cx + width / 2.0, cy + height / 2.0), DoubleArray(4), DoubleArray(4)),
+                    filled = false,
+                )
+                Tool.RECT -> addRect(cx, cy, width, height, roundness = rectRoundness.toDouble())
+                Tool.ELLIPSE -> addEllipse(cx, cy, width, height)
+                Tool.STAR -> addStar(cx, cy, radius, points = starPoints)
+                Tool.POLYGON -> addPolygon(cx, cy, radius, points = polygonSides)
+                Tool.ARC -> addFreeform(defaultParametricPath(cx, cy, radius, arcDegrees, 1, false), filled = false)
+                Tool.SPIRAL -> addFreeform(defaultParametricPath(cx, cy, radius, 360 * spiralTurns, spiralTurns, true), filled = false)
+                else -> Unit
+            }
+        }
+    }
     var showGrid by mutableStateOf(prefs.showGrid)
     var showRulers by mutableStateOf(prefs.showRulers)
     var snapToGrid by mutableStateOf(prefs.snapToGrid)
@@ -169,4 +202,20 @@ class EditorState(val projectId: String, var projectName: String, val session: E
             Workspace.ADVANCED -> { toolsDrawerOpen = false; updatePanel(PanelTab.EFFECTS) }
         }
     }
+}
+
+
+private fun defaultParametricPath(cx: Double, cy: Double, radius: Double, degrees: Int, turns: Int, spiral: Boolean): Bezier {
+    val samples = maxOf(24, degrees / 4).coerceAtMost(720)
+    val vertices = DoubleArray((samples + 1) * 2)
+    val incoming = DoubleArray(vertices.size)
+    val outgoing = DoubleArray(vertices.size)
+    for (i in 0..samples) {
+        val t = i.toDouble() / samples
+        val angle = (degrees * t - 90.0) * PI / 180.0
+        val r = if (spiral) radius * t else radius
+        vertices[2 * i] = cx + cos(angle) * r
+        vertices[2 * i + 1] = cy + sin(angle) * r
+    }
+    return Bezier(false, vertices, incoming, outgoing)
 }
