@@ -197,7 +197,7 @@ private fun Chip(text: String, selected: Boolean, enabled: Boolean = true, onCli
 }
 
 @Composable
-private fun EffectMotionPreview(effect: EffectKind) {
+private fun EffectMotionPreview(effect: EffectKind, rasterMode: RasterExtrudeMode = RasterExtrudeMode.STANDARD) {
     val transition = rememberInfiniteTransition(label = "effect-" + effect.id)
     val phase by transition.animateFloat(
         initialValue = 0f,
@@ -241,15 +241,47 @@ private fun EffectMotionPreview(effect: EffectKind) {
             EffectKind.ORBIT -> { dx = cos(phase * 6.28318f) * size.width * 0.12f; dy = sin(phase * 6.28318f) * size.height * 0.12f }
             EffectKind.FLIP -> scale = maxOf(0.08f, abs(cos(phase * 6.28318f)))
             EffectKind.ZOOM_POP -> { scale = if (phase < 0.28f) 0.45f + phase * 2.2f else 1f; alpha = phase.coerceIn(0.1f, 1f) }
-            EffectKind.FAKE_3D, EffectKind.RASTER_EXTRUDE -> {
+            EffectKind.FAKE_3D -> {
                 scaleX = 0.35f + abs(cos(phase * 6.28318f)) * 0.65f
                 scaleY = 0.45f + abs(cos(phase * 3.14159f)) * 0.55f
                 angle = phase * 360f + sin(phase * 25.13f) * 8f
             }
+            EffectKind.RASTER_EXTRUDE -> when (rasterMode) {
+                RasterExtrudeMode.STANDARD -> {
+                    scale = 0.92f + phase * 0.08f
+                    scaleX = 1f - 0.12f * phase
+                    angle = phase * 4f
+                }
+                RasterExtrudeMode.GENTLE_PERSPECTIVE -> {
+                    scaleX = 1f - phase * 0.045f
+                    scaleY = 1f - phase * 0.02f
+                    angle = phase * 12f
+                }
+                RasterExtrudeMode.PRINTER_3D -> {
+                    scale = 0.72f + phase * 0.28f
+                    alpha = phase
+                    dy = (1f - phase) * size.height * 0.08f
+                }
+                RasterExtrudeMode.SPIN_360 -> {
+                    scaleX = maxOf(0.06f, abs(cos(phase * 6.28318f)))
+                }
+                RasterExtrudeMode.TRANSITION_IN_SPIN -> {
+                    scaleX = cos(phase * 6.28318f)
+                    angle = -360f * (1f - phase)
+                    alpha = phase
+                }
+                RasterExtrudeMode.TRANSITION_IN_TUMBLE -> {
+                    scaleX = cos(phase * 6.28318f)
+                    scaleY = cos(phase * 4.71239f)
+                    angle = 180f * (1f - phase)
+                    alpha = phase
+                }
+            }
             EffectKind.DRAW_ON, EffectKind.DRAW_OFF, EffectKind.GLOW, EffectKind.BLUR -> Unit
         }
-        val w = 30f * scale * scaleX
-        val h = 19f * scale * scaleY
+        // Projected 3D flips can produce negative or zero scale; draw a positive, thin silhouette at edge-on poses.
+        val w = 30f * scale * maxOf(0.08f, abs(scaleX))
+        val h = 19f * scale * maxOf(0.08f, abs(scaleY))
         val left = cx - w / 2f + dx
         val top = cy - h / 2f + dy
         if (effect == EffectKind.GLOW) {
@@ -409,7 +441,7 @@ fun EffectsPanel(state: EditorState) {
                                             fontSize = 18.sp,
                                         )
                                     }
-                                    EffectMotionPreview(effect)
+                                    EffectMotionPreview(effect, if (effect == EffectKind.RASTER_EXTRUDE) params.rasterExtrudeMode else RasterExtrudeMode.STANDARD)
                                     Text(kindLabel(effect), color = if (effect.supported) StudioColors.TextPrimary else StudioColors.TextMuted, fontSize = 12.sp, maxLines = 2)
                                     if (!effect.supported) Text(tr("Not supported by TGS", "در TGS پشتیبانی نمی‌شود"), color = StudioColors.Warning, fontSize = 9.sp)
                                 }
