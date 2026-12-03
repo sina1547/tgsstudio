@@ -52,6 +52,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import ir.sina.tgsstudio.editor.EffectResult
+import ir.sina.tgsstudio.editor.Targets
 import ir.sina.tgsstudio.editor.RasterExtrudeMode
 import ir.sina.tgsstudio.renderer.Rgba
 
@@ -563,7 +564,8 @@ fun EffectsPanel(state: EditorState) {
                             InteriorColorChip(tr("Light color", "رنگ نور"), params.fake3dLightColor, Modifier.weight(1f)) { showLightColorPicker = true }
                             InteriorColorChip(tr("Shadow color", "رنگ سایه"), params.fake3dShadowColor, Modifier.weight(1f)) { showShadowColorPicker = true }
                         }
-                        Text(tr("The selected layer is the 3D source. SVG/vector artwork keeps its editable paths; image layers use the same depth, lighting blend and shadow stack.", "لایه انتخاب‌شده منبع سه‌بعدی است. مسیرهای SVG و وکتور قابل ویرایش می‌مانند و لایه‌های تصویری نیز از عمق، ترکیب نور و سایه استفاده می‌کنند."), color = StudioColors.TextMuted, fontSize = 10.sp)
+                        val sourceName = selection.singleOrNull()?.let { Targets.name(state.session.index, it) } ?: tr("No source layer selected", "لایه منبع انتخاب نشده")
+                        Text(tr("3D source: $sourceName · select an SVG, vector or image layer before applying.", "منبع سه‌بعدی: $sourceName · پیش از اعمال، یک لایه SVG، وکتور یا تصویر انتخاب کنید."), color = StudioColors.TextMuted, fontSize = 10.sp)
                     }
                     Fake3DSection(tr("Geometry · dimensions", "هندسه · ابعاد")) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
