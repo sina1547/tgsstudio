@@ -236,7 +236,10 @@ object EffectEngine {
             if (timeline == null) { notes += EffectNote.NOT_ENOUGH_TIME; continue }
             var newRef: LayerRef = ref; var inserted = 0
             val ok = when (kind.work) {
-                EffectWork.TRANSFORM -> { newRef = wrapWithNull(s, ref, kind, targetParams, timeline, notes) ?: ref; inserted = if (newRef != ref) 1 else 0; true }
+                EffectWork.TRANSFORM -> {
+                    val wrapped = wrapWithNull(s, ref, kind, targetParams, timeline, notes)
+                    if (wrapped == null) false else { newRef = wrapped; inserted = 1; true }
+                }
                 EffectWork.OPACITY -> { opacity(s, ref, kind, targetParams, timeline); true }
                 EffectWork.TRIM -> trim(s, ref, kind, timeline, notes)
                 EffectWork.GLOW -> glow(s, ref, targetParams, timeline, notes).also { if (it) inserted = 2 }
@@ -264,10 +267,14 @@ object EffectEngine {
         val last = op - 1
         val start = Math.rint(p.startFrame).coerceIn(ip, last)
         var period = max(2.0, Math.rint(p.durationFrames))
-        if (start + period > last) { period = Math.rint(last - start); notes += EffectNote.SHORTENED_TO_TIMELINE }
+        val looping = kind.periodic && p.loop
+        if (!looping && start + period > last) { period = Math.rint(last - start); notes += EffectNote.SHORTENED_TO_TIMELINE }
         if (period < 2.0) return null
-        val cycles = if (kind.periodic && p.loop) max(1, floor((last - start) / period).toInt()) else 1
-        return Timeline(start, period, cycles, start + period * cycles)
+        if (!looping && start + period > last) { period = Math.rint(last - start); notes += EffectNote.SHORTENED_TO_TIMELINE }
+        if (period < 2.0) return null
+        val available = last - start
+        val cycles = if (looping) kotlin.math.ceil(available / period).toInt().coerceAtLeast(1) else 1
+        return Timeline(start, period, cycles, if (looping) last else start + period)
     }
 
     // ---- transform effects: an identity-at-rest Null parent --------------------------------------------------
@@ -278,7 +285,7 @@ object EffectEngine {
         val frame = tl.start
         // pivot: the visual centre of the layer, expressed in the space the new null will live in (its parent's)
         val box = Hit.bounds(s.scene(frame), ref)
-        val parentToDoc = Spaces.parentToDoc(idx, LayerTarget(ref), s.frame)
+        val parentToDoc = Spaces.parentToDoc(idx, LayerTarget(ref), frame)
         val inv = parentToDoc.inverse() ?: return null
         val cxDoc: Double; val cyDoc: Double
         if (box != null) { cxDoc = box.centerX; cyDoc = box.centerY } else { cxDoc = parentToDoc.e; cyDoc = parentToDoc.f }
@@ -290,8 +297,8 @@ object EffectEngine {
         arr.items.add(ref.index, nullLayer)
         val nullRef = LayerRef(ref.scope, ref.index)
         val layerRef = LayerRef(ref.scope, ref.index + 1)
-        oldParent?.let { op -> ParentOps.setParent(idx, listOf(nullRef), LayerRef(op.scope, if (op.index >= ref.index) op.index + 1 else op.index), s.frame, keepPosition = false) }
-        ParentOps.setParent(idx, listOf(layerRef), nullRef, s.frame, keepPosition = true)
+        oldParent?.let { op -> ParentOps.setParent(idx, listOf(nullRef), LayerRef(op.scope, if (op.index >= ref.index) op.index + 1 else op.index), frame, keepPosition = false) }
+        ParentOps.setParent(idx, listOf(layerRef), nullRef, frame, keepPosition = true)
 
         val ks = nullLayer.obj("ks")!!
         val str = p.strength / 100.0
@@ -363,7 +370,12 @@ object EffectEngine {
             EffectKind.ROTATE -> {
                 val sign = if (p.direction == 0) -1.0 else 1.0
                 val sweep = p.rotationDegrees.coerceIn(0.0, 360.0)
-                rotationKeys(ks, (0..tl.cycles).map { k -> Key(tl.start + tl.period * k, doubleArrayOf(sign * sweep * k), Easing.LINEAR) })
+                val keys = ArrayList<Key>()
+                cycleWindows(tl).forEachIndexed { k, (t0, duration) ->
+                    if (k == 0) keys += Key(t0, doubleArrayOf(0.0), Easing.LINEAR)
+                    keys += Key(t0 + duration, doubleArrayOf(sign * sweep * (k + duration / tl.period)), Easing.LINEAR)
+                }
+                rotationKeys(ks, keys)
             }
             EffectKind.SHAKE -> positionKeys(ks, px, py, shake(tl, str, s.doc.frameRate, kind.id.hashCode() + tl.start.toInt()))
             EffectKind.BOUNCE -> {
@@ -389,9 +401,20 @@ object EffectEngine {
     private fun scaleXY(x: Double, y: Double) = doubleArrayOf(x, y, 100.0)
     private fun off(dx: Double, dy: Double) = doubleArrayOf(dx, dy)
 
+    private fun cycleWindows(tl: Timeline): List<Pair<Double, Double>> =
+        (0 until tl.cycles).mapNotNull { k ->
+            val start = tl.start + tl.period * k
+            val duration = (tl.end - start).coerceAtMost(tl.period)
+            if (duration < 1.0) null else start to duration
+        }
+
     private fun cycles(tl: Timeline, one: (Double, Double) -> List<Key>): List<Key> {
         val keys = ArrayList<Key>()
-        for (k in 0 until tl.cycles) { val c = one(tl.start + tl.period * k, tl.period); keys += if (k == 0) c else c.drop(1) }
+        for ((k, window) in cycleWindows(tl).withIndex()) {
+            val (start, duration) = window
+            val c = one(start, duration)
+            keys += if (k == 0) c else c.drop(1)
+        }
         return keys
     }
 
@@ -400,12 +423,11 @@ object EffectEngine {
         val rnd = java.util.Random(seed.toLong())
         val step = max(2.0, Math.rint(fps / 15.0))
         val keys = ArrayList<Key>()
-        for (k in 0 until tl.cycles) {
-            val t0 = tl.start + tl.period * k
+        for ((t0, duration) in cycleWindows(tl)) {
             keys += Key(t0, off(0.0, 0.0), Easing.LINEAR)
             var t = t0 + step; var i = 1
-            while (t < t0 + tl.period - 0.5) {
-                val decay = 1.0 - (t - t0) / tl.period
+            while (t < t0 + duration - 0.5) {
+                val decay = 1.0 - (t - t0) / duration
                 val amp = 14.0 * str * decay
                 val sign = if (i % 2 == 0) 1.0 else -1.0
                 keys += Key(t, off(sign * amp * (0.6 + 0.4 * rnd.nextDouble()), (rnd.nextDouble() - 0.5) * amp * 0.8), Easing.LINEAR)
@@ -451,7 +473,7 @@ object EffectEngine {
         val f: List<Pair<Double, Double>> = when (kind) {
             EffectKind.FADE_IN -> listOf(tl.start to 0.0, tl.end to 1.0)
             EffectKind.FADE_OUT -> listOf(tl.start to 1.0, tl.end to 0.0)
-            else -> (0 until tl.cycles).flatMap { k -> val t0 = tl.start + tl.period * k; listOf(t0 to 1.0, (t0 + tl.period / 2) to (1 - dip), (t0 + tl.period) to 1.0) }.distinctBy { it.first }
+            else -> cycleWindows(tl).flatMap { (t0, duration) -> listOf(t0 to 1.0, (t0 + duration / 2) to (1 - dip), (t0 + duration) to 1.0) }.distinctBy { it.first }
         }
         composeOpacity(o, f, if (kind == EffectKind.FADE_IN) easeOut else if (kind == EffectKind.FADE_OUT) easeIn else easeInOut)
     }
@@ -523,7 +545,7 @@ object EffectEngine {
                 val raw = arr.items[ref.index + 1 + k] as JsonObj
                 val ks = raw.obj("ks") ?: continue
                 val o = ks.obj("o") ?: staticProp(100.0).also { ks["o"] = it }
-                composeOpacity(o, (0 until tl.cycles).flatMap { c -> val t0 = tl.start + tl.period * c; listOf(t0 to 1.0, (t0 + tl.period / 2) to 0.4, (t0 + tl.period) to 1.0) }.distinctBy { it.first }, easeInOut)
+                composeOpacity(o, cycleWindows(tl).flatMap { (t0, duration) -> listOf(t0 to 1.0, (t0 + duration / 2) to 0.4, (t0 + duration) to 1.0) }.distinctBy { it.first }, easeInOut)
             }
         }
         return true
@@ -585,10 +607,11 @@ object EffectEngine {
         if (p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_SPIN ||
             p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_TUMBLE ||
             p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D) {
-            val sourceKs = source.raw.obj("ks") ?: Creator.defaultKs().also { source.raw["ks"] = it }
-            val sourceOpacity = sourceKs.obj("o") ?: staticProp(100.0).also { sourceKs["o"] = it }
+            // Fade the shared controller, not the source layer: removing the effect then restores
+            // the artwork's original opacity curve without needing hidden metadata in exported TGS.
+            val controllerOpacity = controllerKs.obj("o") ?: staticProp(100.0).also { controllerKs["o"] = it }
             val revealAt = if (p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D) 0.86 else 0.0
-            composeOpacity(sourceOpacity, listOf(tl.start to 0.0, (tl.start + tl.period * revealAt) to 0.0, tl.end to 1.0), easeOut)
+            composeOpacity(controllerOpacity, listOf(tl.start to 0.0, (tl.start + tl.period * revealAt) to 0.0, tl.end to 1.0), easeOut)
         }
         var insertAt = ref.index + 2
         var inserted = 1
@@ -750,11 +773,47 @@ object EffectEngine {
         return out
     }
 
-    /** Removes an effect Null; what it carried returns to its rest state. */
+    /** Removes an effect Null. Raster Extrude/Fake 3D controllers own a complete generated subtree. */
     fun removeEffectNull(s: EditorSession, nullRef: LayerRef): Boolean {
-        val l = s.index.layer(nullRef) ?: return false
-        if (l.type != LayerType.NULL || !l.name.startsWith(FX_PREFIX)) return false
-        val kids = ParentOps.childrenOf(s.index, nullRef); val up = ParentOps.parentOf(s.index, nullRef)
+        val layer = s.index.layer(nullRef) ?: return false
+        if (layer.type != LayerType.NULL || !layer.name.startsWith(FX_PREFIX)) return false
+
+        if (layer.name == "${FX_PREFIX}Fake 3D Controller") {
+            val scope = nullRef.scope
+            val arr = s.index.layerArray(scope) ?: return false
+            val controllerId = layer.raw.int("ind") ?: return false
+            val directChildren = ParentOps.childrenOf(s.index, nullRef)
+            val source = directChildren.firstOrNull { child ->
+                val childLayer = s.index.layer(child)
+                childLayer != null && !childLayer.name.startsWith("${FX_PREFIX}Fake 3D")
+            } ?: return false
+            val sourceId = s.index.layer(source)?.raw?.int("ind") ?: return false
+            val parent = ParentOps.parentOf(s.index, nullRef)
+
+            // The controller is identity at the effect's first frame. Detach the original artwork
+            // before removing generated depth, shadow, bevel and interior-face layers.
+            val detached = ParentOps.setParent(s.index, listOf(source), parent, s.frame, keepPosition = false)
+            if (detached.linked != 1) return false
+
+            val generatedIds = ParentOps.descendants(s.index, nullRef).mapNotNull { ref ->
+                val raw = s.index.layerRaw(ref) ?: return@mapNotNull null
+                val id = raw.int("ind") ?: return@mapNotNull null
+                val name = raw.string("nm").orEmpty()
+                if (id != sourceId && name.startsWith("${FX_PREFIX}Fake 3D")) id else null
+            }.distinct()
+
+            for (id in generatedIds) {
+                val current = arr.items.indexOfFirst { (it as? JsonObj)?.int("ind") == id }
+                if (current >= 0) LayerOps.delete(s.index, LayerRef(scope, current))
+            }
+            val controllerIndex = arr.items.indexOfFirst { (it as? JsonObj)?.int("ind") == controllerId }
+            if (controllerIndex < 0) return false
+            LayerOps.delete(s.index, LayerRef(scope, controllerIndex))
+            return true
+        }
+
+        val kids = ParentOps.childrenOf(s.index, nullRef)
+        val up = ParentOps.parentOf(s.index, nullRef)
         if (kids.isNotEmpty()) ParentOps.setParent(s.index, kids, up, s.frame, keepPosition = false)
         LayerOps.delete(s.index, nullRef)
         return true
