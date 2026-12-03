@@ -8,6 +8,7 @@ import kotlin.test.*
 
 class SessionTest {
     private fun session() = EditorSession(Creator.blankDocument("t"))
+    private fun EditorSession.boxRefForDeleteTest() = LayerRef(null, doc.layers.indexOfFirst { it.name == "box" })
 
     @Test fun copyPasteLayerPropertiesPreservesAllMatchedKeyframesAndArtworkProperties() {
         val s = session()
@@ -107,6 +108,20 @@ class SessionTest {
         assertTrue(s.doc.layers.isEmpty(), "every selected layer must be deleted, not only the first selected row")
         s.undo()
         assertEquals(3, s.doc.layers.size, "undo restores the full selection")
+    }
+
+    @Test fun deletingAnEffectSourceAlsoRemovesItsGeneratedGroupButKeepsOtherLayers() {
+        val s = session()
+        s.addRect(80.0, 100.0, 30.0, 30.0)
+        val keepName = s.doc.layers.first().name
+        val effect = s.applyEffect(EffectKind.RASTER_EXTRUDE, EffectParams(depthLayers = 3.0))
+        assertEquals(1, effect.applied)
+        s.select(listOf(LayerTarget(s.boxRefForDeleteTest())))
+        assertTrue(s.deleteSelection())
+        assertEquals(listOf(keepName), s.doc.layers.map { it.name }, "deleting the source removes its controller and generated children")
+        s.undo()
+        assertTrue(s.doc.layers.any { it.name == "Fx: Fake 3D Controller" })
+        assertTrue(s.doc.layers.any { it.name == "box" })
     }
 
     @Test fun nodeEditingFlowOnConvertedRectangle() {
