@@ -463,34 +463,51 @@ fun EffectsPanel(state: EditorState) {
                     }
                 }
                 if (kind == EffectKind.FAKE_3D || kind == EffectKind.RASTER_EXTRUDE) {
-                    Fake3DSection(tr("Orientation · XYZ", "جهت‌گیری · سه‌محور")) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Fake3DValueControl("X", params.fake3dRotationX, 0f..360f, "°", Modifier.weight(1f)) { params = params.copy(fake3dRotationX = it) }
-                            Fake3DValueControl("Y", params.fake3dRotationY, 0f..360f, "°", Modifier.weight(1f)) { params = params.copy(fake3dRotationY = it) }
-                            Fake3DValueControl("Z", params.fake3dRotationZ, 0f..360f, "°", Modifier.weight(1f)) { params = params.copy(fake3dRotationZ = it) }
-                        }
-                    }
-                    Fake3DSection(tr("Interior · two-color", "سطح داخلی · دورنگ")) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            InteriorColorChip(tr("Color", "رنگ"), params.fake3dInteriorColor, Modifier.weight(1f)) { showInteriorColorPicker = true }
-                            InteriorColorChip(tr("Fade", "فید"), params.fake3dInteriorFade, Modifier.weight(1f)) { showInteriorFadePicker = true }
-                        }
-                    }
-                    Fake3DSection(tr("Motion", "حرکت")) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                Text(tr("Jelly", "ژله‌ای"), color = StudioColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                                Switch(params.fake3dJelly, { params = params.copy(fake3dJelly = it) }, colors = SwitchDefaults.colors(checkedTrackColor = StudioColors.Accent))
-                            }
-                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                Text(tr("Tada", "تادا"), color = StudioColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                                Switch(params.fake3dTada, { params = params.copy(fake3dTada = it) }, colors = SwitchDefaults.colors(checkedTrackColor = StudioColors.Accent))
-                            }
-                        }
-                        if (params.fake3dJelly || params.fake3dTada) {
+                    val rasterMode = params.rasterExtrudeMode
+                    val isLegacyFake3D = kind == EffectKind.FAKE_3D
+                    Text(
+                        when (rasterMode) {
+                            RasterExtrudeMode.STANDARD -> tr("Standard · editable extrusion with manual geometry and lighting", "استاندارد · اکستروژن قابل‌ویرایش با کنترل دستی هندسه و نور")
+                            RasterExtrudeMode.GENTLE_PERSPECTIVE -> tr("Gentle Perspective · subtle depth and perspective", "پرسپکتیو ملایم · عمق و پرسپکتیو ظریف")
+                            RasterExtrudeMode.PRINTER_3D -> tr("3D Printer · progressive layer-by-layer reveal", "چاپگر سه‌بعدی · آشکارسازی مرحله‌ای لایه‌ها")
+                            RasterExtrudeMode.SPIN_360 -> tr("Spin 360 · full turn around the vertical axis", "چرخش ۳۶۰ · یک دور کامل حول محور عمودی")
+                            RasterExtrudeMode.TRANSITION_IN_SPIN -> tr("Transition In Spin · rotating entrance with fade", "ورود چرخشی · ورود همراه چرخش و محوشدن")
+                            RasterExtrudeMode.TRANSITION_IN_TUMBLE -> tr("Transition In Tumble · tumbling entrance from an inverted pose", "ورود غلتشی · ورود چرخان از حالت وارونه")
+                        },
+                        color = StudioColors.TextMuted, fontSize = 11.sp,
+                    )
+                    if (isLegacyFake3D || rasterMode in setOf(RasterExtrudeMode.STANDARD, RasterExtrudeMode.PRINTER_3D, RasterExtrudeMode.GENTLE_PERSPECTIVE)) {
+                        Fake3DSection(tr("Orientation · XYZ", "جهت‌گیری · سه‌محور")) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                if (params.fake3dJelly) Fake3DValueControl(tr("Jelly", "ژله‌ای"), params.fake3dJellyStrength, 0f..200f, "%", Modifier.weight(1f)) { params = params.copy(fake3dJellyStrength = it) }
-                                if (params.fake3dTada) Fake3DValueControl(tr("Tada", "تادا"), params.fake3dTadaStrength, 0f..200f, "%", Modifier.weight(1f)) { params = params.copy(fake3dTadaStrength = it) }
+                                Fake3DValueControl("X", params.fake3dRotationX, 0f..360f, "°", Modifier.weight(1f)) { params = params.copy(fake3dRotationX = it) }
+                                Fake3DValueControl("Y", params.fake3dRotationY, 0f..360f, "°", Modifier.weight(1f)) { params = params.copy(fake3dRotationY = it) }
+                                Fake3DValueControl("Z", params.fake3dRotationZ, 0f..360f, "°", Modifier.weight(1f)) { params = params.copy(fake3dRotationZ = it) }
+                            }
+                        }
+                    }
+                    if (isLegacyFake3D || rasterMode == RasterExtrudeMode.STANDARD) {
+                        Fake3DSection(tr("Interior · two-color", "سطح داخلی · دورنگ")) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                InteriorColorChip(tr("Color", "رنگ"), params.fake3dInteriorColor, Modifier.weight(1f)) { showInteriorColorPicker = true }
+                                InteriorColorChip(tr("Fade", "فید"), params.fake3dInteriorFade, Modifier.weight(1f)) { showInteriorFadePicker = true }
+                            }
+                        }
+                        Fake3DSection(tr("Motion accents", "تأکیدهای حرکتی")) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(tr("Jelly", "ژله‌ای"), color = StudioColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                                    Switch(params.fake3dJelly, { params = params.copy(fake3dJelly = it) }, colors = SwitchDefaults.colors(checkedTrackColor = StudioColors.Accent))
+                                }
+                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(tr("Tada", "تادا"), color = StudioColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                                    Switch(params.fake3dTada, { params = params.copy(fake3dTada = it) }, colors = SwitchDefaults.colors(checkedTrackColor = StudioColors.Accent))
+                                }
+                            }
+                            if (params.fake3dJelly || params.fake3dTada) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    if (params.fake3dJelly) Fake3DValueControl(tr("Jelly", "ژله‌ای"), params.fake3dJellyStrength, 0f..200f, "%", Modifier.weight(1f)) { params = params.copy(fake3dJellyStrength = it) }
+                                    if (params.fake3dTada) Fake3DValueControl(tr("Tada", "تادا"), params.fake3dTadaStrength, 0f..200f, "%", Modifier.weight(1f)) { params = params.copy(fake3dTadaStrength = it) }
+                                }
                             }
                         }
                     }
@@ -501,39 +518,49 @@ fun EffectsPanel(state: EditorState) {
                             Fake3DValueControl(tr("Depth", "عمق"), params.depth, 2f..80f, " px", Modifier.weight(1f)) { params = params.copy(depth = it) }
                         }
                     }
-                    Fake3DSection(tr("Position · XYZ", "موقعیت · سه‌محور")) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Fake3DValueControl("X", params.fake3dPositionX, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dPositionX = it) }
-                            Fake3DValueControl("Y", params.fake3dPositionY, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dPositionY = it) }
-                            Fake3DValueControl("Z", params.fake3dPositionZ, -500f..1000f, " px", Modifier.weight(1f)) { params = params.copy(fake3dPositionZ = it) }
+                    if (isLegacyFake3D || rasterMode in setOf(RasterExtrudeMode.STANDARD, RasterExtrudeMode.GENTLE_PERSPECTIVE)) {
+                        Fake3DSection(tr("Position · XYZ", "موقعیت · سه‌محور")) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Fake3DValueControl("X", params.fake3dPositionX, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dPositionX = it) }
+                                Fake3DValueControl("Y", params.fake3dPositionY, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dPositionY = it) }
+                                Fake3DValueControl("Z", params.fake3dPositionZ, -500f..1000f, " px", Modifier.weight(1f)) { params = params.copy(fake3dPositionZ = it) }
+                            }
                         }
                     }
-                    Fake3DSection(tr("Scale · XYZ", "مقیاس · سه‌محور")) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Fake3DValueControl("X", params.fake3dScaleX, 10f..300f, "%", Modifier.weight(1f)) { params = params.copy(fake3dScaleX = it) }
-                            Fake3DValueControl("Y", params.fake3dScaleY, 10f..300f, "%", Modifier.weight(1f)) { params = params.copy(fake3dScaleY = it) }
-                            Fake3DValueControl("Z", params.fake3dScaleZ, 10f..250f, "%", Modifier.weight(1f)) { params = params.copy(fake3dScaleZ = it) }
+                    if (isLegacyFake3D || rasterMode in setOf(RasterExtrudeMode.STANDARD, RasterExtrudeMode.GENTLE_PERSPECTIVE, RasterExtrudeMode.SPIN_360, RasterExtrudeMode.TRANSITION_IN_SPIN)) {
+                        Fake3DSection(tr("Scale · XYZ", "مقیاس · سه‌محور")) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Fake3DValueControl("X", params.fake3dScaleX, 10f..300f, "%", Modifier.weight(1f)) { params = params.copy(fake3dScaleX = it) }
+                                Fake3DValueControl("Y", params.fake3dScaleY, 10f..300f, "%", Modifier.weight(1f)) { params = params.copy(fake3dScaleY = it) }
+                                Fake3DValueControl("Z", params.fake3dScaleZ, 10f..250f, "%", Modifier.weight(1f)) { params = params.copy(fake3dScaleZ = it) }
+                            }
                         }
                     }
-                    Fake3DSection(tr("Surface & lighting", "سطح و نورپردازی")) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Fake3DValueControl(tr("Perspective", "پرسپکتیو"), params.perspective, 0f..25f, "%", Modifier.weight(1f)) { params = params.copy(perspective = it) }
-                            Fake3DValueControl(tr("Bevel", "لبه"), params.bevel, 0f..16f, " px", Modifier.weight(1f)) { params = params.copy(bevel = it) }
+                    if (isLegacyFake3D || rasterMode in setOf(RasterExtrudeMode.STANDARD, RasterExtrudeMode.GENTLE_PERSPECTIVE, RasterExtrudeMode.PRINTER_3D)) {
+                        Fake3DSection(tr("Surface & lighting", "سطح و نورپردازی")) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Fake3DValueControl(tr("Perspective", "پرسپکتیو"), params.perspective, 0f..25f, "%", Modifier.weight(1f)) { params = params.copy(perspective = it) }
+                                Fake3DValueControl(tr("Bevel", "لبه"), params.bevel, 0f..16f, " px", Modifier.weight(1f)) { params = params.copy(bevel = it) }
+                            }
+                        }
+                        Fake3DSection(tr("Lighting · source and intensity", "نورپردازی · منبع و شدت")) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Fake3DValueControl("X", params.fake3dLightSourceX, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceX = it) }
+                                Fake3DValueControl("Y", params.fake3dLightSourceY, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceY = it) }
+                                Fake3DValueControl("Z", params.fake3dLightSourceZ, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceZ = it) }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Fake3DValueControl(tr("Intensity", "شدت نور"), params.lightIntensity, 0f..100f, "%", Modifier.weight(1f)) { params = params.copy(lightIntensity = it) }
+                                Fake3DValueControl(tr("Shadow", "سایه"), params.shadow, 0f..100f, "%", Modifier.weight(1f)) { params = params.copy(shadow = it) }
+                                Fake3DValueControl(tr("Depth copies", "کپی عمق"), params.depthLayers, 2f..8f, "", Modifier.weight(1f)) { params = params.copy(depthLayers = it.toInt().toDouble()) }
+                            }
+                        }
+                    } else {
+                        Fake3DSection(tr("Extrusion layers", "لایه‌های اکستروژن")) {
+                            Fake3DValueControl(tr("Depth copies", "کپی عمق"), params.depthLayers, 2f..8f, "", Modifier.fillMaxWidth()) { params = params.copy(depthLayers = it.toInt().toDouble()) }
                         }
                     }
-                    Fake3DSection(tr("Light source · world XYZ", "منبع نور · مختصات XYZ")) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Fake3DValueControl("X", params.fake3dLightSourceX, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceX = it) }
-                            Fake3DValueControl("Y", params.fake3dLightSourceY, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceY = it) }
-                            Fake3DValueControl("Z", params.fake3dLightSourceZ, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceZ = it) }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Fake3DValueControl(tr("Intensity", "شدت نور"), params.lightIntensity, 0f..100f, "%", Modifier.weight(1f)) { params = params.copy(lightIntensity = it) }
-                            Fake3DValueControl(tr("Shadow", "سایه"), params.shadow, 0f..100f, "%", Modifier.weight(1f)) { params = params.copy(shadow = it) }
-                            Fake3DValueControl(tr("Depth copies", "کپی عمق"), params.depthLayers, 2f..8f, "", Modifier.weight(1f)) { params = params.copy(depthLayers = it.toInt().toDouble()) }
-                        }
-                    }
-                    Text(tr("Ray Marching requires a separate volumetric GPU renderer; it is not represented by a fake control.", "Ray Marching به رندرر حجمی GPU مستقل نیاز دارد و با کنترل ظاهری شبیه‌سازی نشده است."), color = StudioColors.TextMuted, fontSize = 10.sp)
+                    Text(tr("Only controls used by this mode are shown; the original Fake 3D keeps its full control set.", "فقط کنترل‌های مؤثر بر این حالت نمایش داده می‌شوند؛ تمام تنظیمات Fake 3D اصلی حفظ شده‌اند."), color = StudioColors.TextMuted, fontSize = 10.sp)
                 }
                 if (kind.periodic) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("Repeat until the end", "تکرار تا پایان"), color = StudioColors.TextPrimary, modifier = Modifier.weight(1f))
