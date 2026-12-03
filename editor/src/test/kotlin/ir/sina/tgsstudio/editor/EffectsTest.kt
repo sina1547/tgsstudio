@@ -22,7 +22,7 @@ class EffectsTest {
     private fun nullsOf(s: EditorSession) = s.effectNullsOf(s.box())
 
     @Test fun everySupportedEffectProducesValidKeyframesAndEntranceEffectsEndAtRest() {
-        val returnsToRest = setOf(EffectKind.ZOOM_IN, EffectKind.SHAKE, EffectKind.BOUNCE, EffectKind.PULSE, EffectKind.ROTATE, EffectKind.SLIDE_IN, EffectKind.FLOAT, EffectKind.WIGGLE, EffectKind.SWING, EffectKind.BREATHE, EffectKind.JELLY, EffectKind.HEARTBEAT, EffectKind.WOBBLE, EffectKind.TADA, EffectKind.HOP, EffectKind.ORBIT, EffectKind.FLIP, EffectKind.ZOOM_POP, EffectKind.FADE_IN, EffectKind.OPACITY, EffectKind.GLOW, EffectKind.FAKE_3D)
+        val returnsToRest = setOf(EffectKind.ZOOM_IN, EffectKind.SHAKE, EffectKind.BOUNCE, EffectKind.PULSE, EffectKind.ROTATE, EffectKind.SLIDE_IN, EffectKind.FLOAT, EffectKind.WIGGLE, EffectKind.SWING, EffectKind.BREATHE, EffectKind.JELLY, EffectKind.HEARTBEAT, EffectKind.WOBBLE, EffectKind.TADA, EffectKind.HOP, EffectKind.ORBIT, EffectKind.FLIP, EffectKind.ZOOM_POP, EffectKind.FADE_IN, EffectKind.OPACITY, EffectKind.GLOW, EffectKind.FAKE_3D, EffectKind.RASTER_EXTRUDE)
         for (k in EffectKind.entries.filter { it.supported && it.work != EffectWork.TRIM }) {
             val (s, _) = session(); val rest = s.world("box", 0.0)
             val r = apply(s, k)
@@ -322,6 +322,35 @@ class EffectsTest {
         assertTrue(KeyframeOps.times(scaleProp.prop).size >= 5, "Jelly/Tada should add intermediate squash-stretch keys")
         assertTrue(KeyframeOps.times(rotationProp.prop).size >= 5, "Tada should layer impact rotation over the Z sweep")
         clean(s)
+    }
+
+
+    @Test fun rasterExtrudeModesCreateEditableLottieKeyframesAndRespectLayerDuration() {
+        for (mode in RasterExtrudeMode.entries) {
+            val (s, _) = session()
+            val p = EffectParams(startFrame = 70.0, durationFrames = 12.0, depth = 32.0, depthLayers = 4.0, rasterExtrudeMode = mode)
+            val result = apply(s, EffectKind.RASTER_EXTRUDE, p)
+            assertEquals(1, result.applied, mode.id)
+            val controller = s.doc.layers.first { it.name == "Fx: Fake 3D Controller" }
+            val scale = controller.raw.obj("ks")!!.obj("s")!!
+            val rotation = controller.raw.obj("ks")!!.obj("r")!!
+            assertTrue(KeyframeOps.times(scale).size >= 2, "${mode.id} scale keys")
+            assertTrue(KeyframeOps.times(rotation).size >= 2, "${mode.id} rotation keys")
+            assertEquals(0.0, KeyframeOps.times(scale).first(), 1e-6, "${mode.id} starts at layer in-point")
+            assertTrue(KeyframeOps.times(scale).last() >= 178.0, "${mode.id} fills layer duration")
+            assertTrue(s.doc.layers.any { it.name == "Fx: Fake 3D Depth 1" })
+            clean(s)
+        }
+    }
+
+    @Test fun rasterExtrudeModeIdsAndPresetRoundTripAreStable() {
+        assertEquals(6, RasterExtrudeMode.entries.size)
+        assertEquals(6, RasterExtrudeMode.entries.map { it.id }.toSet().size)
+        for (mode in RasterExtrudeMode.entries) {
+            val preset = EffectPreset("Raster ${mode.title}", EffectKind.RASTER_EXTRUDE, EffectParams(rasterExtrudeMode = mode))
+            val restored = EffectPresets.fromJson(EffectPresets.toJson(listOf(preset))).single()
+            assertEquals(mode, restored.params.rasterExtrudeMode)
+        }
     }
 
 
