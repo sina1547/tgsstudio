@@ -614,21 +614,54 @@ class EditorSession(val doc: LottieDocument) {
     fun deleteSelection(): Boolean {
         if (selection.isEmpty()) return false
         val targets = selection.toList()
+        val layerRefsToDelete = LinkedHashMap<Pair<String?, Int>, LayerRef>()
+        targets.filterIsInstance<LayerTarget>().forEach { target ->
+            val raw = index.layerRaw(target.layer) ?: return@forEach
+            val id = raw.int("ind") ?: return@forEach
+            layerRefsToDelete[target.layer.scope to id] = target.layer
+
+            // Deleting the original source of an effect also removes its generated group.
+            // Deleting an individual generated child remains local to that selected child.
+            if (!raw.string("nm").orEmpty().startsWith(FX_PREFIX)) {
+                val ancestors = EffectEngine.effectNullsOf(index, target.layer)
+                val rootController = ancestors.lastOrNull()
+                val rootId = rootController?.let { index.layerRaw(it)?.int("ind") }
+                val arr = index.layerArray(target.layer.scope)
+                val rawLayers = arr?.items?.filterIsInstance<JsonObj>().orEmpty()
+                if (rootId != null) {
+                    rawLayers.forEachIndexed { arrayIndex, candidate ->
+                        val candidateId = candidate.int("ind") ?: return@forEachIndexed
+                        var parentId = candidate.int("parent")
+                        var depth = 0
+                        var belongsToGroup = candidateId == rootId
+                        while (!belongsToGroup && parentId != null && depth++ < 32) {
+                            if (parentId == rootId) belongsToGroup = true
+                            else parentId = rawLayers.firstOrNull { it.int("ind") == parentId }?.int("parent")
+                        }
+                        if (belongsToGroup) layerRefsToDelete[target.layer.scope to candidateId] = LayerRef(target.layer.scope, arrayIndex)
+                    }
+                }
+            }
+        }
         edit("Delete selected") {
-            // Delete nested shape selections deepest-first, then layers in descending array order.
+            // Delete nested shape selections deepest-first, then every selected/effect-owned layer in descending array order.
             targets.filterIsInstance<ShapeTarget>()
                 .filterNot { shape -> targets.filterIsInstance<LayerTarget>().any { it.layer == shape.layer } }
                 .sortedWith(compareBy<ShapeTarget>({ it.ref.layer.scope ?: "" }, { it.ref.layer.index }, { it.ref.path.size }, { it.ref.path.joinToString(",") }))
                 .asReversed()
                 .forEach { ShapeOps.delete(index, it.ref) }
 
-            targets.filterIsInstance<LayerTarget>()
-                .distinctBy { it.layer }
-                .sortedWith(compareBy<LayerTarget>({ it.layer.scope ?: "" }, { it.layer.index }))
+            layerRefsToDelete.values
+                .distinctBy { it.scope to (index.layerRaw(it)?.int("ind") ?: -1) }
+                .sortedWith(compareBy<LayerRef>({ it.scope ?: "" }, { it.index }))
                 .asReversed()
-                .forEach { target ->
-                    ParentOps.releaseChildren(index, target.layer, frame)
-                    LayerOps.delete(index, target.layer)
+                .forEach { ref ->
+                    val current = index.layerArray(ref.scope)?.items?.getOrNull(ref.index) as? JsonObj
+                    if (current != null) {
+                        val currentRef = LayerRef(ref.scope, ref.index)
+                        ParentOps.releaseChildren(index, currentRef, frame)
+                        LayerOps.delete(index, currentRef)
+                    }
                 }
         }
         select(emptyList())
