@@ -4,6 +4,7 @@ import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.document.LayerType
 import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.renderer.Affine
+import ir.sina.tgsstudio.renderer.PropEval
 import ir.sina.tgsstudio.renderer.Rgba
 import ir.sina.tgsstudio.renderer.SceneBuilder
 import ir.sina.tgsstudio.renderer.Transforms
