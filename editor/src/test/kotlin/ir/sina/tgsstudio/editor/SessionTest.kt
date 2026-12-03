@@ -20,7 +20,7 @@ class SessionTest {
         s.addKeyframe(s.animatedProps(sourceLayer).first { it.key == "p" && it.depth == 0 })
         s.frame = 30.0
         s.setPosition(sourceLayer, 220.0, 180.0)
-        val sourcePosition = s.animatedProps(sourceLayer).first { it.key == "p" && it.depth == 0 }.prop.deepCopy()
+        val sourcePosition = s.animatedProps(sourceLayer).first { it.key == "p" && it.depth == 0 }.prop.toString()
 
         val targetName = s.index.layerRaw(target.layer)!!.string("nm")
         assertTrue(s.copyLayerProperties(source.layer) > 0)
@@ -28,11 +28,11 @@ class SessionTest {
         assertTrue(s.pasteLayerProperties(target.layer) > 0)
 
         val pastedPosition = s.animatedProps(targetLayer).first { it.key == "p" && it.depth == 0 }.prop
-        assertEquals(sourcePosition, pastedPosition, "the complete transform curve and easing must be copied")
+        assertEquals(sourcePosition, pastedPosition.toString(), "the complete transform curve and easing must be copied")
         assertEquals(targetName, s.index.layerRaw(target.layer)!!.string("nm"), "target layer identity must remain intact")
         assertTrue(s.animatedProps(targetLayer).any { it.key == "c" }, "matching shape appearance properties are copied too")
         s.undo()
-        assertNotEquals(sourcePosition, s.animatedProps(targetLayer).first { it.key == "p" && it.depth == 0 }.prop)
+        assertNotEquals(sourcePosition, s.animatedProps(targetLayer).first { it.key == "p" && it.depth == 0 }.prop.toString())
     }
 
     @Test fun deletingAnimatedPropertyKeepsItsCurrentValueAndUndoRestoresKeyframes() {
