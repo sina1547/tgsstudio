@@ -746,11 +746,14 @@ object EffectEngine {
                         RasterExtrudeMode.TRANSITION_IN_TUMBLE -> Math.PI * (1.0 - progress)
                         else -> 0.0
                     }
+                    val axisProjection = max(0.08, abs(kotlin.math.cos(theta)))
+                    // Counter the parent plane's edge-on scale for depth translation only. This
+                    // keeps the extrusion thickness visible instead of collapsing all side faces.
                     val projectedX = if (p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_TUMBLE)
-                        offsetX * kotlin.math.cos(theta)
-                    else offsetX * kotlin.math.cos(theta) + depth * depthFraction * kotlin.math.sin(theta)
+                        offsetX * kotlin.math.cos(theta) / axisProjection
+                    else (offsetX * kotlin.math.cos(theta) + depth * depthFraction * kotlin.math.sin(theta)) / axisProjection
                     val projectedY = if (p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_TUMBLE)
-                        offsetY * kotlin.math.cos(theta) + depth * depthFraction * kotlin.math.sin(theta)
+                        (offsetY * kotlin.math.cos(theta) + depth * depthFraction * kotlin.math.sin(theta)) / axisProjection
                     else offsetY * kotlin.math.cos(theta)
                     Key(tl.start + tl.period * progress, off(projectedX, projectedY), Easing.LINEAR)
                 }
