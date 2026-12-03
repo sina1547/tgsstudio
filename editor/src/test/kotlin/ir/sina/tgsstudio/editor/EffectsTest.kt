@@ -377,6 +377,53 @@ class EffectsTest {
     }
 
 
+    @Test fun rasterExtrudeWritesMaterialBackdropAndEffectBlendMode() {
+        val (s, _) = session()
+        val params = EffectParams(
+            startFrame = 0.0, durationFrames = 30.0,
+            rasterExtrudeMode = RasterExtrudeMode.SPIN_360,
+            depth = 36.0, depthLayers = 4.0,
+            effectBlendMode = 3,
+            fake3dBackgroundEnabled = true,
+            fake3dBackgroundColor = Rgba(0.02, 0.04, 0.08, 1.0),
+            fake3dBackgroundFade = Rgba(0.08, 0.25, 0.42, 1.0),
+            fake3dLightColor = Rgba(1.0, 0.8, 0.5, 1.0),
+            fake3dShadowColor = Rgba(0.01, 0.02, 0.03, 0.9),
+        )
+        val result = apply(s, EffectKind.RASTER_EXTRUDE, params)
+        assertEquals(1, result.applied)
+        val source = s.doc.layers.first { it.name == "box" }
+        assertEquals(3, source.raw.int("bm"))
+        val background = s.doc.layers.first { it.name == "Fx: Fake 3D Background" }
+        assertEquals(3, background.raw.int("bm"))
+        assertTrue(background.shapes.isNotEmpty())
+        val shadow = s.doc.layers.first { it.name == "Fx: Fake 3D Shadow Copy" }
+        assertEquals(1, shadow.raw.int("bm"), "cast shadow uses multiply compositing")
+        val bevel = s.doc.layers.first { it.name == "Fx: Fake 3D Bevel Light Copy" }
+        assertEquals(2, bevel.raw.int("bm"), "bevel highlight uses screen compositing")
+        val controller = s.doc.layers.first { it.name == "Fx: Fake 3D Controller" }
+        val controllerId = controller.index
+        assertTrue(s.doc.layers.filter { it.name.startsWith("Fx: Fake 3D") && it != controller }.all { it.parentIndex == controllerId })
+        clean(s)
+    }
+
+    @Test fun effectPresetRoundTripKeepsMaterialAndBlendSettings() {
+        val params = EffectParams(
+            effectBlendMode = 14,
+            fake3dBackgroundEnabled = true,
+            fake3dBackgroundColor = Rgba(0.1, 0.2, 0.3, 0.8),
+            fake3dBackgroundFade = Rgba(0.4, 0.5, 0.6, 0.9),
+            fake3dLightColor = Rgba(0.7, 0.8, 0.9, 1.0),
+            fake3dShadowColor = Rgba(0.01, 0.02, 0.03, 0.7),
+        )
+        val restored = EffectPresets.fromJson(EffectPresets.toJson(listOf(EffectPreset("Materials", EffectKind.FAKE_3D, params)))).single().params
+        assertEquals(14, restored.effectBlendMode)
+        assertTrue(restored.fake3dBackgroundEnabled)
+        near(0.3, restored.fake3dBackgroundColor.b, 1e-9)
+        near(0.7, restored.fake3dLightColor.r, 1e-9)
+        near(0.7, restored.fake3dShadowColor.a, 1e-9)
+    }
+
     @Test fun rasterExtrudeRemovalDeletesItsGeneratedSubtreeAndRestoresSourceOpacity() {
         val (s, _) = session()
         val result = apply(s, EffectKind.RASTER_EXTRUDE, EffectParams(
