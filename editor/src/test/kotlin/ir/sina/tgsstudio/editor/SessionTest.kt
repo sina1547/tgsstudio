@@ -114,6 +114,7 @@ class SessionTest {
         val s = session()
         s.addRect(80.0, 100.0, 30.0, 30.0)
         val keepName = s.doc.layers.first().name
+        s.select(listOf(LayerTarget(s.boxRefForDeleteTest())))
         val effect = s.applyEffect(EffectKind.RASTER_EXTRUDE, EffectParams(depthLayers = 3.0))
         assertEquals(1, effect.applied)
         s.select(listOf(LayerTarget(s.boxRefForDeleteTest())))
