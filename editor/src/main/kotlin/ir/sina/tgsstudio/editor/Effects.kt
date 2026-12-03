@@ -631,7 +631,7 @@ object EffectEngine {
         }
         rotationKeys(controllerKs, rotationFrames)
 
-        fun addCopy(label: String, offsetX: Double, offsetY: Double, alpha: Double, scalePercent: Double) {
+        fun addCopy(label: String, offsetX: Double, offsetY: Double, alpha: Double, scalePercent: Double, revealFraction: Double = 1.0) {
             val parent = Creator.nullLayer(s.doc, arr, "${FX_PREFIX}Fake 3D $label")
             val parentId = parent.int("ind") ?: return
             parent.putInt("parent", controllerId)
@@ -660,7 +660,7 @@ object EffectEngine {
             val opacity = pks.obj("o") ?: staticProp(100.0).also { pks["o"] = it }
             val finalAlpha = alpha.coerceIn(0.0, 100.0)
             val opacityKeys = if (p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D) {
-                val reveal = (fraction * 0.82).coerceIn(0.0, 0.82)
+                val reveal = (revealFraction * 0.82).coerceIn(0.0, 0.82)
                 listOf(Key(tl.start, doubleArrayOf(0.0), Easing.LINEAR),
                     Key(tl.start + tl.period * reveal, doubleArrayOf(0.0), Easing.LINEAR),
                     Key(tl.start + tl.period * (reveal + 0.16).coerceAtMost(1.0), doubleArrayOf(finalAlpha), Easing.LINEAR),
@@ -677,7 +677,7 @@ object EffectEngine {
         for (i in 1..steps) {
             val fraction = i.toDouble() / steps
             addCopy("Depth $i", dx * fraction, dy * fraction,
-                62.0 + 14.0 * (1.0 - fraction), 100.0 - perspective * fraction)
+                62.0 + 14.0 * (1.0 - fraction), 100.0 - perspective * fraction, fraction)
         }
         // Soft cast shadow and two narrow bevel rims, all represented with normal Lottie layers.
         addCopy("Shadow", dx * 1.22, dy * 1.22, (p.shadow.coerceIn(0.0, 100.0) * lightFalloff).coerceIn(0.0, 100.0), 100.0 - perspective)
