@@ -198,9 +198,29 @@ class EditorSession(val doc: LottieDocument) {
     fun selectionBox(): Box? {
         val sc = scene()
         var box: Box? = null
-        for (t in selection) {
-            val b = when (t) { is LayerTarget -> Hit.bounds(sc, t.layer); is ShapeTarget -> Hit.bounds(sc, t.layer, t.ref.path) } ?: continue
-            box = box?.union(b) ?: b
+        fun include(bounds: Box?) { if (bounds != null) box = box?.union(bounds) ?: bounds }
+        for (target in selection) {
+            when (target) {
+                is ShapeTarget -> include(Hit.bounds(sc, target.ref.layer, target.ref.path))
+                is LayerTarget -> {
+                    val direct = Hit.bounds(sc, target.layer)
+                    if (direct != null) include(direct) else {
+                        // Null/group rows have no pixels of their own; outline the rendered bounds
+                        // of all descendants so selecting a subgroup is visible on the canvas.
+                        val rootId = index.layerRaw(target.layer)?.int("ind") ?: continue
+                        for ((arrayIndex, layer) in doc.layers.withIndex()) {
+                            var parentId = layer.parentIndex
+                            var depth = 0
+                            var descendant = false
+                            while (parentId != null && depth++ < 32) {
+                                if (parentId == rootId) { descendant = true; break }
+                                parentId = doc.layers.firstOrNull { it.index == parentId }?.parentIndex
+                            }
+                            if (descendant) include(Hit.bounds(sc, LayerRef(target.layer.scope, arrayIndex)))
+                        }
+                    }
+                }
+            }
         }
         return box
     }
