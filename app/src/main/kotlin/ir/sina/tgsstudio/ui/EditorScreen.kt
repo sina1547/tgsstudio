@@ -811,16 +811,6 @@ private fun CanvasArea(state: EditorState, onText: () -> Unit, onSvg: () -> Unit
             }
         }
 
-        // Path editing gets a dedicated relative touch surface below the composition.
-        if (state.tool in PATH_TOUCHPAD_TOOLS) {
-            Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .padding(start = if (toolsOpen) 176.dp else 76.dp, end = 8.dp, bottom = 8.dp)
-            ) {
-                PathTouchpad(state, Modifier.fillMaxWidth())
-            }
-        }
-
         // Keep shape controls visible after the tool drawer closes.
         if (!toolsOpen && state.tool in setOf(Tool.RECT, Tool.ELLIPSE, Tool.STAR, Tool.POLYGON, Tool.ARC, Tool.SPIRAL)) {
             Box(
