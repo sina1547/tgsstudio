@@ -90,6 +90,10 @@ fun PropertiesPanel(state: EditorState) {
             Text(tr("Properties", "ویژگی‌ها"), color = StudioColors.TextPrimary, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 8.dp))
             if (sel.size > 1) Text(tr("${sel.size} selected · first layer", "${sel.size} انتخاب · ویرایش مورد اول"), color = StudioColors.TextMuted, fontSize = 11.sp)
         }
+        // The precision touch surface belongs to the lower Properties dock, never over the canvas.
+        if (state.tool in PATH_TOUCHPAD_TOOLS) {
+            PathTouchpad(state, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp))
+        }
         if (target == null) {
             if (state.tool == Tool.RECT) ShapeSection(state, null)
             else Text(tr("Select an element on the canvas or in Layers.", "یک عنصر را روی بوم یا در لایه‌ها انتخاب کنید."), color = StudioColors.TextMuted, modifier = Modifier.padding(vertical = 16.dp))
