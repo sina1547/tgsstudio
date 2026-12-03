@@ -263,12 +263,12 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
         ) {
             Icon(Ic.Layers, StudioColors.Accent, 18.dp)
             Text(tr("Layers", "لایه‌ها"), color = StudioColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.weight(1f))
-            Text("${doc.layers.size}", color = StudioColors.TextMuted, fontSize = 10.sp)
+            Text("${layerRows.size}/${doc.layers.size}", color = StudioColors.TextMuted, fontSize = 10.sp)
             SmallButton(if (state.multiSelect) tr("Multi ✓", "چندانتخاب ✓") else tr("Multi", "چندانتخاب"), { state.multiSelect = !state.multiSelect; state.changed() }, primary = state.multiSelect)
-            SmallButton(tr("Delete selected", "حذف انتخاب‌شده‌ها"), {
+            IconBtn(Ic.Trash, {
                 val deleted = state.act { deleteSelection() }
                 state.message = if (deleted) deletedMessage else nothingSelectedMessage
-            }, enabled = state.session.selection.isNotEmpty())
+            }, enabled = state.session.selection.isNotEmpty(), size = 30.dp, iconSize = 16.dp, tint = StudioColors.Danger)
             val selectedLayer = state.session.selection.singleOrNull()?.layer
             SmallButton(tr("Copy props", "کپی خواص"), {
                 val count = selectedLayer?.let { state.session.copyLayerProperties(it) } ?: 0
