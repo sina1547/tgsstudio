@@ -345,9 +345,9 @@ class EffectsTest {
                 RasterExtrudeMode.GENTLE_PERSPECTIVE ->
                     near(kotlin.math.cos(Math.toRadians(12.0)) * 100.0, PropEval.values(scale, 179.0)!![0], 1e-3)
                 RasterExtrudeMode.PRINTER_3D -> {
-                    val opacity = controller.raw.obj("ks")!!.obj("o")!!
-                    near(0.0, PropEval.number(opacity, 0.0, 100.0), 1e-6)
-                    near(100.0, PropEval.number(opacity, 179.0, 100.0), 1e-6)
+                    val sourceOpacity = s.index.layerRaw(s.box())!!.obj("ks")!!.obj("o")!!
+                    near(0.0, PropEval.number(sourceOpacity, 0.0, 100.0), 1e-6)
+                    near(100.0, PropEval.number(sourceOpacity, 179.0, 100.0), 1e-6)
                 }
                 RasterExtrudeMode.SPIN_360 ->
                     assertTrue(PropEval.values(scale, 89.5)!![0] < 0.0, "Spin 360 must pass through its back-facing phase")
