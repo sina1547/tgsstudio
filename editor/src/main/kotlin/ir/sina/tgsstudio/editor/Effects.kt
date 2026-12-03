@@ -582,6 +582,14 @@ object EffectEngine {
             arr.items.removeAt(ref.index + 1)
             return 0
         }
+        if (p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_SPIN ||
+            p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_TUMBLE ||
+            p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D) {
+            val sourceKs = source.raw.obj("ks") ?: Creator.defaultKs().also { source.raw["ks"] = it }
+            val sourceOpacity = sourceKs.obj("o") ?: staticProp(100.0).also { sourceKs["o"] = it }
+            val revealAt = if (p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D) 0.86 else 0.0
+            composeOpacity(sourceOpacity, listOf(tl.start to 0.0, (tl.start + tl.period * revealAt) to 0.0, tl.end to 1.0), easeOut)
+        }
         var insertAt = ref.index + 2
         var inserted = 1
 
@@ -600,8 +608,12 @@ object EffectEngine {
                 else -> ry * progress
             }
             val tumbleX = if (p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_TUMBLE) Math.toRadians(270.0 * progress) else rx * progress
-            val baseX = kotlin.math.cos(modeAngle) * 100.0 * p.fake3dScaleX.coerceIn(10.0, 300.0) / 100.0 * cameraDepthScale
-            val baseY = kotlin.math.cos(tumbleX) * 100.0 * p.fake3dScaleY.coerceIn(10.0, 300.0) / 100.0 * cameraDepthScale
+            val baseX = (if (p.rasterExtrudeMode == RasterExtrudeMode.STANDARD || p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D)
+                100.0 + (projectedScaleX - 100.0) * progress else kotlin.math.cos(modeAngle) * 100.0) *
+                p.fake3dScaleX.coerceIn(10.0, 300.0) / 100.0 * cameraDepthScale
+            val baseY = (if (p.rasterExtrudeMode == RasterExtrudeMode.STANDARD || p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D)
+                100.0 + (projectedScaleY - 100.0) * progress else kotlin.math.cos(tumbleX) * 100.0) *
+                p.fake3dScaleY.coerceIn(10.0, 300.0) / 100.0 * cameraDepthScale
             val jelly = if (p.fake3dJelly) jellyWave[i] * p.fake3dJellyStrength.coerceIn(0.0, 200.0) / 100.0 else 0.0
             val tada = if (p.fake3dTada) abs(tadaWave[i]) * p.fake3dTadaStrength.coerceIn(0.0, 200.0) / 100.0 * 0.10 else 0.0
             Key(tl.start + tl.period * progress, scaleXY(baseX * (1.0 + jelly * 0.20 + tada), baseY * (1.0 - jelly * 0.14 + tada)), Easing.LINEAR)
