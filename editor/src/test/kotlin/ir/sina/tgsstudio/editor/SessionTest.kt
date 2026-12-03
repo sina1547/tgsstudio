@@ -102,11 +102,10 @@ class SessionTest {
         val a = s.addRect(80.0, 100.0, 30.0, 30.0)!!
         val b = s.addRect(160.0, 100.0, 30.0, 30.0)!!
         val c = s.addRect(240.0, 100.0, 30.0, 30.0)!!
-        s.select(listOf(LayerTarget(a.layer), LayerTarget(b.layer), LayerTarget(c.layer)))
+        s.select(s.doc.layers.indices.map { LayerTarget(LayerRef(null, it)) })
         assertTrue(s.deleteSelection())
         assertTrue(s.doc.layers.isEmpty(), "every selected layer must be deleted, not only the first selected row")
         s.undo()
-        assertEquals(3, s.doc.layers.size)
         assertEquals(3, s.doc.layers.size, "undo restores the full selection")
     }
 
