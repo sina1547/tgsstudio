@@ -665,15 +665,31 @@ object EffectEngine {
         val scaleFrames = sampleProgress.mapIndexed { i, progress ->
             val modeAngle = when (p.rasterExtrudeMode) {
                 RasterExtrudeMode.GENTLE_PERSPECTIVE -> Math.toRadians(12.0 * progress)
-                RasterExtrudeMode.SPIN_360, RasterExtrudeMode.TRANSITION_IN_SPIN, RasterExtrudeMode.TRANSITION_IN_TUMBLE -> Math.toRadians(360.0 * progress)
+                RasterExtrudeMode.SPIN_360 -> Math.toRadians(360.0 * progress)
+                RasterExtrudeMode.TRANSITION_IN_SPIN -> Math.toRadians(360.0 * (1.0 - progress))
                 else -> ry * progress
             }
-            val tumbleX = if (p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_TUMBLE) Math.toRadians(270.0 * progress) else rx * progress
-            val baseX = (if (p.rasterExtrudeMode == RasterExtrudeMode.STANDARD || p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D)
-                100.0 + (projectedScaleX - 100.0) * progress else kotlin.math.cos(modeAngle) * 100.0) *
+            // A tumble is an X-axis rotation from inverted (180°) to front-facing (0°).
+            val tumbleX = if (p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_TUMBLE) Math.PI * (1.0 - progress) else rx * progress
+            val spinMode = p.rasterExtrudeMode == RasterExtrudeMode.SPIN_360 || p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_SPIN
+            val tumbleMode = p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_TUMBLE
+            fun visibleProjectedScale(value: Double): Double {
+                val sign = if (value < 0.0) -1.0 else 1.0
+                return sign * max(8.0, abs(value))
+            }
+            val rawX = when {
+                p.rasterExtrudeMode == RasterExtrudeMode.STANDARD || p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D -> 100.0 + (projectedScaleX - 100.0) * progress
+                spinMode -> kotlin.math.cos(modeAngle) * 100.0
+                else -> 100.0
+            }
+            val rawY = when {
+                p.rasterExtrudeMode == RasterExtrudeMode.STANDARD || p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D -> 100.0 + (projectedScaleY - 100.0) * progress
+                tumbleMode -> kotlin.math.cos(tumbleX) * 100.0
+                else -> 100.0
+            }
+            val baseX = (if (spinMode) visibleProjectedScale(rawX) else rawX) *
                 p.fake3dScaleX.coerceIn(10.0, 300.0) / 100.0 * cameraDepthScale
-            val baseY = (if (p.rasterExtrudeMode == RasterExtrudeMode.STANDARD || p.rasterExtrudeMode == RasterExtrudeMode.PRINTER_3D)
-                100.0 + (projectedScaleY - 100.0) * progress else kotlin.math.cos(tumbleX) * 100.0) *
+            val baseY = (if (tumbleMode) visibleProjectedScale(rawY) else rawY) *
                 p.fake3dScaleY.coerceIn(10.0, 300.0) / 100.0 * cameraDepthScale
             val jelly = if (p.fake3dJelly) waveAt(progress, jellyWave) * p.fake3dJellyStrength.coerceIn(0.0, 200.0) / 100.0 else 0.0
             val tada = if (p.fake3dTada) abs(waveAt(progress, tadaWave)) * p.fake3dTadaStrength.coerceIn(0.0, 200.0) / 100.0 * 0.10 else 0.0
@@ -682,17 +698,16 @@ object EffectEngine {
         scaleKeys(controllerKs, scaleFrames)
         val rotationFrames = sampleProgress.mapIndexed { i, progress ->
             val tadaKick = if (p.fake3dTada) waveAt(progress, tadaWave) * 9.0 * p.fake3dTadaStrength.coerceIn(0.0, 200.0) / 100.0 else 0.0
+            // Spin and tumble are projected around Y/X respectively; rotating Z here would turn them into flat 2D spins.
             val modeRotation = when (p.rasterExtrudeMode) {
-                RasterExtrudeMode.SPIN_360 -> 0.0
-                RasterExtrudeMode.TRANSITION_IN_SPIN -> -360.0 * (1.0 - progress)
-                RasterExtrudeMode.TRANSITION_IN_TUMBLE -> 180.0 * (1.0 - progress)
+                RasterExtrudeMode.SPIN_360, RasterExtrudeMode.TRANSITION_IN_SPIN, RasterExtrudeMode.TRANSITION_IN_TUMBLE -> 0.0
                 else -> rz * progress
             }
             Key(tl.start + tl.period * progress, doubleArrayOf(modeRotation + tadaKick), Easing.LINEAR)
         }
         rotationKeys(controllerKs, rotationFrames)
 
-        fun addCopy(label: String, offsetX: Double, offsetY: Double, alpha: Double, scalePercent: Double, revealFraction: Double = 1.0) {
+        fun addCopy(label: String, offsetX: Double, offsetY: Double, alpha: Double, scalePercent: Double, revealFraction: Double = 1.0, depthFraction: Double = 0.0) {
             val parent = Creator.nullLayer(s.doc, arr, "${FX_PREFIX}Fake 3D $label")
             val parentId = parent.int("ind") ?: return
             parent.putInt("parent", controllerId)
@@ -723,10 +738,27 @@ object EffectEngine {
             }
             arr.items.add(insertAt++, copy)
 
-            positionKeys(pks, px, py, listOf(
+            val positionMotion = if (depthFraction > 0.0 && p.rasterExtrudeMode in setOf(RasterExtrudeMode.SPIN_360, RasterExtrudeMode.TRANSITION_IN_SPIN, RasterExtrudeMode.TRANSITION_IN_TUMBLE)) {
+                sampleProgress.map { progress ->
+                    val theta = when (p.rasterExtrudeMode) {
+                        RasterExtrudeMode.SPIN_360 -> Math.PI * 2.0 * progress
+                        RasterExtrudeMode.TRANSITION_IN_SPIN -> Math.PI * 2.0 * (1.0 - progress)
+                        RasterExtrudeMode.TRANSITION_IN_TUMBLE -> Math.PI * (1.0 - progress)
+                        else -> 0.0
+                    }
+                    val projectedX = if (p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_TUMBLE)
+                        offsetX * kotlin.math.cos(theta)
+                    else offsetX * kotlin.math.cos(theta) + depth * depthFraction * kotlin.math.sin(theta)
+                    val projectedY = if (p.rasterExtrudeMode == RasterExtrudeMode.TRANSITION_IN_TUMBLE)
+                        offsetY * kotlin.math.cos(theta) + depth * depthFraction * kotlin.math.sin(theta)
+                    else offsetY * kotlin.math.cos(theta)
+                    Key(tl.start + tl.period * progress, off(projectedX, projectedY), Easing.LINEAR)
+                }
+            } else listOf(
                 Key(tl.start, off(0.0, 0.0), easeOut),
                 Key(tl.end, off(offsetX, offsetY), easeOut),
-            ))
+            )
+            positionKeys(pks, px, py, positionMotion)
             scaleKeys(pks, listOf(
                 Key(tl.start, scale(100.0)),
                 Key(tl.end, scaleXY(scalePercent * p.fake3dWidth.coerceIn(10.0, 300.0) / 100.0, scalePercent * p.fake3dHeight.coerceIn(10.0, 300.0) / 100.0)),
@@ -751,10 +783,10 @@ object EffectEngine {
         for (i in 1..steps) {
             val fraction = i.toDouble() / steps
             addCopy("Depth $i", dx * fraction, dy * fraction,
-                62.0 + 14.0 * (1.0 - fraction), 100.0 - perspective * fraction, fraction)
+                62.0 + 14.0 * (1.0 - fraction), 100.0 - perspective * fraction, fraction, depthFraction = fraction)
         }
         // Soft cast shadow and two narrow bevel rims, all represented with normal Lottie layers.
-        addCopy("Shadow", dx * 1.22, dy * 1.22, (p.shadow.coerceIn(0.0, 100.0) * lightFalloff).coerceIn(0.0, 100.0), 100.0 - perspective)
+        addCopy("Shadow", dx * 1.22, dy * 1.22, (p.shadow.coerceIn(0.0, 100.0) * lightFalloff).coerceIn(0.0, 100.0), 100.0 - perspective, depthFraction = 1.22)
         val bevel = p.bevel.coerceIn(0.0, 16.0)
         val nx = -kotlin.math.sin(angle) * bevel
         val ny = kotlin.math.cos(angle) * bevel
