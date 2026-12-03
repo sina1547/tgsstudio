@@ -141,6 +141,7 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     var nodeIndex by mutableIntStateOf(-1)
     var pathTouchCursor by mutableStateOf(Offset(session.doc.width / 2f, session.doc.height / 2f))
     var pathTouchSensitivity by mutableFloatStateOf(1f)
+    var pathTouchHandleMode by mutableIntStateOf(0)
     var pathTouchLineStart by mutableStateOf<Offset?>(null)
 
     // timeline
