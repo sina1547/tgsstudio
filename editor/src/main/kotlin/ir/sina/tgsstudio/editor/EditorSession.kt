@@ -627,7 +627,7 @@ class EditorSession(val doc: LottieDocument) {
             val isNullGroup = raw.int("ty") == 3 && rawLayers.any { it.int("parent") == id }
             val rootId = when {
                 isNullGroup -> id
-                !raw.string("nm").orEmpty().startsWith(FX_PREFIX) ->
+                !raw.string("nm").orEmpty().startsWith("Fx:") ->
                     EffectEngine.effectNullsOf(index, target.layer).lastOrNull()?.let { index.layerRaw(it)?.int("ind") }
                 else -> null
             }
