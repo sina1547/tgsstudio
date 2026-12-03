@@ -95,8 +95,7 @@ fun PropertiesPanel(state: EditorState) {
             PathTouchpad(state, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp))
         }
         if (target == null) {
-            if (state.tool == Tool.RECT) ShapeSection(state, null)
-            else Text(tr("Select an element on the canvas or in Layers.", "یک عنصر را روی بوم یا در لایه‌ها انتخاب کنید."), color = StudioColors.TextMuted, modifier = Modifier.padding(vertical = 16.dp))
+            Text(tr("Select an element on the canvas or in Layers.", "یک عنصر را روی بوم یا در لایه‌ها انتخاب کنید."), color = StudioColors.TextMuted, modifier = Modifier.padding(vertical = 16.dp))
             return@Column
         }
         val sections = listOf(
