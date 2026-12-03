@@ -4,6 +4,7 @@ import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.document.LayerType
 import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.renderer.Affine
+import ir.sina.tgsstudio.renderer.PropEval
 import ir.sina.tgsstudio.renderer.Rgba
 import ir.sina.tgsstudio.renderer.SceneBuilder
 import ir.sina.tgsstudio.renderer.Transforms
@@ -22,7 +23,7 @@ class EffectsTest {
     private fun nullsOf(s: EditorSession) = s.effectNullsOf(s.box())
 
     @Test fun everySupportedEffectProducesValidKeyframesAndEntranceEffectsEndAtRest() {
-        val returnsToRest = setOf(EffectKind.ZOOM_IN, EffectKind.SHAKE, EffectKind.BOUNCE, EffectKind.PULSE, EffectKind.ROTATE, EffectKind.SLIDE_IN, EffectKind.FLOAT, EffectKind.WIGGLE, EffectKind.SWING, EffectKind.BREATHE, EffectKind.JELLY, EffectKind.HEARTBEAT, EffectKind.WOBBLE, EffectKind.TADA, EffectKind.HOP, EffectKind.ORBIT, EffectKind.FLIP, EffectKind.ZOOM_POP, EffectKind.FADE_IN, EffectKind.OPACITY, EffectKind.GLOW, EffectKind.FAKE_3D, EffectKind.RASTER_EXTRUDE)
+        val returnsToRest = setOf(EffectKind.ZOOM_IN, EffectKind.SHAKE, EffectKind.BOUNCE, EffectKind.PULSE, EffectKind.SLIDE_IN, EffectKind.FLOAT, EffectKind.WIGGLE, EffectKind.SWING, EffectKind.BREATHE, EffectKind.JELLY, EffectKind.HEARTBEAT, EffectKind.WOBBLE, EffectKind.TADA, EffectKind.HOP, EffectKind.ORBIT, EffectKind.FLIP, EffectKind.ZOOM_POP, EffectKind.FADE_IN, EffectKind.OPACITY, EffectKind.GLOW, EffectKind.FAKE_3D, EffectKind.RASTER_EXTRUDE)
         for (k in EffectKind.entries.filter { it.supported && it.work != EffectWork.TRIM }) {
             val (s, _) = session(); val rest = s.world("box", 0.0)
             val r = apply(s, k)
@@ -73,8 +74,10 @@ class EffectsTest {
     @Test fun pulseAndFloatLoopUntilTheEndOfTheTimeline() {
         val (s, _) = session(); apply(s, EffectKind.PULSE, EffectParams(0.0, 40.0, loop = true))
         near(115.0, s.bounds(20.0)!!.width, 0.2); near(115.0, s.bounds(60.0)!!.width, 0.2); near(100.0, s.bounds(40.0)!!.width, 0.2)
-        near(100.0, s.bounds(160.0)!!.width, 0.2)                          // 4 whole cycles of 40 frames fit before frame 179
-        assertTrue(KeyframeOps.times(s.animatedProps(LayerTarget(nullsOf(s).single())).first { it.key == "s" && it.depth == 0 }.prop).last() <= 179.0)
+        near(100.0, s.bounds(160.0)!!.width, 0.2)                          // start of the final partial cycle
+        near(115.0, s.bounds(169.5)!!.width, 0.3)                            // partial cycle still reaches its peak
+        near(100.0, s.bounds(179.0)!!.width, 0.2)                            // and returns to rest at the work-area end
+        assertEquals(179.0, KeyframeOps.times(s.animatedProps(LayerTarget(nullsOf(s).single())).first { it.key == "s" && it.depth == 0 }.prop).last(), 1e-6)
         val (f, _) = session(); apply(f, EffectKind.FLOAT, EffectParams(0.0, 60.0, loop = true))
         near(246.0, f.bounds(15.0)!!.centerY, 0.1); near(266.0, f.bounds(45.0)!!.centerY, 0.1); near(256.0, f.bounds(60.0)!!.centerY, 0.1); near(256.0, f.bounds(120.0)!!.centerY, 0.1)
     }
@@ -338,6 +341,26 @@ class EffectsTest {
             assertTrue(KeyframeOps.times(rotation).size >= 2, "${mode.id} rotation keys")
             assertEquals(0.0, KeyframeOps.times(scale).first(), 1e-6, "${mode.id} starts at layer in-point")
             assertTrue(KeyframeOps.times(scale).last() >= 178.0, "${mode.id} fills layer duration")
+            when (mode) {
+                RasterExtrudeMode.GENTLE_PERSPECTIVE ->
+                    near(kotlin.math.cos(Math.toRadians(12.0)) * 100.0, PropEval.values(scale, 179.0)!![0], 1e-3)
+                RasterExtrudeMode.PRINTER_3D -> {
+                    val sourceOpacity = s.index.layerRaw(s.box())!!.obj("ks")!!.obj("o")!!
+                    near(0.0, PropEval.number(sourceOpacity, 0.0, 100.0), 1e-6)
+                    near(100.0, PropEval.number(sourceOpacity, 179.0, 100.0), 1e-6)
+                }
+                RasterExtrudeMode.SPIN_360 ->
+                    assertTrue(PropEval.values(scale, 89.5)!![0] < 0.0, "Spin 360 must pass through its back-facing phase")
+                RasterExtrudeMode.TRANSITION_IN_SPIN -> {
+                    near(-360.0, PropEval.number(rotation, 0.0, 0.0), 1e-6)
+                    near(0.0, PropEval.number(rotation, 179.0, 0.0), 1e-6)
+                }
+                RasterExtrudeMode.TRANSITION_IN_TUMBLE -> {
+                    near(180.0, PropEval.number(rotation, 0.0, 0.0), 1e-6)
+                    near(0.0, PropEval.number(rotation, 179.0, 0.0), 1e-6)
+                }
+                RasterExtrudeMode.STANDARD -> near(100.0, PropEval.values(scale, 179.0)!![0], 1e-3)
+            }
             assertTrue(s.doc.layers.any { it.name == "Fx: Fake 3D Depth 1" })
             clean(s)
         }
@@ -353,5 +376,24 @@ class EffectsTest {
         }
     }
 
+
+    @Test fun rasterExtrudeRemovalDeletesItsGeneratedSubtreeAndRestoresSourceOpacity() {
+        val (s, _) = session()
+        val result = apply(s, EffectKind.RASTER_EXTRUDE, EffectParams(
+            startFrame = 0.0, durationFrames = 30.0, rasterExtrudeMode = RasterExtrudeMode.TRANSITION_IN_SPIN,
+            depth = 28.0, depthLayers = 3.0,
+        ))
+        assertEquals(1, result.applied)
+        assertTrue(s.doc.layers.any { it.name.startsWith("Fx: Fake 3D Depth") })
+        assertTrue(s.alpha(0.0) < 0.01, "the transition should fade the shared controller in")
+        val controller = s.effectNullsOf(s.box()).single()
+        assertTrue(s.removeEffectNull(controller))
+        assertEquals(listOf("box"), s.doc.layers.map { it.name })
+        near(1.0, s.alpha(0.0), 1e-6, "removal restores original source opacity")
+        near(1.0, s.alpha(90.0), 1e-6)
+        s.undo()
+        assertTrue(s.doc.layers.any { it.name == "Fx: Fake 3D Controller" })
+        clean(s)
+    }
 
 }
