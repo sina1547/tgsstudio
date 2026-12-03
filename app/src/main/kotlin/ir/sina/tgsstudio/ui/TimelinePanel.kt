@@ -71,7 +71,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 private val LABEL_W = 128.dp
-private val ROW_H = 44.dp
+private val ROW_H = 42.dp
 
 private fun timelineLayerLabel(doc: ir.sina.tgsstudio.document.LottieDocument, layer: ir.sina.tgsstudio.document.Layer, index: Int): String {
     val base = layer.name.ifBlank { "Layer ${index + 1}" }
@@ -109,6 +109,7 @@ fun TimelinePanel(state: EditorState) {
     LaunchedEffect(target) {
         state.selectedKey = null
         state.selectedKeys = emptySet()
+        state.selectedPropertyRow = -1
     }
     val scope = target?.layer?.scope
     val density = LocalDensity.current.density
@@ -221,12 +222,24 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
 
     Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
         Row(
-            Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 9.dp),
+            Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Icon(Ic.Layers, StudioColors.Accent, 18.dp)
-            Text(tr("Layers", "لایه‌ها"), color = StudioColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp).weight(1f))
+            Text(tr("Layers", "لایه‌ها"), color = StudioColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.weight(1f))
             Text("${layers.size}", color = StudioColors.TextMuted, fontSize = 10.sp)
+            val selectedLayer = state.session.selection.singleOrNull()?.layer
+            SmallButton(tr("Copy props", "کپی خواص"), {
+                val count = selectedLayer?.let { state.session.copyLayerProperties(it) } ?: 0
+                state.message = if (count > 0) (if (state.isFa) "$count ویژگی و کیفریم کپی شد." else "$count properties and keyframes copied.") else (if (state.isFa) "لایه‌ای با ویژگی قابل کپی انتخاب نشده." else "Select a layer with copyable properties.")
+                state.changed()
+            }, enabled = selectedLayer != null)
+            SmallButton(tr("Paste props", "پیست خواص"), {
+                val count = selectedLayer?.let { ref -> state.act { pasteLayerProperties(ref) } } ?: 0
+                state.message = if (count > 0) (if (state.isFa) "$count ویژگی همراه کیفریم‌ها پیست شد." else "$count properties with keyframes pasted.") else (if (state.isFa) "ویژگی سازگاری برای پیست پیدا نشد." else "No compatible properties to paste.")
+                state.changed()
+            }, enabled = selectedLayer?.let { state.session.canPasteLayerProperties(it) } == true)
         }
         Row(Modifier.fillMaxWidth().heightIn(max = 168.dp).verticalScroll(rememberScrollState())) {
             Column(Modifier.width(LABEL_W).background(StudioColors.PanelRaised)) {
@@ -278,9 +291,29 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                         Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.CenterStart) {
                             Text(tr("Properties", "ویژگی‌ها"), color = StudioColors.TextMuted, fontSize = 10.sp, modifier = Modifier.padding(start = 8.dp))
                         }
-                        rows.forEach { property ->
-                            Row(Modifier.height(ROW_H).padding(start = (4 + property.depth * 8).dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("${propLabel(property.key, property.owner)}", color = StudioColors.TextPrimary, fontSize = 12.sp, maxLines = 1)
+                        rows.forEachIndexed { rowIndex, property ->
+                            val active = state.selectedPropertyRow == rowIndex
+                            Row(
+                                Modifier.fillMaxWidth().height(ROW_H).padding(start = (4 + property.depth * 8).dp, end = 2.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(if (active) StudioColors.AccentSoft else Color.Transparent)
+                                    .clickable { state.selectedPropertyRow = rowIndex; state.changed() }
+                                    .padding(start = 4.dp, end = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("${propLabel(property.key, property.owner)}", color = if (active) StudioColors.Accent else StudioColors.TextPrimary, fontSize = 11.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                                if (active) {
+                                    IconBtn(Ic.Trash, {
+                                        val selectedTarget = state.session.selection.firstOrNull()
+                                        val cleared = selectedTarget?.let { target ->
+                                            state.act { clearPropertyAnimation(property, state.frame, target.layer.scope) }
+                                        } ?: false
+                                        state.selectedKey = null
+                                        state.selectedKeys = emptySet()
+                                        state.message = if (cleared) (if (state.isFa) "کیفریم‌های این ویژگی حذف شد؛ مقدار فعلی حفظ شد." else "Property keyframes removed; its current value was preserved.") else (if (state.isFa) "این ویژگی کیفریم قابل حذفی ندارد." else "This property has no removable keyframes.")
+                                        state.changed()
+                                    }, enabled = property.isAnimated, size = 27.dp, iconSize = 14.dp, tint = StudioColors.Danger)
+                                }
                             }
                         }
                     }
