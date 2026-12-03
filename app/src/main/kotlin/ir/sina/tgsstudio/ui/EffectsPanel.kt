@@ -604,27 +604,23 @@ fun EffectsPanel(state: EditorState) {
                         }
                     }
                     if (isLegacyFake3D || rasterMode in setOf(RasterExtrudeMode.STANDARD, RasterExtrudeMode.GENTLE_PERSPECTIVE, RasterExtrudeMode.PRINTER_3D)) {
-                        Fake3DSection(tr("Surface & lighting", "سطح و نورپردازی")) {
+                        Fake3DSection(tr("Surface geometry", "هندسه سطح")) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Fake3DValueControl(tr("Perspective", "پرسپکتیو"), params.perspective, 0f..25f, "%", Modifier.weight(1f)) { params = params.copy(perspective = it) }
                                 Fake3DValueControl(tr("Bevel", "لبه"), params.bevel, 0f..16f, " px", Modifier.weight(1f)) { params = params.copy(bevel = it) }
                             }
                         }
-                        Fake3DSection(tr("Lighting · source and intensity", "نورپردازی · منبع و شدت")) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Fake3DValueControl("X", params.fake3dLightSourceX, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceX = it) }
-                                Fake3DValueControl("Y", params.fake3dLightSourceY, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceY = it) }
-                                Fake3DValueControl("Z", params.fake3dLightSourceZ, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceZ = it) }
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Fake3DValueControl(tr("Intensity", "شدت نور"), params.lightIntensity, 0f..100f, "%", Modifier.weight(1f)) { params = params.copy(lightIntensity = it) }
-                                Fake3DValueControl(tr("Shadow", "سایه"), params.shadow, 0f..100f, "%", Modifier.weight(1f)) { params = params.copy(shadow = it) }
-                                Fake3DValueControl(tr("Depth copies", "کپی عمق"), params.depthLayers, 2f..8f, "", Modifier.weight(1f)) { params = params.copy(depthLayers = it.toInt().toDouble()) }
-                            }
+                    }
+                    Fake3DSection(tr("Lighting · source and intensity", "نورپردازی · منبع و شدت")) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Fake3DValueControl("X", params.fake3dLightSourceX, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceX = it) }
+                            Fake3DValueControl("Y", params.fake3dLightSourceY, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceY = it) }
+                            Fake3DValueControl("Z", params.fake3dLightSourceZ, -500f..500f, " px", Modifier.weight(1f)) { params = params.copy(fake3dLightSourceZ = it) }
                         }
-                    } else {
-                        Fake3DSection(tr("Extrusion layers", "لایه‌های اکستروژن")) {
-                            Fake3DValueControl(tr("Depth copies", "کپی عمق"), params.depthLayers, 2f..8f, "", Modifier.fillMaxWidth()) { params = params.copy(depthLayers = it.toInt().toDouble()) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Fake3DValueControl(tr("Intensity", "شدت نور"), params.lightIntensity, 0f..100f, "%", Modifier.weight(1f)) { params = params.copy(lightIntensity = it) }
+                            Fake3DValueControl(tr("Shadow", "سایه"), params.shadow, 0f..100f, "%", Modifier.weight(1f)) { params = params.copy(shadow = it) }
+                            Fake3DValueControl(tr("Depth copies", "کپی عمق"), params.depthLayers, 2f..8f, "", Modifier.weight(1f)) { params = params.copy(depthLayers = it.toInt().toDouble()) }
                         }
                     }
                     Text(tr("Only controls used by this mode are shown; the original Fake 3D keeps its full control set.", "فقط کنترل‌های مؤثر بر این حالت نمایش داده می‌شوند؛ تمام تنظیمات Fake 3D اصلی حفظ شده‌اند."), color = StudioColors.TextMuted, fontSize = 10.sp)
