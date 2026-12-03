@@ -279,6 +279,13 @@ private fun DrawScope.drawOverlay(state: EditorState, box: Box?, density: Float)
         }
     }
     if (state.tool == Tool.NODE) drawNodes(state, density)
+    if (state.tool in PATH_TOUCHPAD_TOOLS) {
+        val cursor = state.toScreen(state.pathTouchCursor.x.toDouble(), state.pathTouchCursor.y.toDouble())
+        val r = 9f * density
+        drawCircle(StudioColors.Accent, r, cursor, style = Stroke(1.7f * density))
+        drawLine(StudioColors.Accent, Offset(cursor.x - r * 1.7f, cursor.y), Offset(cursor.x + r * 1.7f, cursor.y), 1.2f * density)
+        drawLine(StudioColors.Accent, Offset(cursor.x, cursor.y - r * 1.7f), Offset(cursor.x, cursor.y + r * 1.7f), 1.2f * density)
+    }
     state.penPath?.let { b -> drawPenPreview(state, b, density) }
     if (state.drawPoints.size >= 2) {
         val c = state.penColor
@@ -620,7 +627,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
 }
 
 /** Apply a one-shot anchor-point operation to the currently selected editable path. */
-private fun applyPathPointTool(state: EditorState, tool: Tool, point: Offset, hitRadius: Float) {
+internal fun applyPathPointTool(state: EditorState, tool: Tool, point: Offset, hitRadius: Float) {
     val ref = state.session.pathShape()
     val b = ref?.let { state.session.pathBezier(it) }
     val inverse = ref?.let { state.session.pathToDoc(it).inverse() }

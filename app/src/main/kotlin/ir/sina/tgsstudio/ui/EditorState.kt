@@ -41,6 +41,7 @@ class EditorState(val projectId: String, var projectName: String, val session: E
         set(value) {
             currentTool = value
             if (value != Tool.SELECT) gradientEditTarget = null
+            if (value != Tool.LINE) pathTouchLineStart = null
         }
     var gradientEditTarget by mutableStateOf<Target?>(null)
     fun syncGradientEditingSelection() {
@@ -137,8 +138,12 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     var fxPreviewing by mutableStateOf(false)
     var fxSelectionBefore: List<Target> = emptyList()
 
-    // node editor
+    // node editor and relative path-tool touchpad
     var nodeIndex by mutableIntStateOf(-1)
+    var pathTouchCursor by mutableStateOf(Offset(session.doc.width / 2f, session.doc.height / 2f))
+    var pathTouchSensitivity by mutableFloatStateOf(1f)
+    var pathTouchHandleMode by mutableIntStateOf(0)
+    var pathTouchLineStart by mutableStateOf<Offset?>(null)
 
     // timeline
     var selectedKey by mutableStateOf<Pair<Int, Int>?>(null)   // focused (row, keyframe index)
