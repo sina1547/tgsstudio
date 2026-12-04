@@ -90,7 +90,7 @@ class History(private val root: JsonObj, private val limit: Int = 100) {
     }
 
     fun redo(): Boolean {
-        if (pending != null) commit()
+        if (pending != null) commitPending()
         val e = redoStack.removeLastOrNull() ?: return false
         undoStack.addLast(Entry(e.label, root.deepCopy() as JsonObj))
         restore(e.snapshot)
