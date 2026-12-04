@@ -833,14 +833,14 @@ private fun ToolSettingsWindow(state: EditorState) {
         var measuredWindow by remember { mutableStateOf(IntSize.Zero) }
         val availableWidth = (maxWidth - 20.dp).coerceAtLeast(1.dp)
         val availableHeight = (maxHeight - 20.dp).coerceAtLeast(120.dp)
-        val windowWidth = minOf(280.dp, availableWidth)
+        val windowWidth = minOf(250.dp, availableWidth)
         val maxLeft = (constraints.maxWidth - measuredWindow.width).coerceAtLeast(0)
         val maxTop = (constraints.maxHeight - measuredWindow.height).coerceAtLeast(0)
         val baseLeft = maxLeft
         val baseTop = with(LocalDensity.current) { 10.dp.roundToPx() }.coerceAtMost(maxTop)
         val left = (baseLeft + state.toolSettingsOffset.x.roundToInt()).coerceIn(0, maxLeft)
         val top = (baseTop + state.toolSettingsOffset.y.roundToInt()).coerceIn(0, maxTop)
-        val compactMaxHeight = minOf(availableHeight * 0.48f, 340.dp)
+        val compactMaxHeight = minOf(availableHeight * 0.42f, 300.dp)
         val contentMaxHeight = (compactMaxHeight - 92.dp).coerceAtLeast(72.dp)
         val toolIcon = when (state.tool) {
             Tool.SELECT -> Ic.Select
