@@ -43,6 +43,10 @@ object Creator {
         "ty" to str("rc"), "d" to int(1), "s" to staticProp(w, h), "p" to staticProp(0.0, 0.0), "r" to staticProp(roundness), "nm" to str("Rectangle Path 1"),
     )
 
+    fun roundCorners(radius: Double): JsonObj = obj(
+        "ty" to str("rd"), "r" to staticProp(radius.coerceAtLeast(0.0)), "nm" to str("Round Corners"),
+    )
+
     fun ellipseItem(w: Double, h: Double): JsonObj = obj(
         "ty" to str("el"), "d" to int(1), "s" to staticProp(w, h), "p" to staticProp(0.0, 0.0), "nm" to str("Ellipse Path 1"),
     )
