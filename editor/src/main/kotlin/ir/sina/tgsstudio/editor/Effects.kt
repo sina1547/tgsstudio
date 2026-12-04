@@ -318,7 +318,7 @@ object EffectEngine {
 
         val oldParent = ParentOps.parentOf(idx, ref)
         val nullLayer = Creator.nullLayer(s.doc, arr, FX_PREFIX + kind.title)
-        nullLayer["tgsFxMeta"] = obj("preset" to str(EffectPresets.toJson(listOf(EffectPreset(kind.title, kind, p)))))
+        nullLayer["tgsFxSettings"] = obj("preset" to str(EffectPresets.toJson(listOf(EffectPreset(kind.title, kind, p)))))
         nullLayer.obj("ks")!!.also { it["p"] = staticProp(px, py, 0.0); it["a"] = staticProp(px, py, 0.0) }
         arr.items.add(ref.index, nullLayer)
         val nullRef = LayerRef(ref.scope, ref.index)
@@ -552,7 +552,7 @@ object EffectEngine {
         // A single identity controller owns the original artwork and both generated halo copies.
         // The Layers panel can therefore present Glow as one effect group instead of three peers.
         val controller = Creator.nullLayer(s.doc, arr, "${FX_PREFIX}Glow Controller")
-        controller["tgsFxMeta"] = obj("preset" to str(EffectPresets.toJson(listOf(EffectPreset(EffectKind.GLOW.title, EffectKind.GLOW, p)))))
+        controller["tgsFxSettings"] = obj("preset" to str(EffectPresets.toJson(listOf(EffectPreset(EffectKind.GLOW.title, EffectKind.GLOW, p)))))
         val controllerId = controller.int("ind") ?: return false
         if (oldParent != null) controller.putInt("parent", oldParent)
         arr.items.add(ref.index + 1, controller)
@@ -630,7 +630,7 @@ object EffectEngine {
         // A shared identity-at-rest controller rotates the original layer and every extrusion copy together.
         // X/Y are projected to signed 2D scale (Telegram-safe); Z uses native Lottie rotation.
         val controller = Creator.nullLayer(s.doc, arr, "${FX_PREFIX}Fake 3D Controller")
-        controller["tgsFxMeta"] = obj("preset" to str(EffectPresets.toJson(listOf(EffectPreset(kind.title, kind, p)))))
+        controller["tgsFxSettings"] = obj("preset" to str(EffectPresets.toJson(listOf(EffectPreset(kind.title, kind, p)))))
         val controllerId = controller.int("ind") ?: return 0
         if (oldParent != null) controller.putInt("parent", oldParent)
         val controllerKs = controller.obj("ks") ?: return 0
@@ -873,7 +873,8 @@ object EffectEngine {
 
     /** Stored, editable effect settings attached to the generated controller layer. */
     fun effectPresetOf(idx: DocIndex, ref: LayerRef): EffectPreset? {
-        val encoded = idx.layerRaw(ref)?.obj("tgsFxMeta")?.string("preset") ?: return null
+        val raw = idx.layerRaw(ref) ?: return null
+        val encoded = raw.obj("tgsFxSettings")?.string("preset") ?: raw.obj("tgsFxMeta")?.string("preset") ?: return null
         return EffectPresets.fromJson(encoded).firstOrNull()
     }
 
