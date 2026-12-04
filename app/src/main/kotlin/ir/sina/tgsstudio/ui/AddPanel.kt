@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import ir.sina.tgsstudio.editor.Creator
 import ir.sina.tgsstudio.editor.Skeleton
 import ir.sina.tgsstudio.editor.Target
+import ir.sina.tgsstudio.editor.ShapeTarget
 import ir.sina.tgsstudio.renderer.Rgba
 
 @Composable
@@ -88,20 +89,24 @@ fun AddPanel(state: EditorState, onPickSvg: () -> Unit, onText: () -> Unit) {
 
 /** Text is shaped with the selected imported font, then converted to editable TGS vector paths. */
 @Composable
-fun TextDialog(state: EditorState, onImportFont: () -> Unit, onDismiss: () -> Unit, parent: Target? = null) {
-    var text by remember { mutableStateOf("") }
-    var bold by remember { mutableStateOf(false) }
-    var italic by remember { mutableStateOf(false) }
-    var filledOutline by remember { mutableStateOf(true) }
-    var lineSpacing by remember { mutableStateOf("1.0") }
-    var fontSize by remember { mutableStateOf("220") }
+fun TextDialog(
+    state: EditorState, onImportFont: () -> Unit, onDismiss: () -> Unit,
+    parent: Target? = null, editingTarget: ShapeTarget? = null,
+) {
+    val existing = editingTarget?.let { state.session.index.shapeRaw(it.ref) }
+    var text by remember(editingTarget) { mutableStateOf(existing?.string("sinaText").orEmpty()) }
+    var bold by remember(editingTarget) { mutableStateOf(existing?.int("sinaTextBold") == 1) }
+    var italic by remember(editingTarget) { mutableStateOf(existing?.int("sinaTextItalic") == 1) }
+    var filledOutline by remember(editingTarget) { mutableStateOf(true) }
+    var lineSpacing by remember(editingTarget) { mutableStateOf((existing?.double("sinaTextLeading") ?: 1.0).toString()) }
+    var fontSize by remember(editingTarget) { mutableStateOf((existing?.double("sinaTextSize") ?: 220.0).toString()) }
     var color by remember { mutableStateOf(Rgba(1.0, 1.0, 1.0, 1.0)) }
     var picking by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val noText = tr("Couldn't turn this text into vectors.", "نتوانستم متن را به مسیر برداری تبدیل کنم.")
     AlertDialog(
         onDismissRequest = onDismiss, containerColor = StudioColors.Panel,
-        title = { Text(tr("Add text", "افزودن متن"), color = StudioColors.TextPrimary) },
+        title = { Text(if (editingTarget == null) tr("Add text", "افزودن متن") else tr("Edit text", "ویرایش متن"), color = StudioColors.TextPrimary) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(text, { text = it; error = null }, minLines = 2, maxLines = 4, label = { Text(tr("Text", "متن")) }, modifier = Modifier.fillMaxWidth())
@@ -123,7 +128,7 @@ fun TextDialog(state: EditorState, onImportFont: () -> Unit, onDismiss: () -> Un
                     SmallButton(tr("Centerline", "خط مرکزی"), { filledOutline = false }, primary = !filledOutline)
                 }
                 Text(
-                    tr("The selected font is remembered between sessions. TGS has no live-text layer; text is converted to editable vector paths.", "فونت انتخاب‌شده بین اجراها حفظ می‌شود. TGS لایه متن زنده ندارد و متن به مسیر برداری قابل ویرایش تبدیل می‌شود."),
+                    tr("Text source and typography settings are saved with the editable vector group. Convert it to shapes when you no longer need text editing.", "متن اصلی و تنظیمات تایپوگرافی همراه گروه برداری ذخیره می‌شوند؛ هر زمان ویرایش متن لازم نبود آن را به شکل تبدیل کنید."),
                     color = StudioColors.TextMuted, fontSize = 12.sp,
                 )
                 error?.let { Text(it, color = StudioColors.Danger, fontSize = 12.sp) }
@@ -138,17 +143,26 @@ fun TextDialog(state: EditorState, onImportFont: () -> Unit, onDismiss: () -> Un
                     error = noText
                 } else {
                     val scale = minOf(380.0 / mask.width, 200.0 / mask.height).coerceAtMost(1.0)
+                    val layerName = text.lineSequence().first().take(24).ifBlank { "Text" }
                     val added = if (filledOutline) {
                         val contours = TextRaster.outlines(mask)
-                        if (contours.isEmpty()) null else state.act { addOutlinedText(contours, scale, color, text.lineSequence().first().take(24), parent) }
+                        if (contours.isEmpty()) false else if (editingTarget != null) {
+                            state.act { replaceOutlinedText(editingTarget, contours, scale, color, layerName, text, px.toDouble(), leading.toDouble(), state.fontPath, bold, italic) }
+                        } else {
+                            state.act { addOutlinedText(contours, scale, color, layerName, parent, text, px.toDouble(), leading.toDouble(), state.fontPath, bold, italic) } != null
+                        }
                     } else {
                         val lines = Skeleton.centerline(mask)
-                        if (lines.paths.isEmpty()) null else state.act { addCenterlineText(lines, scale, color, text.lineSequence().first().take(24), parent) }
+                        if (lines.paths.isEmpty()) false else if (editingTarget != null) {
+                            state.act { replaceCenterlineText(editingTarget, lines, scale, color, layerName, text, px.toDouble(), leading.toDouble(), state.fontPath, bold, italic) }
+                        } else {
+                            state.act { addCenterlineText(lines, scale, color, layerName, parent, text, px.toDouble(), leading.toDouble(), state.fontPath, bold, italic) } != null
+                        }
                     }
-                    if (added == null) error = noText
-                    else { ; onDismiss() }
+                    if (!added) error = noText
+                    else onDismiss()
                 }
-            }) { Text(tr("Add", "افزودن"), color = StudioColors.Accent) }
+            }) { Text(if (editingTarget == null) tr("Add", "افزودن") else tr("Save text", "ذخیره متن"), color = StudioColors.Accent) }
         },
         dismissButton = { TextButton(onDismiss) { Text(tr("Cancel", "انصراف"), color = StudioColors.TextMuted) } },
     )
