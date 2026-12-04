@@ -275,7 +275,7 @@ private fun LayerTimingSection(state: EditorState, target: LayerTarget) {
 private fun Section(name: String, defaultOpen: Boolean = true, content: @Composable () -> Unit) {
     var open by rememberSaveable(name) { mutableStateOf(defaultOpen) }
     SectionHeader(name, open) { open = !open }
-    if (open) Column(Modifier.padding(bottom = 6.dp)) { content() }
+    if (open) Column(Modifier.padding(bottom = 3.dp)) { content() }
 }
 
 @Composable
@@ -284,7 +284,7 @@ private fun TransformSection(state: EditorState, t: Target) {
     var linked by rememberSaveable { mutableStateOf(true) }
     val box = state.session.let { s -> if (t is LayerTarget) ir.sina.tgsstudio.editor.Hit.bounds(s.scene(), t.layer) else ir.sina.tgsstudio.editor.Hit.bounds(s.scene(), t.layer, (t as ShapeTarget).ref.path) }
     Section(tr("Transform", "تبدیل")) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             NumberField(v.x, { state.act { setPosition(t, it, v.y) } }, Modifier.weight(1f), label = "X")
             NumberField(v.y, { state.act { setPosition(t, v.x, it) } }, Modifier.weight(1f), label = "Y")
         }

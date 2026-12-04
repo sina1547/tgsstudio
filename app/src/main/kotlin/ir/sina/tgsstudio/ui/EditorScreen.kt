@@ -1056,7 +1056,7 @@ private fun ToolBar(state: EditorState, onText: () -> Unit, onSvg: () -> Unit) {
 private fun ContextBars(state: EditorState, modifier: Modifier) {
     val tick = state.tick
     val sel = state.session.selection
-    Column(modifier.padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.padding(bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val pen = state.penPath
         fun updateSelectedShapeValue(key: String, value: Double) {
             val target = state.session.selection.singleOrNull() ?: return
@@ -1092,38 +1092,38 @@ private fun ContextBars(state: EditorState, modifier: Modifier) {
             when (state.tool) {
                 Tool.STAR -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelRaised).padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(tr("Star points: ${state.starPoints}", "تعداد پره‌ها: ${state.starPoints}"), color = StudioColors.TextMuted, fontSize = 11.sp)
-                    GestureSlider(state.starPoints.toFloat(), 3f..20f, {}, { value ->
+                    GestureSlider(state.starPoints.toFloat(), 3f..20f, { state.session.beginGesture("Adjust star points") }, { value ->
                         state.starPoints = value.toInt().coerceIn(3, 20)
                         updateSelectedShapeValue("points", state.starPoints.toDouble())
-                    }, {})
+                    }, { state.session.endGesture() })
                 }
                 Tool.POLYGON -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelRaised).padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(tr("Sides: ${state.polygonSides}", "تعداد اضلاع: ${state.polygonSides}"), color = StudioColors.TextMuted, fontSize = 11.sp)
-                    GestureSlider(state.polygonSides.toFloat(), 3f..20f, {}, { value ->
+                    GestureSlider(state.polygonSides.toFloat(), 3f..20f, { state.session.beginGesture("Adjust polygon sides") }, { value ->
                         state.polygonSides = value.toInt().coerceIn(3, 20)
                         updateSelectedShapeValue("points", state.polygonSides.toDouble())
-                    }, {})
+                    }, { state.session.endGesture() })
                 }
                 Tool.RECT -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelRaised).padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(tr("Corner radius: ${state.rectRoundness.toInt()} px", "گردی گوشه: ${state.rectRoundness.toInt()} پیکسل"), color = StudioColors.TextMuted, fontSize = 11.sp)
-                    GestureSlider(state.rectRoundness, 0f..120f, {}, { value ->
+                    GestureSlider(state.rectRoundness, 0f..120f, { state.session.beginGesture("Adjust rectangle radius") }, { value ->
                         state.rectRoundness = value.coerceIn(0f, 120f)
                         updateSelectedShapeValue("roundness", state.rectRoundness.toDouble())
-                    }, {})
+                    }, { state.session.endGesture() })
                 }
                 Tool.ARC -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelRaised).padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(tr("Arc angle: ${state.arcDegrees}°", "زاویه کمان: ${state.arcDegrees}°"), color = StudioColors.TextMuted, fontSize = 11.sp)
-                    GestureSlider(state.arcDegrees.toFloat(), 30f..360f, {}, { value ->
+                    GestureSlider(state.arcDegrees.toFloat(), 30f..360f, { state.session.beginGesture("Adjust arc angle") }, { value ->
                         state.arcDegrees = value.toInt().coerceIn(30, 360)
                         state.updateParametricToolPath(Tool.ARC)
-                    }, {})
+                    }, { state.session.endGesture() })
                 }
                 Tool.SPIRAL -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelRaised).padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(tr("Turns: ${state.spiralTurns}", "تعداد دور: ${state.spiralTurns}"), color = StudioColors.TextMuted, fontSize = 11.sp)
-                    GestureSlider(state.spiralTurns.toFloat(), 1f..6f, {}, { value ->
+                    GestureSlider(state.spiralTurns.toFloat(), 1f..6f, { state.session.beginGesture("Adjust spiral turns") }, { value ->
                         state.spiralTurns = value.toInt().coerceIn(1, 6)
                         state.updateParametricToolPath(Tool.SPIRAL)
-                    }, {})
+                    }, { state.session.endGesture() })
                 }
                 else -> Unit
             }
