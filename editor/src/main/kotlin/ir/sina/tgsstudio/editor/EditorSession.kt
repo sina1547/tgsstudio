@@ -294,7 +294,7 @@ class EditorSession(val doc: LottieDocument) {
 
     fun beginGesture(label: String) = history.begin(label)
     fun endGesture() { history.commit(); touch() }
-    fun cancelGesture() { history.cancel(); touch() }
+    fun cancelGesture() { history.cancel(); revalidate(); touch() }
 
     private fun movable() = selection.filter { !isLocked(it.layer) }
 
