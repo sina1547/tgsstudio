@@ -238,7 +238,11 @@ fun TimelinePanel(state: EditorState) {
             val selEntry = sk?.let { rows.getOrNull(it.first) }
             LayerTracks(state, contentWidthDp, hScroll, rows, scope)
 
-            if (selEntry != null && sk != null) KeyframeBar(state, selEntry, sk.second)
+            if (selEntry != null && sk != null) {
+                CompositionLocalProvider(LocalLayoutDirection provides if (state.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                    KeyframeBar(state, selEntry, sk.second)
+                }
+            }
 
             if (target == null || rows.isEmpty()) {
                 Text(tr("Select a layer or shape to see its animatable properties.", "یک لایه یا شکل را انتخاب کنید تا ویژگی‌های قابل انیمیشنش را ببینید."), color = StudioColors.TextMuted, modifier = Modifier.padding(16.dp))
@@ -499,7 +503,8 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                                         val ref = layerRow.ref
                                         val markerTracks = layerKeyframes.getOrNull(row).orEmpty()
                                         val markerHit = markerTracks.mapIndexedNotNull { propertyIndex, track ->
-                                            val laneY = rulerPx + row * rowPx + rowPx * ((propertyIndex + 1f) / (markerTracks.size + 1f))
+                                            val rowTop = rulerPx + row * rowPx + if (hasInlineProperties && row > selectedIndex) propertyBlockPx else 0f
+                                            val laneY = rowTop + rowPx * ((propertyIndex + 1f) / (markerTracks.size + 1f))
                                             val keyIndex = track.second.indexOfFirst { keyTime ->
                                                 val keyX = ((keyTime - doc.inPoint) * ppf).toFloat()
                                                 kotlin.math.abs(keyX - down.position.x) <= 14f * density &&
