@@ -2,6 +2,7 @@ package ir.sina.tgsstudio.editor
 
 import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.document.ShapeRef
+import ir.sina.tgsstudio.renderer.Bezier
 import ir.sina.tgsstudio.renderer.Rgba
 import ir.sina.tgsstudio.renderer.SceneBuilder
 import kotlin.test.*
@@ -432,6 +433,26 @@ class SessionTest {
         assertEquals(2, s.strokeAlignment(target))
         val rendered = s.scene().layers.flatMap { it.items }.first { it.stroke != null }.stroke!!
         assertEquals(2, rendered.alignment)
+    }
+
+    @Test fun editableTextSourceCanBeReopenedUpdatedAndConvertedToShapes() {
+        val s = session()
+        val path = Bezier(true, doubleArrayOf(0.0, 0.0, 20.0, 0.0, 20.0, 20.0, 0.0, 20.0), DoubleArray(8), DoubleArray(8))
+        val layer = s.addOutlinedText(
+            listOf(path), 1.0, Rgba(1.0, 1.0, 1.0, 1.0), "Hello",
+            sourceText = "Hello", fontSize = 48.0, lineSpacing = 1.2, bold = true,
+        )!!
+        val target = ShapeTarget(ShapeRef(layer.layer, listOf(0)))
+        assertEquals("Hello", s.index.shapeRaw(target.ref)?.string("sinaText"))
+        assertTrue(s.replaceOutlinedText(
+            target, listOf(path), 1.2, Rgba(0.2, 0.8, 1.0, 1.0), "World",
+            "World", 64.0, 1.0, null, false, true,
+        ))
+        val updated = s.index.shapeRaw(target.ref)!!
+        assertEquals("World", updated.string("sinaText"))
+        assertEquals(64.0, updated.double("sinaTextSize"))
+        assertTrue(s.convertEditableTextToShapes(target))
+        assertNull(s.index.shapeRaw(target.ref)?.string("sinaText"))
     }
 
     @Test fun alignSelectionToSelectionMovesObjectsToCombinedSelectionEdges() {
