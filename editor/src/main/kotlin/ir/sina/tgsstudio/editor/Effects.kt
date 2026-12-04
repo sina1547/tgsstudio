@@ -43,6 +43,7 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
     ORBIT("orbit", "Orbit", EffectWork.TRANSFORM, periodic = true),
     FLIP("flip", "Flip", EffectWork.TRANSFORM, periodic = true),
     ZOOM_POP("zoom_pop", "Zoom Pop", EffectWork.OPACITY),
+    MOVE_ALONG_PATH("move_along_path", "Move Along Path", EffectWork.TRANSFORM, periodic = true, directional = true),
     DRAW_ON("draw_on", "Draw On", EffectWork.TRIM),
     DRAW_OFF("draw_off", "Draw Off", EffectWork.TRIM),
     GLOW("glow", "Glow", EffectWork.GLOW, periodic = true),
@@ -75,6 +76,7 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
             ORBIT -> EffectParams(start, sec(1.6), loop = true)
             FLIP -> EffectParams(start, sec(1.0), loop = true)
             ZOOM_POP -> EffectParams(start, sec(0.8))
+            MOVE_ALONG_PATH -> EffectParams(start, sec(2.0), direction = 1)
             DRAW_ON, DRAW_OFF -> EffectParams(start, sec(1.0))
             GLOW -> EffectParams(start, sec(1.5), loop = false)
             FAKE_3D -> EffectParams(start, sec(0.8), depth = 28.0, perspective = 8.0, bevel = 2.0, lightAngle = 315.0, lightIntensity = 70.0, shadow = 32.0, depthLayers = 5.0)
@@ -236,7 +238,8 @@ object EffectEngine {
 
     private class Key(val frame: Double, val v: DoubleArray, val ease: Easing = easeInOut)
 
-    fun apply(s: EditorSession, targets: List<LayerTarget>, kind: EffectKind, p: EffectParams): EffectResult {
+    fun apply(s: EditorSession, targets: List<LayerTarget>, kind: EffectKind, p: EffectParams, pathRef: ShapeRef? = null): EffectResult {
+        if (kind == EffectKind.MOVE_ALONG_PATH) return applyAlongPath(s, targets, p, pathRef)
         if (!kind.supported) return EffectResult(targets, setOf(EffectNote.BLUR_UNSUPPORTED), 0)
         if (targets.isEmpty()) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
         val notes = LinkedHashSet<EffectNote>()
@@ -304,7 +307,7 @@ object EffectEngine {
 
     // ---- transform effects: an identity-at-rest Null parent --------------------------------------------------
 
-    private fun wrapWithNull(s: EditorSession, ref: LayerRef, kind: EffectKind, p: EffectParams, tl: Timeline, notes: MutableSet<EffectNote>): LayerRef? {
+    private fun wrapWithNull(s: EditorSession, ref: LayerRef, kind: EffectKind, p: EffectParams, tl: Timeline, notes: MutableSet<EffectNote>, pathMotion: List<Triple<Double, Double, Double>>? = null): LayerRef? {
         val idx = s.index
         val arr = idx.layerArray(ref.scope) ?: return null
         val frame = tl.start
