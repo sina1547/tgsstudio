@@ -246,7 +246,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             }
             return
         }
-        val ok = runCatching {
+        val exportResult = runCatching {
             val bytes = if (selectedLayer == null) {
                 when (kind) {
                     ExportKind.TGS -> Exporter.tgs(doc)
@@ -262,8 +262,16 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                     else -> error("Unsupported selected-layer export")
                 }
             }
+            if (kind == ExportKind.TGS) {
+                check(TgsCodec.isGzip(bytes)) { "The generated TGS file is not gzip-compressed." }
+                val roundTrip = TgsCodec.read(bytes)
+                val errors = Validator.validate(roundTrip, asExported = false).filter { it.severity == Severity.ERROR }
+                check(errors.isEmpty()) { "TGS validation failed: " + errors.joinToString { it.code + if (it.detail.isBlank()) "" else " (${it.detail})" } }
+            }
             context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("no stream")
-        }.isSuccess
+        }
+        exportResult.onFailure { exportError = describeMediaFailure(it) }
+        val ok = exportResult.isSuccess
         Toast.makeText(context, if (ok) (if (lang == Lang.FA) "خروجی ${kind.ext.uppercase()} ذخیره شد" else "${kind.ext.uppercase()} exported") else (if (lang == Lang.FA) "خروجی ناموفق بود" else "Export failed"), Toast.LENGTH_SHORT).show()
     }
     val tgsExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportKind.TGS.mime)) { writeExport(it, ExportKind.TGS) }
