@@ -518,7 +518,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                                 svgPathReplaceTarget = target
                                 svgPathReplacePicker.launch(arrayOf("image/svg+xml", "image/svg", "application/xml", "text/xml", "*/*"))
                             }
-                            PanelTab.PROPERTIES -> PropertiesPanel(state)
+                            PanelTab.PROPERTIES -> TimelinePanel(state)
                         }
                     }
                 }
@@ -680,10 +680,9 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             onDismiss = { showExport = false },
         )
     }
-    if (showCanvasSize) CanvasSizeDialog(
-        doc.width,
-        doc.height,
-        onApply = { width, height ->
+    if (showCanvasSize) CanvasWorkspaceDialog(
+        state = state,
+        onApplySize = { width, height ->
             state.act { setCanvasSize(width, height) }
             state.viewFitted = false
             state.fit(state.fitSize.x, state.fitSize.y)
@@ -710,7 +709,6 @@ private fun CanvasArea(state: EditorState, onText: () -> Unit, onSvg: () -> Unit
     val centerY = doc.height / 2.0
     fun finishAdd() {
         state.tool = Tool.SELECT
-        state.updatePanel(PanelTab.PROPERTIES)
     }
     fun addObject(block: ir.sina.tgsstudio.editor.EditorSession.() -> Unit) {
         state.act(block)
@@ -786,28 +784,7 @@ private fun CanvasArea(state: EditorState, onText: () -> Unit, onSvg: () -> Unit
                         ToolDrawerItem(state, Tool.DRAW, Ic.Draw, tr("Freehand", "طراحی آزاد"), { state.toolsDrawerOpen = false })
                         ToolDrawerItem(state, Tool.ERASE, Ic.Eraser, tr("Stroke Eraser", "پاک‌کن خطوط"), { state.toolsDrawerOpen = false })
                     }
-                    SmallButton(tr(if (showUtilities) "Hide workspace options" else "Workspace & canvas options", if (showUtilities) "بستن امکانات محیط" else "تنظیمات محیط و بوم"), { showUtilities = !showUtilities }, primary = showUtilities, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 5.dp))
-                    if (showUtilities) {
                     ToolDrawerAction(Ic.Fit, tr("Fit canvas", "برازش بوم")) { state.fit(state.fitSize.x, state.fitSize.y) }
-                    ToolGroupLabel(tr("Canvas guides", "راهنماهای بوم"))
-                    SmallButton(tr(if (state.showGrid) "Grid ✓" else "Grid", if (state.showGrid) "شبکه ✓" else "شبکه"), { state.persistShowGrid(!state.showGrid) }, primary = state.showGrid, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
-                    SmallButton(tr(if (state.showRulers) "Rulers ✓" else "Rulers", if (state.showRulers) "خط‌کش ✓" else "خط‌کش"), { state.persistShowRulers(!state.showRulers) }, primary = state.showRulers, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
-                    SmallButton(tr(if (state.snapToGrid) "Snap ✓" else "Snap to grid", if (state.snapToGrid) "چسبیدن ✓" else "چسبیدن به شبکه"), { state.persistSnapToGrid(!state.snapToGrid) }, primary = state.snapToGrid, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        SmallButton("−", { state.persistGridSpacing(state.gridSpacing / 2f) }, modifier = Modifier.weight(1f))
-                        SmallButton("${state.gridSpacing.toInt()} px", {}, modifier = Modifier.weight(2f))
-                        SmallButton("+", { state.persistGridSpacing(state.gridSpacing * 2f) }, modifier = Modifier.weight(1f))
-                    }
-                    Text(
-                        "${(state.viewScale / (minOf(state.fitSize.x / state.session.doc.width, state.fitSize.y / state.session.doc.height).coerceAtLeast(0.0001f) * 0.92f) * 100).toInt()}%",
-                        color = StudioColors.TextMuted, fontSize = 11.sp,
-                        modifier = Modifier.align(Alignment.End).padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                    ToolGroupLabel(tr("Workspace", "محیط کاری"))
-                    listOf(Workspace.DESIGN to tr("Design", "طراحی"), Workspace.ANIMATION to tr("Animation", "انیمیشن"), Workspace.ADVANCED to tr("Advanced", "پیشرفته")).forEach { (w, label) ->
-                        SmallButton(label, { state.setWorkspaceMode(w); state.toolsDrawerOpen = false }, primary = state.workspace == w, modifier = Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 2.dp))
-                    }
-                    }
                     Box(Modifier.fillMaxWidth().padding(vertical = 5.dp).height(1.dp).background(StudioColors.Divider))
                 }
             } else {
@@ -852,7 +829,7 @@ private fun ToolSettingsWindow(state: EditorState) {
     var measuredWindow by remember { mutableStateOf(IntSize.Zero) }
     val maxLeft = (constraints.maxWidth - measuredWindow.width).coerceAtLeast(0)
     val maxTop = (constraints.maxHeight - measuredWindow.height).coerceAtLeast(0)
-    val left = (maxLeft + state.toolSettingsOffset.x.roundToInt()).coerceIn(0, maxLeft)
+    val left = (maxLeft / 2 + state.toolSettingsOffset.x.roundToInt()).coerceIn(0, maxLeft)
     val topInset = with(density) { 10.dp.roundToPx() }
     val top = (topInset + state.toolSettingsOffset.y.roundToInt()).coerceIn(0, maxTop)
     Column(
@@ -869,18 +846,20 @@ private fun ToolSettingsWindow(state: EditorState) {
         Row(
             Modifier.fillMaxWidth()
                 .background(StudioColors.PanelRaised)
-                .pointerInput(Unit) {
+                .padding(start = 7.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.width(34.dp).height(34.dp).pointerInput(state) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
                         state.toolSettingsOffset = state.toolSettingsOffset + dragAmount
                     }
-                }
-                .padding(start = 12.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Ic.Tools, StudioColors.Accent, 19.dp)
+                },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Ic.Tools, StudioColors.Accent, 19.dp) }
             Text(tr("Tool settings", "تنظیمات ابزار") + " · " + toolName, color = StudioColors.TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(start = 8.dp), maxLines = 1)
-            IconBtn(Ic.Close, { state.toolSettingsOpen = false }, size = 34.dp, iconSize = 17.dp)
+            IconBtn(Ic.Close, { state.cancelToolSettings() }, size = 34.dp, iconSize = 17.dp)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
         Column(
@@ -891,6 +870,17 @@ private fun ToolSettingsWindow(state: EditorState) {
             ContextBars(state, Modifier.fillMaxWidth())
             Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
             ToolWindowProperties(state)
+        }
+        Row(
+            Modifier.fillMaxWidth().background(StudioColors.PanelRaised).padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextButton(onClick = { state.cancelToolSettings() }, modifier = Modifier.weight(1f)) {
+                Text(tr("Cancel", "انصراف"), color = StudioColors.TextMuted, fontSize = 12.sp)
+            }
+            TextButton(onClick = { state.confirmToolSettings() }, modifier = Modifier.weight(1f)) {
+                Text(tr("Apply", "تأیید"), color = StudioColors.Accent, fontSize = 12.sp)
+            }
         }
     }
     }
@@ -981,7 +971,10 @@ private fun TopBar(state: EditorState, onBack: () -> Unit, onSave: () -> Unit, o
                 DropdownMenuItem(text = { Text(tr("Preview", "پیش‌نمایش"), color = StudioColors.TextPrimary) }, onClick = { onMenuClose(); onPreview() })
                 DropdownMenuItem(text = { Text(tr("Rename project", "تغییر نام پروژه"), color = StudioColors.TextPrimary) }, onClick = { onMenuClose(); onRename() })
                 DropdownMenuItem(text = { Text(tr("Fit to screen", "جای‌دهی در صفحه"), color = StudioColors.TextPrimary) }, onClick = { onMenuClose(); state.fit(state.fitSize.x, state.fitSize.y) })
-                DropdownMenuItem(text = { Text(tr("Canvas size…", "اندازه بوم…"), color = StudioColors.TextPrimary) }, onClick = { onMenuClose(); onCanvasSize() })
+                DropdownMenuItem(text = { Text(tr("Canvas & workspace…", "تنظیمات بوم و محیط…"), color = StudioColors.TextPrimary) }, onClick = { onMenuClose(); onCanvasSize() })
+                DropdownMenuItem(text = { Text(tr(if (state.showGrid) "Hide grid" else "Show grid", if (state.showGrid) "پنهان‌کردن شبکه" else "نمایش شبکه"), color = StudioColors.TextPrimary) }, onClick = { onMenuClose(); state.persistShowGrid(!state.showGrid) })
+                DropdownMenuItem(text = { Text(tr(if (state.showRulers) "Hide rulers" else "Show rulers", if (state.showRulers) "پنهان‌کردن خط‌کش" else "نمایش خط‌کش"), color = StudioColors.TextPrimary) }, onClick = { onMenuClose(); state.persistShowRulers(!state.showRulers) })
+                DropdownMenuItem(text = { Text(tr(if (state.snapToGrid) "Disable snap" else "Snap to grid", if (state.snapToGrid) "غیرفعال‌کردن چسبیدن به شبکه" else "چسبیدن به شبکه"), color = StudioColors.TextPrimary) }, onClick = { onMenuClose(); state.persistSnapToGrid(!state.snapToGrid) })
             }
         }
     }
@@ -1176,7 +1169,6 @@ private fun ContextBars(state: EditorState, modifier: Modifier) {
                 IconBtn(Ic.Copy, { state.act { duplicateSelection() } }, size = 40.dp, iconSize = 20.dp)
                 IconBtn(Ic.Up, { sel.singleOrNull()?.let { t -> state.act { move(t, -1) } } }, enabled = sel.size == 1, size = 40.dp, iconSize = 20.dp)
                 IconBtn(Ic.Down, { sel.singleOrNull()?.let { t -> state.act { move(t, 1) } } }, enabled = sel.size == 1, size = 40.dp, iconSize = 20.dp)
-                IconBtn(Ic.Props, { state.updatePanel(PanelTab.PROPERTIES) }, size = 40.dp, iconSize = 20.dp)
                 IconBtn(Ic.Trash, { state.act { deleteSelection() }; state.message = if (state.isFa) "حذف شد — با Undo برمی‌گردد" else "Deleted — Undo brings it back" }, size = 40.dp, iconSize = 20.dp, tint = StudioColors.Danger)
             }
         }
@@ -1281,7 +1273,6 @@ private fun PanelTabBar(state: EditorState) {
         DockItem(PanelTab.TIMELINE, Ic.Timeline, tr("Timeline", "تایم‌لاین")),
         DockItem(PanelTab.EFFECTS, Ic.Effects, tr("Effects", "افکت‌ها")),
         DockItem(PanelTab.LAYERS, Ic.Layers, tr("Layers", "لایه‌ها")),
-        DockItem(PanelTab.PROPERTIES, Ic.Props, tr("Properties", "ویژگی‌ها")),
     )
     Row(
         Modifier.fillMaxWidth().height(54.dp).background(StudioColors.Panel)

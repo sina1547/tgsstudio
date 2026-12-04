@@ -96,6 +96,9 @@ fun PropertiesPanel(state: EditorState) {
 
 @Composable
 fun ToolWindowProperties(state: EditorState) {
+    if (state.tool in PATH_TOUCHPAD_TOOLS) {
+        PathTouchpad(state, Modifier.fillMaxWidth().padding(bottom = 6.dp))
+    }
     val sel = state.session.selection
     val target = sel.firstOrNull() ?: return
     val maskTarget = sel.filterIsInstance<LayerTarget>().firstOrNull() ?: target.let { LayerTarget(it.layer) }

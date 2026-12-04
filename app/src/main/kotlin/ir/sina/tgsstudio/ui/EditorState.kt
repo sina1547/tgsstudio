@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import ir.sina.tgsstudio.data.AppPrefs
 import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonStr
 import ir.sina.tgsstudio.editor.EditorSession
 import ir.sina.tgsstudio.editor.PathOps
 import ir.sina.tgsstudio.renderer.Bezier
@@ -21,6 +22,28 @@ import kotlin.math.sin
 enum class Tool { SELECT, HAND, PEN, NODE, ADD_NODE, DELETE_NODE, SMOOTH_NODE, CORNER_NODE, LINE, RECT, ELLIPSE, STAR, POLYGON, ARC, SPIRAL, DRAW, ERASE }
 enum class Workspace { DESIGN, ANIMATION, ADVANCED }
 enum class PanelTab { LAYERS, PROPERTIES, TIMELINE, EFFECTS }
+
+private data class ToolSettingsSnapshot(
+    val constrainShape: Boolean,
+    val drawFromCenter: Boolean,
+    val multiSelect: Boolean,
+    val starPoints: Int,
+    val polygonSides: Int,
+    val rectRoundness: Float,
+    val arcDegrees: Int,
+    val spiralTurns: Int,
+    val snapToGrid: Boolean,
+    val penColor: Rgba,
+    val penWidth: Float,
+    val penOpacity: Float,
+    val penWriteOn: Boolean,
+    val penFill: Boolean,
+    val penSpeed: Float,
+    val pathTouchCursor: Offset,
+    val pathTouchSensitivity: Float,
+    val pathTouchHandleMode: Int,
+    val nodeIndex: Int,
+)
 
 /**
  * UI state of one open project. The document itself lives in [session] (pure Kotlin); this class only
@@ -43,14 +66,14 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     var tool: Tool
         get() = currentTool
         set(value) {
+            if (toolSettingsOpen) confirmToolSettings()
             currentTool = value
-            toolSettingsOpen = true
             if (value != Tool.SELECT) gradientEditTarget = null
             if (value != Tool.LINE) pathTouchLineStart = null
-            if (value in PATH_TOUCHPAD_TOOLS) updatePanel(PanelTab.PROPERTIES)
             if (value in setOf(Tool.LINE, Tool.RECT, Tool.ELLIPSE, Tool.STAR, Tool.POLYGON, Tool.ARC, Tool.SPIRAL)) {
                 createDefaultToolObject(value)
             }
+            openToolSettings()
         }
     var gradientEditTarget by mutableStateOf<Target?>(null)
     fun syncGradientEditingSelection() {
@@ -61,6 +84,58 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     var toolsDrawerOpen by mutableStateOf(false)
     var toolSettingsOpen by mutableStateOf(false)
     var toolSettingsOffset by mutableStateOf(Offset.Zero)
+
+    private var toolSettingsSnapshot: ToolSettingsSnapshot? = null
+
+    /** Start a transactional edit scope for the floating settings window. */
+    fun openToolSettings() {
+        if (toolSettingsOpen) return
+        toolSettingsSnapshot = ToolSettingsSnapshot(
+            constrainShape, drawFromCenter, multiSelect, starPoints, polygonSides,
+            rectRoundness, arcDegrees, spiralTurns, snapToGrid, penColor, penWidth,
+            penOpacity, penWriteOn, penFill, penSpeed, pathTouchCursor,
+            pathTouchSensitivity, pathTouchHandleMode, nodeIndex,
+        )
+        toolSettingsOpen = true
+        if (!session.history.isGestureOpen) session.beginGesture("Tool settings")
+    }
+
+    /** Keep all edits made in the floating window as one undoable operation. */
+    fun confirmToolSettings() {
+        if (session.history.isGestureOpen) session.endGesture()
+        toolSettingsSnapshot = null
+        toolSettingsOpen = false
+        changed()
+    }
+
+    /** Roll back document edits and local tool defaults changed before confirmation. */
+    fun cancelToolSettings() {
+        if (session.history.isGestureOpen) session.cancelGesture()
+        toolSettingsSnapshot?.let { snapshot ->
+            constrainShape = snapshot.constrainShape
+            drawFromCenter = snapshot.drawFromCenter
+            multiSelect = snapshot.multiSelect
+            starPoints = snapshot.starPoints
+            polygonSides = snapshot.polygonSides
+            rectRoundness = snapshot.rectRoundness
+            arcDegrees = snapshot.arcDegrees
+            spiralTurns = snapshot.spiralTurns
+            persistSnapToGrid(snapshot.snapToGrid)
+            penColor = snapshot.penColor
+            penWidth = snapshot.penWidth
+            penOpacity = snapshot.penOpacity
+            penWriteOn = snapshot.penWriteOn
+            penFill = snapshot.penFill
+            penSpeed = snapshot.penSpeed
+            pathTouchCursor = snapshot.pathTouchCursor
+            pathTouchSensitivity = snapshot.pathTouchSensitivity
+            pathTouchHandleMode = snapshot.pathTouchHandleMode
+            nodeIndex = snapshot.nodeIndex
+        }
+        toolSettingsSnapshot = null
+        toolSettingsOpen = false
+        changed()
+    }
     var constrainShape by mutableStateOf(false)
     var drawFromCenter by mutableStateOf(false)
     // Parametric shape defaults; each creation uses the current values.
@@ -127,8 +202,14 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     fun persistShowRulers(value: Boolean) { showRulers = value; prefs.showRulers = value }
     fun persistSnapToGrid(value: Boolean) { snapToGrid = value; prefs.snapToGrid = value }
     fun persistGridSpacing(value: Float) { gridSpacing = value.coerceIn(5f, 500f); prefs.gridSpacing = gridSpacing }
+
+    /** Empty background restores the transparent checkerboard; six hex digits set a solid composition background. */
+    fun setCanvasBackground(hex: String?) {
+        val normalized = hex?.trim()?.removePrefix("#")?.takeIf { it.matches(Regex("^[0-9A-Fa-f]{6}$")) } ?: ""
+        act { edit("Set canvas background") { doc.root["bg"] = JsonStr(normalized) } }
+    }
     var workspace by mutableStateOf(runCatching { Workspace.valueOf(prefs.workspace.uppercase()) }.getOrDefault(Workspace.DESIGN))
-    var panel by mutableStateOf<PanelTab?>(if (prefs.panelOpen) runCatching { PanelTab.valueOf(prefs.openPanel.uppercase()) }.getOrNull() else PanelTab.TIMELINE)
+    var panel by mutableStateOf<PanelTab?>(if (prefs.panelOpen) runCatching { PanelTab.valueOf(prefs.openPanel.uppercase()) }.getOrNull()?.takeUnless { it == PanelTab.PROPERTIES } ?: PanelTab.TIMELINE else PanelTab.TIMELINE)
     var panelHeightDp by mutableFloatStateOf(prefs.panelHeightDp)
     var previewMode by mutableStateOf(false)
     var multiSelect by mutableStateOf(false)
