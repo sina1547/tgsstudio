@@ -23,6 +23,28 @@ enum class Tool { SELECT, HAND, PEN, NODE, ADD_NODE, DELETE_NODE, SMOOTH_NODE, C
 enum class Workspace { DESIGN, ANIMATION, ADVANCED }
 enum class PanelTab { LAYERS, PROPERTIES, TIMELINE, EFFECTS }
 
+private data class ToolSettingsSnapshot(
+    val constrainShape: Boolean,
+    val drawFromCenter: Boolean,
+    val multiSelect: Boolean,
+    val starPoints: Int,
+    val polygonSides: Int,
+    val rectRoundness: Float,
+    val arcDegrees: Int,
+    val spiralTurns: Int,
+    val snapToGrid: Boolean,
+    val penColor: Rgba,
+    val penWidth: Float,
+    val penOpacity: Float,
+    val penWriteOn: Boolean,
+    val penFill: Boolean,
+    val penSpeed: Float,
+    val pathTouchCursor: Offset,
+    val pathTouchSensitivity: Float,
+    val pathTouchHandleMode: Int,
+    val nodeIndex: Int,
+)
+
 /**
  * UI state of one open project. The document itself lives in [session] (pure Kotlin); this class only
  * holds what the screen needs: tool, panels, playback, viewport. Call [changed] after touching the session.
@@ -63,9 +85,17 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     var toolSettingsOpen by mutableStateOf(false)
     var toolSettingsOffset by mutableStateOf(Offset.Zero)
 
+    private var toolSettingsSnapshot: ToolSettingsSnapshot? = null
+
     /** Start a transactional edit scope for the floating settings window. */
     fun openToolSettings() {
         if (toolSettingsOpen) return
+        toolSettingsSnapshot = ToolSettingsSnapshot(
+            constrainShape, drawFromCenter, multiSelect, starPoints, polygonSides,
+            rectRoundness, arcDegrees, spiralTurns, snapToGrid, penColor, penWidth,
+            penOpacity, penWriteOn, penFill, penSpeed, pathTouchCursor,
+            pathTouchSensitivity, pathTouchHandleMode, nodeIndex,
+        )
         toolSettingsOpen = true
         if (!session.history.isGestureOpen) session.beginGesture("Tool settings")
     }
@@ -73,13 +103,36 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     /** Keep all edits made in the floating window as one undoable operation. */
     fun confirmToolSettings() {
         if (session.history.isGestureOpen) session.endGesture()
+        toolSettingsSnapshot = null
         toolSettingsOpen = false
         changed()
     }
 
-    /** Roll back every unconfirmed edit made in the floating settings window. */
+    /** Roll back document edits and local tool defaults changed before confirmation. */
     fun cancelToolSettings() {
         if (session.history.isGestureOpen) session.cancelGesture()
+        toolSettingsSnapshot?.let { snapshot ->
+            constrainShape = snapshot.constrainShape
+            drawFromCenter = snapshot.drawFromCenter
+            multiSelect = snapshot.multiSelect
+            starPoints = snapshot.starPoints
+            polygonSides = snapshot.polygonSides
+            rectRoundness = snapshot.rectRoundness
+            arcDegrees = snapshot.arcDegrees
+            spiralTurns = snapshot.spiralTurns
+            persistSnapToGrid(snapshot.snapToGrid)
+            penColor = snapshot.penColor
+            penWidth = snapshot.penWidth
+            penOpacity = snapshot.penOpacity
+            penWriteOn = snapshot.penWriteOn
+            penFill = snapshot.penFill
+            penSpeed = snapshot.penSpeed
+            pathTouchCursor = snapshot.pathTouchCursor
+            pathTouchSensitivity = snapshot.pathTouchSensitivity
+            pathTouchHandleMode = snapshot.pathTouchHandleMode
+            nodeIndex = snapshot.nodeIndex
+        }
+        toolSettingsSnapshot = null
         toolSettingsOpen = false
         changed()
     }
