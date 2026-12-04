@@ -97,10 +97,10 @@ fun TextDialog(
     var text by remember(editingTarget) { mutableStateOf(existing?.string("sinaText").orEmpty()) }
     var bold by remember(editingTarget) { mutableStateOf(existing?.int("sinaTextBold") == 1) }
     var italic by remember(editingTarget) { mutableStateOf(existing?.int("sinaTextItalic") == 1) }
-    var filledOutline by remember(editingTarget) { mutableStateOf(true) }
+    var filledOutline by remember(editingTarget) { mutableStateOf(editingTarget == null || existing?.int("sinaTextMode") != 0) }
     var lineSpacing by remember(editingTarget) { mutableStateOf((existing?.double("sinaTextLeading") ?: 1.0).toString()) }
     var fontSize by remember(editingTarget) { mutableStateOf((existing?.double("sinaTextSize") ?: 220.0).toString()) }
-    var color by remember { mutableStateOf(Rgba(1.0, 1.0, 1.0, 1.0)) }
+    var color by remember(editingTarget) { mutableStateOf(Rgba(existing?.double("sinaTextColorR") ?: 1.0, existing?.double("sinaTextColorG") ?: 1.0, existing?.double("sinaTextColorB") ?: 1.0, existing?.double("sinaTextColorA") ?: 1.0)) }
     var picking by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val noText = tr("Couldn't turn this text into vectors.", "نتوانستم متن را به مسیر برداری تبدیل کنم.")
