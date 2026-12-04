@@ -465,6 +465,11 @@ class EditorSession(val doc: LottieDocument) {
         val item = StyleOps.firstOf(index, t, ShapeKind.STROKE) ?: group(t)?.let { StyleOps.ensureStroke(it) }
         item?.let { StyleOps.setStrokeCap(it, cap) }
     }
+    fun strokeAlignment(t: Target): Int = StyleOps.strokeAlignment(index, t)
+    fun setStrokeAlignment(t: Target, alignment: Int) = edit("Stroke alignment") {
+        val item = StyleOps.firstOf(index, t, ShapeKind.STROKE) ?: group(t)?.let { StyleOps.ensureStroke(it) }
+        item?.let { StyleOps.setStrokeAlignment(it, alignment) }
+    }
     fun setStrokeJoin(t: Target, join: Int) = edit("Stroke join") {
         val item = StyleOps.firstOf(index, t, ShapeKind.STROKE) ?: group(t)?.let { StyleOps.ensureStroke(it) }
         item?.let { StyleOps.setStrokeJoin(it, join) }
