@@ -1313,7 +1313,7 @@ class EditorSession(val doc: LottieDocument) {
     }
 
     /** Adds text as hand-drawn centerline strokes ([lines] extracted from a rendered mask by [Skeleton]). */
-    private fun tagEditableText(group: JsonObj, sourceText: String?, fontSize: Double, lineSpacing: Double, fontPath: String?, bold: Boolean, italic: Boolean) {
+    private fun tagEditableText(group: JsonObj, sourceText: String?, fontSize: Double, lineSpacing: Double, fontPath: String?, bold: Boolean, italic: Boolean, color: Rgba, filled: Boolean) {
         if (sourceText.isNullOrEmpty()) return
         group.putString("sinaText", sourceText)
         group.putDouble("sinaTextSize", fontSize)
@@ -1321,6 +1321,11 @@ class EditorSession(val doc: LottieDocument) {
         group.putString("sinaTextFont", fontPath.orEmpty())
         group.putInt("sinaTextBold", if (bold) 1 else 0)
         group.putInt("sinaTextItalic", if (italic) 1 else 0)
+        group.putInt("sinaTextMode", if (filled) 1 else 0)
+        group.putDouble("sinaTextColorR", color.r)
+        group.putDouble("sinaTextColorG", color.g)
+        group.putDouble("sinaTextColorB", color.b)
+        group.putDouble("sinaTextColorA", color.a)
     }
 
     fun addCenterlineText(
@@ -1329,7 +1334,7 @@ class EditorSession(val doc: LottieDocument) {
         fontPath: String? = null, bold: Boolean = false, italic: Boolean = false,
     ): LayerTarget? {
         val (g, _) = CenterlineShape.group(lines, scale, color, name) ?: return null
-        tagEditableText(g, sourceText, fontSize, lineSpacing, fontPath, bold, italic)
+        tagEditableText(g, sourceText, fontSize, lineSpacing, fontPath, bold, italic, color, false)
         return if (parent == null) addLayer(name, doc.width / 2.0, doc.height / 2.0, color, g)
         else insertGroupsAtTarget(name, listOf(g), parent)
     }
@@ -1358,7 +1363,7 @@ class EditorSession(val doc: LottieDocument) {
             Creator.pathItem(Bezier(true, vertices, DoubleArray(vertices.size), DoubleArray(vertices.size)), "Glyph contour ${index + 1}")
         } + Creator.fill(color)
         val group = Creator.group(name, *items.toTypedArray())
-        tagEditableText(group, sourceText, fontSize, lineSpacing, fontPath, bold, italic)
+        tagEditableText(group, sourceText, fontSize, lineSpacing, fontPath, bold, italic, color, true)
         return if (parent == null) addLayer(name, doc.width / 2.0, doc.height / 2.0, color, group)
         else insertGroupsAtTarget(name, listOf(group), parent)
     }
@@ -1382,7 +1387,7 @@ class EditorSession(val doc: LottieDocument) {
             Creator.pathItem(Bezier(true, vertices, DoubleArray(vertices.size), DoubleArray(vertices.size)), "Glyph contour ${index + 1}")
         } + Creator.fill(color)
         val group = Creator.group(name, *items.toTypedArray())
-        tagEditableText(group, sourceText, fontSize, lineSpacing, fontPath, bold, italic)
+        tagEditableText(group, sourceText, fontSize, lineSpacing, fontPath, bold, italic, color, false)
         return replaceEditableText(target, group)
     }
 
@@ -1412,7 +1417,7 @@ class EditorSession(val doc: LottieDocument) {
         val raw = index.shapeRaw(target.ref) ?: return false
         if (raw.string("sinaText").isNullOrBlank()) return false
         edit("Convert text to shapes") {
-            listOf("sinaText", "sinaTextSize", "sinaTextLeading", "sinaTextFont", "sinaTextBold", "sinaTextItalic")
+            listOf("sinaText", "sinaTextSize", "sinaTextLeading", "sinaTextFont", "sinaTextBold", "sinaTextItalic", "sinaTextMode", "sinaTextColorR", "sinaTextColorG", "sinaTextColorB", "sinaTextColorA")
                 .forEach { raw.fields.remove(it) }
         }
         return true
