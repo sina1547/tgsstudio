@@ -396,6 +396,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
         var mode = Mode.NONE
         var last = down.position
         var travelled = 0f
+        var longPressTriggered = false
         val startDoc = state.toDoc(down.position)
 
         if (state.eyedropperActive) {
@@ -530,13 +531,29 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
             travelled += hypot(d.x.toDouble(), d.y.toDouble()).toFloat()
             val doc = state.toDoc(pos)
 
+            // Long-press on a shape selects it and opens its floating inspector without moving it.
+            if (!longPressTriggered && tool == Tool.SELECT && ch.pressed &&
+                travelled < slop && ch.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
+            ) {
+                if (session.history.isGestureOpen) {
+                    session.cancelGesture()
+                    state.changed()
+                }
+                session.tap(startDoc.x.toDouble(), startDoc.y.toDouble(), (hitRadius / state.viewScale).toDouble(), false)
+                state.syncGradientEditingSelection()
+                state.changed()
+                state.openToolSettings()
+                longPressTriggered = true
+                mode = Mode.PAN
+            }
+
             if (ch.changedToUp()) {
                 when (mode) {
-                    Mode.NONE, Mode.PAN -> if (travelled < slop && tool == Tool.SELECT) {
+                    Mode.NONE, Mode.PAN -> if (!longPressTriggered && travelled < slop && tool == Tool.SELECT) {
                         session.tap(startDoc.x.toDouble(), startDoc.y.toDouble(), (hitRadius / state.viewScale).toDouble(), state.multiSelect)
                         state.syncGradientEditingSelection()
                         state.changed()
-                    } else if (travelled < slop && tool == Tool.NODE) { state.nodeIndex = -1; state.changed() }
+                    } else if (!longPressTriggered && travelled < slop && tool == Tool.NODE) { state.nodeIndex = -1; state.changed() }
                     Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.GRADIENT_START, Mode.GRADIENT_END, Mode.NODE_VERTEX, Mode.NODE_HANDLE_IN, Mode.NODE_HANDLE_OUT -> { session.endGesture(); state.changed() }
                     Mode.SHAPE -> finishShape(state, tool, startDoc, doc)
                     Mode.DRAW -> finishDraw(state)
