@@ -28,7 +28,7 @@ import ir.sina.tgsstudio.editor.PathOps
 import kotlin.math.hypot
 import kotlin.math.sqrt
 
-/** Tools that share the precision touch surface beneath the composition. */
+/** Tools that share the precision touch surface inside the floating tool-settings window. */
 internal val PATH_TOUCHPAD_TOOLS = setOf(
     Tool.PEN, Tool.NODE, Tool.ADD_NODE, Tool.DELETE_NODE,
     Tool.SMOOTH_NODE, Tool.CORNER_NODE, Tool.LINE,
