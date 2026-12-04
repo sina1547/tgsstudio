@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.sina.tgsstudio.editor.Creator
 import ir.sina.tgsstudio.editor.Skeleton
+import ir.sina.tgsstudio.editor.Target
 import ir.sina.tgsstudio.renderer.Rgba
 
 @Composable
@@ -87,7 +88,7 @@ fun AddPanel(state: EditorState, onPickSvg: () -> Unit, onText: () -> Unit) {
 
 /** Text is shaped with the selected imported font, then converted to editable TGS vector paths. */
 @Composable
-fun TextDialog(state: EditorState, onImportFont: () -> Unit, onDismiss: () -> Unit) {
+fun TextDialog(state: EditorState, onImportFont: () -> Unit, onDismiss: () -> Unit, parent: Target? = null) {
     var text by remember { mutableStateOf("") }
     var bold by remember { mutableStateOf(false) }
     var italic by remember { mutableStateOf(false) }
@@ -139,10 +140,10 @@ fun TextDialog(state: EditorState, onImportFont: () -> Unit, onDismiss: () -> Un
                     val scale = minOf(380.0 / mask.width, 200.0 / mask.height).coerceAtMost(1.0)
                     val added = if (filledOutline) {
                         val contours = TextRaster.outlines(mask)
-                        if (contours.isEmpty()) null else state.act { addOutlinedText(contours, scale, color, text.lineSequence().first().take(24)) }
+                        if (contours.isEmpty()) null else state.act { addOutlinedText(contours, scale, color, text.lineSequence().first().take(24), parent) }
                     } else {
                         val lines = Skeleton.centerline(mask)
-                        if (lines.paths.isEmpty()) null else state.act { addCenterlineText(lines, scale, color, text.lineSequence().first().take(24)) }
+                        if (lines.paths.isEmpty()) null else state.act { addCenterlineText(lines, scale, color, text.lineSequence().first().take(24), parent) }
                     }
                     if (added == null) error = noText
                     else { ; onDismiss() }
