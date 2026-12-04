@@ -268,7 +268,9 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
     // keyframes as left-to-right diamonds and a numeric count on its clip.
     val layerKeyframes = remember(tick, layerRows) {
         layerRows.map { row ->
-            state.session.animatedProps(LayerTarget(row.ref)).flatMap { KeyframeOps.times(it.prop) }
+            state.session.animatedProps(LayerTarget(row.ref)).map { property ->
+                property to KeyframeOps.times(property.prop)
+            }
         }
     }
     val insertTopDp = 28.dp + 42.dp * (selectedIndex + 1)
@@ -593,12 +595,28 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                             drawContext.canvas.nativeCanvas.clipRect(x0 + 6f * density, top + 3f * density, (x1 - 6f * density).coerceAtLeast(x0 + 6f * density), top + rowPx - 3f * density)
                             drawContext.canvas.nativeCanvas.drawText(clipName, x0 + 9f * density, top + rowPx * 0.64f, android.graphics.Paint(textPaint(density)).apply { color = android.graphics.Color.WHITE; textSize = 10f * density; typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD) })
                             drawContext.canvas.nativeCanvas.restore()
-                            val keyTimes = layerKeyframes.getOrNull(index).orEmpty()
-                            if (keyTimes.isNotEmpty()) {
-                                keyTimes.forEach { keyTime ->
-                                    val keyX = ((keyTime - doc.inPoint) * ppf).toFloat()
-                                    if (keyX >= x0 && keyX <= x1) {
-                                        drawDiamond(Offset(keyX, top + rowPx / 2f), 4f * density, Color.White, false)
+                            val propertyTracks = layerKeyframes.getOrNull(index).orEmpty()
+                            val keyframeCount = propertyTracks.sumOf { it.second.size }
+                            if (keyframeCount > 0) {
+                                propertyTracks.forEachIndexed { propertyIndex, track ->
+                                    val (property, keyTimes) = track
+                                    val laneY = top + rowPx * (0.25f + (propertyIndex % 3) * 0.25f)
+                                    if (keyTimes.size >= 2) {
+                                        val firstX = ((keyTimes.first() - doc.inPoint) * ppf).toFloat()
+                                        val lastX = ((keyTimes.last() - doc.inPoint) * ppf).toFloat()
+                                        if (lastX > firstX) {
+                                            drawRoundBar(
+                                                Offset(firstX, laneY - 1.5f * density),
+                                                Offset(lastX, laneY + 1.5f * density),
+                                                barColor(property.key),
+                                            )
+                                        }
+                                    }
+                                    keyTimes.forEach { keyTime ->
+                                        val keyX = ((keyTime - doc.inPoint) * ppf).toFloat()
+                                        if (keyX >= x0 && keyX <= x1) {
+                                            drawDiamond(Offset(keyX, laneY), 4f * density, barColor(property.key), false)
+                                        }
                                     }
                                 }
                                 val countPaint = android.graphics.Paint(textPaint(density)).apply {
@@ -608,7 +626,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                                     textAlign = android.graphics.Paint.Align.RIGHT
                                 }
                                 drawContext.canvas.nativeCanvas.drawText(
-                                    keyTimes.size.toString(),
+                                    keyframeCount.toString(),
                                     (x1 - 7f * density).coerceAtLeast(x0 + 34f * density),
                                     top + rowPx * 0.38f,
                                     countPaint,
