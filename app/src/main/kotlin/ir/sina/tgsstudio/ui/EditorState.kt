@@ -144,6 +144,11 @@ class EditorState(val projectId: String, var projectName: String, val session: E
 
     fun openToolSettingsForSelection() {
         if (session.selection.isEmpty()) return
+        // Long-press opens the selected object's inspector, not the creation controls
+        // of whichever drawing tool happened to be active.
+        currentTool = Tool.SELECT
+        gradientEditTarget = null
+        pathTouchLineStart = null
         toolSettingsOpen = true
         beginToolSettingsTransaction()
     }
