@@ -43,14 +43,14 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     var tool: Tool
         get() = currentTool
         set(value) {
+            if (toolSettingsOpen) cancelToolSettings()
             currentTool = value
-            toolSettingsOpen = true
             if (value != Tool.SELECT) gradientEditTarget = null
             if (value != Tool.LINE) pathTouchLineStart = null
-            if (value in PATH_TOUCHPAD_TOOLS) updatePanel(PanelTab.PROPERTIES)
             if (value in setOf(Tool.LINE, Tool.RECT, Tool.ELLIPSE, Tool.STAR, Tool.POLYGON, Tool.ARC, Tool.SPIRAL)) {
                 createDefaultToolObject(value)
             }
+            openToolSettings()
         }
     var gradientEditTarget by mutableStateOf<Target?>(null)
     fun syncGradientEditingSelection() {
@@ -61,6 +61,27 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     var toolsDrawerOpen by mutableStateOf(false)
     var toolSettingsOpen by mutableStateOf(false)
     var toolSettingsOffset by mutableStateOf(Offset.Zero)
+
+    /** Start a transactional edit scope for the floating settings window. */
+    fun openToolSettings() {
+        if (toolSettingsOpen) return
+        toolSettingsOpen = true
+        if (!session.history.isGestureOpen) session.beginGesture("Tool settings")
+    }
+
+    /** Keep all edits made in the floating window as one undoable operation. */
+    fun confirmToolSettings() {
+        if (session.history.isGestureOpen) session.endGesture()
+        toolSettingsOpen = false
+        changed()
+    }
+
+    /** Roll back every unconfirmed edit made in the floating settings window. */
+    fun cancelToolSettings() {
+        if (session.history.isGestureOpen) session.cancelGesture()
+        toolSettingsOpen = false
+        changed()
+    }
     var constrainShape by mutableStateOf(false)
     var drawFromCenter by mutableStateOf(false)
     // Parametric shape defaults; each creation uses the current values.
