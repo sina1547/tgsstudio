@@ -422,4 +422,15 @@ class SessionTest {
         val group = s.index.layerRaw(ref.layer)!!.arr("shapes")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().first()
         assertTrue(group.arr("it")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().any { it.string("ty") == "rd" })
     }
+
+    @Test fun strokeAlignmentIsPersistedAndPassedToRenderer() {
+        val s = session()
+        val ref = s.addRect(100.0, 100.0, 80.0, 60.0)!!
+        val target = LayerTarget(ref.layer)
+        s.setStrokeWidth(target, 8.0)
+        s.setStrokeAlignment(target, 2)
+        assertEquals(2, s.strokeAlignment(target))
+        val rendered = s.scene().layers.flatMap { it.items }.first { it.stroke != null }.stroke!!
+        assertEquals(2, rendered.alignment)
+    }
 }
