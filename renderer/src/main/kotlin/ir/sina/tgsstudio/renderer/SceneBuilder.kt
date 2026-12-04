@@ -290,7 +290,7 @@ class SceneBuilder(private val doc: LottieDocument) {
                 if (lens.sum() > 0.0) dashes = lens.toDoubleArray()
             }
         }
-        return StrokeStyle(PropEval.number(raw.obj("w"), frame, 1.0), cap, join, raw.double("ml") ?: 4.0, dashes, phase)
+        return StrokeStyle(PropEval.number(raw.obj("w"), frame, 1.0), cap, join, raw.double("ml") ?: 4.0, dashes, phase, raw.int("al")?.coerceIn(0, 2) ?: 0)
     }
 
     private companion object { const val MAX_PRECOMP_DEPTH = 8 }
