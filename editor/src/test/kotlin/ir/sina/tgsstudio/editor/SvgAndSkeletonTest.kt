@@ -54,6 +54,31 @@ class SvgAndSkeletonTest {
         assertEquals(2, polygon.arr("it")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().first { it.string("ty") == "fl" }.int("r"))
     }
 
+    @Test fun importsSvgDirectlyIntoSelectedLayerAndKeepsVectorGeometry() {
+        val session = EditorSession(Creator.blankDocument("nested svg"))
+        val parent = session.addEmptyGroup()!!
+        val result = session.addSvg(svg, parent)
+        assertEquals(3, result?.groups?.size)
+        val layer = session.index.layerRaw(parent.layer)!!
+        assertEquals(4, layer.arr("shapes")!!.items.size) // original empty group + three imported SVG groups
+        val bounds = Hit.bounds(session.scene(), parent.layer)
+        assertNotNull(bounds)
+        assertTrue(bounds.width > 0.0 && bounds.height > 0.0)
+    }
+
+    @Test fun importsSvgIntoSelectedShapeGroupAsEditableNestedGroups() {
+        val session = EditorSession(Creator.blankDocument("nested shape svg"))
+        val parentLayer = session.addEmptyGroup()!!
+        val parentShape = ShapeTarget(ir.sina.tgsstudio.document.ShapeRef(parentLayer.layer, listOf(0)))
+        val result = session.addSvg(svg, parentShape)
+        assertEquals(3, result?.groups?.size)
+        val group = session.index.shapeRaw(parentShape.ref)!!
+        assertEquals(3, group.arr("it")!!.items.size)
+        val bounds = Hit.bounds(session.scene(), parentLayer.layer)
+        assertNotNull(bounds)
+        assertTrue(bounds.width > 0.0)
+    }
+
     @Test fun rejectsEntityTricks() {
         assertFailsWith<IllegalArgumentException> { SvgImport.parse("""<!DOCTYPE svg [<!ENTITY a "b">]><svg xmlns="http://www.w3.org/2000/svg"/>""") }
         assertFailsWith<IllegalArgumentException> { SvgImport.parse("<html/>") }
