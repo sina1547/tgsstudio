@@ -366,7 +366,7 @@ fun CanvasWorkspaceDialog(
     val spacing = normalizeNumber(spacingText).toFloatOrNull()
     val bg = when (backgroundChoice) {
         "TRANSPARENT" -> null
-        "CUSTOM" -> normalizeNumber(customBackground).removePrefix("#").uppercase()
+        "CUSTOM" -> customBackground.removePrefix("#").uppercase()
         else -> backgroundChoice
     }
     val valid = width != null && height != null && width in 1..8192 && height in 1..8192 &&
