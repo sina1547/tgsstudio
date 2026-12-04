@@ -1387,7 +1387,7 @@ class EditorSession(val doc: LottieDocument) {
             Creator.pathItem(Bezier(true, vertices, DoubleArray(vertices.size), DoubleArray(vertices.size)), "Glyph contour ${index + 1}")
         } + Creator.fill(color)
         val group = Creator.group(name, *items.toTypedArray())
-        tagEditableText(group, sourceText, fontSize, lineSpacing, fontPath, bold, italic, color, false)
+        tagEditableText(group, sourceText, fontSize, lineSpacing, fontPath, bold, italic, color, true)
         return replaceEditableText(target, group)
     }
 
@@ -1396,7 +1396,7 @@ class EditorSession(val doc: LottieDocument) {
         sourceText: String, fontSize: Double, lineSpacing: Double, fontPath: String?, bold: Boolean, italic: Boolean,
     ): Boolean {
         val (group, _) = CenterlineShape.group(lines, scale, color, name) ?: return false
-        tagEditableText(group, sourceText, fontSize, lineSpacing, fontPath, bold, italic)
+        tagEditableText(group, sourceText, fontSize, lineSpacing, fontPath, bold, italic, color, false)
         return replaceEditableText(target, group)
     }
 
