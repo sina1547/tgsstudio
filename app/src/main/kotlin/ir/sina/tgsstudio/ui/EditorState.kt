@@ -9,7 +9,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import ir.sina.tgsstudio.data.AppPrefs
 import ir.sina.tgsstudio.document.json.JsonObj
-import ir.sina.tgsstudio.document.json.JsonStr
 import ir.sina.tgsstudio.editor.EditorSession
 import ir.sina.tgsstudio.editor.PathOps
 import ir.sina.tgsstudio.renderer.Bezier
@@ -21,7 +20,7 @@ import kotlin.math.sin
 
 enum class Tool { SELECT, HAND, PEN, NODE, ADD_NODE, DELETE_NODE, SMOOTH_NODE, CORNER_NODE, LINE, RECT, ELLIPSE, STAR, POLYGON, ARC, SPIRAL, DRAW, ERASE }
 enum class Workspace { DESIGN, ANIMATION, ADVANCED }
-enum class PanelTab { LAYERS, PROPERTIES, TIMELINE, EFFECTS }
+enum class PanelTab { LAYERS, TIMELINE, EFFECTS }
 
 private data class ToolSettingsSnapshot(
     val constrainShape: Boolean,
@@ -97,7 +96,7 @@ class EditorState(val projectId: String, var projectName: String, val session: E
             pathTouchSensitivity, pathTouchHandleMode, nodeIndex,
         )
         toolSettingsOpen = true
-        if (!session.history.isGestureOpen) session.beginGesture("Tool settings")
+        session.beginGesture("Tool settings")
     }
 
     /** Keep all edits made in the floating window as one undoable operation. */
@@ -136,6 +135,15 @@ class EditorState(val projectId: String, var projectName: String, val session: E
         toolSettingsOpen = false
         changed()
     }
+
+    fun openToolSettingsForSelection() {
+        if (session.selection.isEmpty()) return
+        currentTool = Tool.SELECT
+        gradientEditTarget = null
+        pathTouchLineStart = null
+        openToolSettings()
+    }
+
     var constrainShape by mutableStateOf(false)
     var drawFromCenter by mutableStateOf(false)
     // Parametric shape defaults; each creation uses the current values.
@@ -205,11 +213,16 @@ class EditorState(val projectId: String, var projectName: String, val session: E
 
     /** Empty background restores the transparent checkerboard; six hex digits set a solid composition background. */
     fun setCanvasBackground(hex: String?) {
-        val normalized = hex?.trim()?.removePrefix("#")?.takeIf { it.matches(Regex("^[0-9A-Fa-f]{6}$")) } ?: ""
-        act { edit("Set canvas background") { doc.root["bg"] = JsonStr(normalized) } }
+        val normalized = hex?.trim()?.removePrefix("#")?.takeIf { it.matches(Regex("^[0-9A-Fa-f]{6}$")) }
+        act {
+            edit("Set canvas background") {
+                if (normalized == null) doc.root.fields.remove("bg")
+                else doc.root.putString("bg", normalized)
+            }
+        }
     }
     var workspace by mutableStateOf(runCatching { Workspace.valueOf(prefs.workspace.uppercase()) }.getOrDefault(Workspace.DESIGN))
-    var panel by mutableStateOf<PanelTab?>(if (prefs.panelOpen) runCatching { PanelTab.valueOf(prefs.openPanel.uppercase()) }.getOrNull()?.takeUnless { it == PanelTab.PROPERTIES } ?: PanelTab.TIMELINE else PanelTab.TIMELINE)
+    var panel by mutableStateOf<PanelTab?>(if (prefs.panelOpen) (runCatching { PanelTab.valueOf(prefs.openPanel.uppercase()) }.getOrNull() ?: PanelTab.TIMELINE) else PanelTab.TIMELINE)
     var panelHeightDp by mutableFloatStateOf(prefs.panelHeightDp)
     var previewMode by mutableStateOf(false)
     var multiSelect by mutableStateOf(false)
