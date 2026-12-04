@@ -440,6 +440,13 @@ class EditorSession(val doc: LottieDocument) {
         items[at] = path
     }
 
+    fun supportsPolygonRoundness(t: Target): Boolean {
+        val shapeGroup = group(t) ?: return false
+        val name = shapeGroup.string("nm")?.lowercase().orEmpty()
+        return name.contains("star") || name.contains("polygon") ||
+            shapeGroup.arr("it")?.items?.filterIsInstance<JsonObj>()?.any { it.string("ty") == "sr" } == true
+    }
+
     fun shapeRoundness(t: Target): Double {
         val item = group(t)?.arr("it")?.items?.filterIsInstance<JsonObj>()
             ?.firstOrNull { it.string("ty") == "rd" } ?: return 0.0
