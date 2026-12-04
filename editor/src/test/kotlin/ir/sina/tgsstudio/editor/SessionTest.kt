@@ -399,4 +399,27 @@ class SessionTest {
         val back = ir.sina.tgsstudio.parser.TgsCodec.read(bytes)
         assertEquals(s.doc.root, back.root)
     }
+
+    @Test fun rectangleCornerRadiiConvertToEditableStandardBezierPath() {
+        val s = session()
+        val ref = s.addRect(120.0, 100.0, 100.0, 60.0)!!
+        val target = LayerTarget(ref.layer)
+        val radii = doubleArrayOf(5.0, 10.0, 15.0, 20.0)
+        s.setRectangleCornerRadii(target, radii)
+        assertContentEquals(radii, s.rectangleCornerRadii(target)!!)
+        val group = s.index.layerRaw(ref.layer)!!.arr("shapes")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().first()
+        val path = group.arr("it")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().first { it.string("appCornerRect") == "1" }
+        assertEquals("sh", path.string("ty"))
+        assertTrue(path.obj("ks") != null)
+    }
+
+    @Test fun polygonRoundnessUsesNativeLottieRoundCornersModifier() {
+        val s = session()
+        val ref = s.addPolygon(120.0, 100.0, 50.0, points = 6)!!
+        val target = LayerTarget(ref.layer)
+        s.setShapeRoundness(target, 12.0)
+        assertEquals(12.0, s.shapeRoundness(target), 1e-6)
+        val group = s.index.layerRaw(ref.layer)!!.arr("shapes")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().first()
+        assertTrue(group.arr("it")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().any { it.string("ty") == "rd" })
+    }
 }
