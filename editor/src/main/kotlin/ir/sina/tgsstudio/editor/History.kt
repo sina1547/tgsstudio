@@ -96,7 +96,8 @@ class History(private val root: JsonObj, private val limit: Int = 100) {
         val p = pending ?: return
         pending = null
         pendingDepth = 0
-        if (p.snapshot == null || p.snapshot == root) return
+        if (p.snapshot == null) { revision++; return }
+        if (p.snapshot == root) return
         undoStack.addLast(p)
         while (undoStack.size > limit || retainedWeight() > MAX_RETAINED_BYTES) undoStack.removeFirst()
         redoStack.clear()
@@ -140,7 +141,7 @@ class History(private val root: JsonObj, private val limit: Int = 100) {
         if (pending != null) commitPending()
         val e = undoStack.removeLastOrNull() ?: return false
         val currentWeight = estimateWeight(root)
-        redoStack.addLast(Entry(e.label, root.deepCopy() as JsonObj, currentWeight))
+        if (currentWeight <= MAX_SNAPSHOT_BYTES) redoStack.addLast(Entry(e.label, root.deepCopy() as JsonObj, currentWeight))
         restore(e.snapshot ?: return false)
         revision++
         return true
@@ -150,7 +151,7 @@ class History(private val root: JsonObj, private val limit: Int = 100) {
         if (pending != null) commitPending()
         val e = redoStack.removeLastOrNull() ?: return false
         val currentWeight = estimateWeight(root)
-        undoStack.addLast(Entry(e.label, root.deepCopy() as JsonObj, currentWeight))
+        if (currentWeight <= MAX_SNAPSHOT_BYTES) undoStack.addLast(Entry(e.label, root.deepCopy() as JsonObj, currentWeight))
         restore(e.snapshot ?: return false)
         revision++
         return true
