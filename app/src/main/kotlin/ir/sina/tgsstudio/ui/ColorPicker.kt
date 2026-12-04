@@ -53,7 +53,7 @@ fun Rgba.toColor() = Color(
 
 /** HSV picker with synchronized HEX/RGBA inputs and editable opacity. */
 @Composable
-fun ColorPickerDialog(initial: Rgba, onPick: (Rgba) -> Unit, onDone: () -> Unit, onEyedropper: (() -> Unit)? = null) {
+fun ColorPickerDialog(initial: Rgba, onPick: (Rgba) -> Unit, onDone: () -> Unit, onEyedropper: (() -> Unit)? = null, onCancel: (() -> Unit)? = null) {
     val initialColor = remember { initial.toColor() }
     val init = remember { initialColor.toHsv() }
     var h by remember { mutableFloatStateOf(init[0]) }
@@ -100,12 +100,21 @@ fun ColorPickerDialog(initial: Rgba, onPick: (Rgba) -> Unit, onDone: () -> Unit,
     )
 
     AlertDialog(
-        onDismissRequest = onDone,
+        onDismissRequest = { if (onCancel != null) onCancel() else onDone() },
         containerColor = StudioColors.Panel,
         title = { Text(tr("Color", "رنگ"), color = StudioColors.TextPrimary) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(12.dp)).background(current()))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(tr("Original", "رنگ اولیه"), color = StudioColors.TextMuted, fontSize = 10.sp)
+                        Box(Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(9.dp)).background(initialColor))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(tr("Preview", "پیش‌نمایش"), color = StudioColors.TextMuted, fontSize = 10.sp)
+                        Box(Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(9.dp)).background(current()))
+                    }
+                }
                 Text(tr("Hue", "رنگ‌مایه"), color = StudioColors.TextMuted, fontSize = 12.sp)
                 Slider(h, { h = it; publish(current()) }, valueRange = 0f..360f, colors = sliderColors)
                 Text(tr("Saturation", "اشباع"), color = StudioColors.TextMuted, fontSize = 12.sp)
@@ -178,11 +187,14 @@ fun ColorPickerDialog(initial: Rgba, onPick: (Rgba) -> Unit, onDone: () -> Unit,
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (onEyedropper != null) {
-                    TextButton(onEyedropper) { Text(tr("Pick from canvas", "نمونه از بوم"), color = StudioColors.Accent) }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { if (onCancel != null) onCancel() else onDone() }) {
+                    Text(tr("Cancel", "انصراف"), color = StudioColors.TextMuted)
                 }
-                TextButton(onDone) { Text(tr("Done", "تأیید"), color = StudioColors.Accent) }
+                if (onEyedropper != null) {
+                    TextButton(onEyedropper) { Text(tr("Eyedropper", "قطره‌چکان"), color = StudioColors.Accent) }
+                }
+                TextButton(onDone) { Text(tr("Apply", "تأیید"), color = StudioColors.Accent) }
             }
         },
     )
