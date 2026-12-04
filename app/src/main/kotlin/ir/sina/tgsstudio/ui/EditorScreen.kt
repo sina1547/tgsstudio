@@ -929,6 +929,12 @@ private fun ToolSettingsWindow(state: EditorState) {
                     )
                 }
                 ContextBars(state, Modifier.fillMaxWidth())
+                Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("OBJECT", "شیء انتخاب‌شده"), color = StudioColors.Accent, fontSize = 10.sp)
+                    Box(Modifier.weight(1f).padding(start = 8.dp).height(1.dp).background(StudioColors.Divider))
+                }
+                ToolWindowProperties(state)
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
             Row(
