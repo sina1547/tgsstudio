@@ -263,8 +263,24 @@ object EffectEngine {
                     val wrapped = wrapWithNull(s, ref, kind, targetParams, timeline, notes)
                     if (wrapped == null) false else { newRef = wrapped; inserted = 1; true }
                 }
-                EffectWork.OPACITY -> { opacity(s, ref, kind, targetParams, timeline); true }
-                EffectWork.TRIM -> trim(s, ref, kind, timeline, notes)
+                EffectWork.OPACITY -> {
+                    val sourceKs = s.index.layerRaw(ref)?.obj("ks")
+                    val settings = obj("hadOpacity" to ir.sina.tgsstudio.document.json.JsonBool(sourceKs?.get("o") != null))
+                    sourceKs?.get("o")?.let { settings["originalOpacity"] = it.deepCopy() }
+                    opacity(s, ref, kind, targetParams, timeline)
+                    val wrapped = wrapWithNull(s, ref, kind, targetParams, timeline, notes, effectSettings = settings)
+                    if (wrapped == null) false else { newRef = wrapped; inserted = 1; true }
+                }
+                EffectWork.TRIM -> {
+                    val originalShapes = s.index.layerRaw(ref)?.arr("shapes")?.deepCopy()
+                    val settings = obj()
+                    originalShapes?.let { settings["originalShapes"] = it }
+                    val trimmed = trim(s, ref, kind, timeline, notes)
+                    if (!trimmed) false else {
+                        val wrapped = wrapWithNull(s, ref, kind, p, timeline, notes, effectSettings = settings)
+                        if (wrapped == null) false else { newRef = wrapped; inserted = 1; true }
+                    }
+                }
                 EffectWork.GLOW -> glow(s, ref, targetParams, timeline, notes).also { if (it) inserted = 3 }
                 EffectWork.FAKE_3D -> {
                     val hasShapeInterior = s.index.layer(ref)?.type == LayerType.SHAPE && Targets.styleItems(s.index, LayerTarget(ref)).any { it.string("ty") == "fl" || it.string("ty") == "gf" }
@@ -364,7 +380,7 @@ object EffectEngine {
 
     // ---- transform effects: an identity-at-rest Null parent --------------------------------------------------
 
-    private fun wrapWithNull(s: EditorSession, ref: LayerRef, kind: EffectKind, p: EffectParams, tl: Timeline, notes: MutableSet<EffectNote>, pathMotion: List<Triple<Double, Double, Double>>? = null): LayerRef? {
+    private fun wrapWithNull(s: EditorSession, ref: LayerRef, kind: EffectKind, p: EffectParams, tl: Timeline, notes: MutableSet<EffectNote>, pathMotion: List<Triple<Double, Double, Double>>? = null, effectSettings: JsonObj? = null): LayerRef? {
         val idx = s.index
         val arr = idx.layerArray(ref.scope) ?: return null
         val frame = tl.start
@@ -378,7 +394,9 @@ object EffectEngine {
 
         val oldParent = ParentOps.parentOf(idx, ref)
         val nullLayer = Creator.nullLayer(s.doc, arr, FX_PREFIX + kind.title)
-        nullLayer["tgsFxSettings"] = obj("preset" to str(EffectPresets.toJson(listOf(EffectPreset(kind.title, kind, p)))))
+        val settings = effectSettings ?: obj()
+        settings["preset"] = str(EffectPresets.toJson(listOf(EffectPreset(kind.title, kind, p))))
+        nullLayer["tgsFxSettings"] = settings
         nullLayer.obj("ks")!!.also { it["p"] = staticProp(px, py, 0.0); it["a"] = staticProp(px, py, 0.0) }
         arr.items.add(ref.index, nullLayer)
         val nullRef = LayerRef(ref.scope, ref.index)
@@ -1068,6 +1086,21 @@ object EffectEngine {
 
         val kids = ParentOps.childrenOf(s.index, nullRef)
         val up = ParentOps.parentOf(s.index, nullRef)
+        val source = kids.firstOrNull { child ->
+            val childLayer = s.index.layer(child)
+            childLayer != null && !childLayer.name.startsWith(FX_PREFIX)
+        }
+        val settings = layer.raw.obj("tgsFxSettings")
+        if (source != null && settings != null) {
+            val sourceRaw = s.index.layerRaw(source)
+            if (settings["hadOpacity"] != null) {
+                val sourceKs = sourceRaw?.obj("ks") ?: Creator.defaultKs().also { sourceRaw?.set("ks", it) }
+                if (settings.bool("hadOpacity") == true) {
+                    settings["originalOpacity"]?.deepCopy()?.let { sourceKs["o"] = it }
+                } else sourceKs.remove("o")
+            }
+            settings["originalShapes"]?.deepCopy()?.let { sourceRaw?.set("shapes", it) }
+        }
         if (kids.isNotEmpty()) ParentOps.setParent(s.index, kids, up, s.frame, keepPosition = false)
         LayerOps.delete(s.index, nullRef)
         return true
