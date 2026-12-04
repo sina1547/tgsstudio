@@ -457,10 +457,10 @@ class SessionTest {
         val a = LayerTarget(LayerRef(null, 1))
         val b = LayerTarget(LayerRef(null, 0))
         s.select(listOf(a, b))
-        val original = s.transformOf(b)!!.x
+        val original = s.transformOf(b)!!.y
         assertTrue(s.alignSelectionToSelection(vertical = "top"))
         s.undo()
-        assertEquals(original, s.transformOf(b)!!.x, 0.001)
+        assertEquals(original, s.transformOf(b)!!.y, 0.001)
         assertFalse(s.distributeSelectionHorizontally())
     }
 }
