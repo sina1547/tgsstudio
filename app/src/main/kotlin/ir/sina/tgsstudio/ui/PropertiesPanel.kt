@@ -327,17 +327,28 @@ private fun TransformSection(state: EditorState, t: Target) {
 @Composable
 private fun AlignmentControls(state: EditorState) {
     val count = state.session.selection.size
+    var toCanvas by rememberSaveable { mutableStateOf(false) }
+    fun align(horizontal: String? = null, vertical: String? = null) {
+        state.act {
+            if (toCanvas) alignSelection(horizontal, vertical)
+            else alignSelectionToSelection(horizontal, vertical)
+        }
+    }
     Column(Modifier.fillMaxWidth().padding(top = 5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(tr("Align to canvas", "تراز نسبت به بوم"), color = StudioColors.TextMuted, fontSize = 10.sp)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            IconBtn(Ic.AlignLeft, { state.act { alignSelection(horizontal = "left") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align left" })
-            IconBtn(Ic.AlignCenter, { state.act { alignSelection(horizontal = "center") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align horizontal center" })
-            IconBtn(Ic.AlignRight, { state.act { alignSelection(horizontal = "right") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align right" })
+        Text(tr("Alignment", "تراز کردن"), color = StudioColors.TextMuted, fontSize = 10.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            SmallButton(tr("Selection", "محدوده انتخاب"), { toCanvas = false }, primary = !toCanvas, modifier = Modifier.weight(1f), enabled = count > 1)
+            SmallButton(tr("Canvas", "بوم"), { toCanvas = true }, primary = toCanvas, modifier = Modifier.weight(1f), enabled = count > 0)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            IconBtn(Ic.AlignTop, { state.act { alignSelection(vertical = "top") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align top" })
-            IconBtn(Ic.AlignCenter, { state.act { alignSelection(vertical = "middle") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align vertical center" })
-            IconBtn(Ic.AlignBottom, { state.act { alignSelection(vertical = "bottom") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align bottom" })
+            IconBtn(Ic.AlignLeft, { align(horizontal = "left") }, enabled = count > if (toCanvas) 0 else 1, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align left" })
+            IconBtn(Ic.AlignCenter, { align(horizontal = "center") }, enabled = count > if (toCanvas) 0 else 1, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align horizontal center" })
+            IconBtn(Ic.AlignRight, { align(horizontal = "right") }, enabled = count > if (toCanvas) 0 else 1, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align right" })
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            IconBtn(Ic.AlignTop, { align(vertical = "top") }, enabled = count > if (toCanvas) 0 else 1, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align top" })
+            IconBtn(Ic.AlignCenter, { align(vertical = "middle") }, enabled = count > if (toCanvas) 0 else 1, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align vertical center" })
+            IconBtn(Ic.AlignBottom, { align(vertical = "bottom") }, enabled = count > if (toCanvas) 0 else 1, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align bottom" })
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             IconBtn(Ic.DistributeH, { state.act { distributeSelectionHorizontally() } }, enabled = count >= 3, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Distribute horizontally" })
