@@ -415,6 +415,19 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
         var dragGradient: ir.sina.tgsstudio.editor.GradientValues? = null
 
         fun docDist(a: Offset, b: Offset) = hypot((a.x - b.x).toDouble(), (a.y - b.y).toDouble())
+        var localGestureStarted = false
+        var longPressHandled = false
+        fun beginCanvasGesture(label: String) {
+            session.beginGesture(label)
+            localGestureStarted = true
+        }
+        fun endCanvasGesture() {
+            if (localGestureStarted) {
+                session.endGesture()
+                localGestureStarted = false
+                state.changed()
+            }
+        }
 
         when (tool) {
             Tool.HAND -> mode = Mode.PAN
@@ -433,8 +446,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
                     val startDistance = hypot((startScreen.x - down.position.x).toDouble(), (startScreen.y - down.position.y).toDouble())
                     val endDistance = hypot((endScreen.x - down.position.x).toDouble(), (endScreen.y - down.position.y).toDouble())
                     when {
-                        startDistance <= hitRadius && startDistance <= endDistance -> { mode = Mode.GRADIENT_START; session.beginGesture("Move gradient start") }
-                        endDistance <= hitRadius -> { mode = Mode.GRADIENT_END; session.beginGesture("Move gradient end") }
+                        startDistance <= hitRadius && startDistance <= endDistance -> { mode = Mode.GRADIENT_START; beginCanvasGesture("Move gradient start") }
+                        endDistance <= hitRadius -> { mode = Mode.GRADIENT_END; beginCanvasGesture("Move gradient end") }
                     }
                 }
                 val box = session.selectionBox()
@@ -446,11 +459,11 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
                     when {
                         hypot((rot.x - down.position.x).toDouble(), (rot.y - down.position.y).toDouble()) <= hitRadius -> {
                             mode = Mode.ROTATE; pivotX = box.centerX; pivotY = box.centerY
-                            prevAngle = atan2(startDoc.y - pivotY, startDoc.x - pivotX); session.beginGesture("Rotate")
+                            prevAngle = atan2(startDoc.y - pivotY, startDoc.x - pivotX); beginCanvasGesture("Rotate")
                         }
                         ci >= 0 -> {
                             val opp = state.toDoc(cs[(ci + 2) % 4]); pivotX = opp.x.toDouble(); pivotY = opp.y.toDouble()
-                            prevDist = docDist(startDoc, opp).coerceAtLeast(1.0); mode = Mode.SCALE; session.beginGesture("Scale")
+                            prevDist = docDist(startDoc, opp).coerceAtLeast(1.0); mode = Mode.SCALE; beginCanvasGesture("Scale")
                         }
                     }
                 }
@@ -467,7 +480,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
                     val box2 = session.selectionBox()
                     val onSel = box2 != null && startDoc.x >= box2.minX && startDoc.x <= box2.maxX && startDoc.y >= box2.minY && startDoc.y <= box2.maxY
                     mode = if (onSel && session.selection.isNotEmpty() && (before != session.selection || inBox)) Mode.MOVE else Mode.PAN
-                    if (mode == Mode.MOVE) session.beginGesture("Move")
+                    if (mode == Mode.MOVE) beginCanvasGesture("Move")
                 }
             }
             Tool.NODE -> {
@@ -482,11 +495,11 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
                         val tol = hitRadius / state.viewScale / scaleLocal
                         val hit = PathOps.hit(b, lx, ly, tol, state.nodeIndex)
                         when (hit?.type) {
-                            PathOps.HitType.VERTEX -> { state.nodeIndex = hit.index; dragNode = hit.index; mode = Mode.NODE_VERTEX; session.beginGesture("Move node") }
-                            PathOps.HitType.OUT_HANDLE -> { dragNode = hit.index; mode = Mode.NODE_HANDLE_OUT; session.beginGesture("Move handle") }
-                            PathOps.HitType.IN_HANDLE -> { dragNode = hit.index; mode = Mode.NODE_HANDLE_IN; session.beginGesture("Move handle") }
+                            PathOps.HitType.VERTEX -> { state.nodeIndex = hit.index; dragNode = hit.index; mode = Mode.NODE_VERTEX; beginCanvasGesture("Move node") }
+                            PathOps.HitType.OUT_HANDLE -> { dragNode = hit.index; mode = Mode.NODE_HANDLE_OUT; beginCanvasGesture("Move handle") }
+                            PathOps.HitType.IN_HANDLE -> { dragNode = hit.index; mode = Mode.NODE_HANDLE_IN; beginCanvasGesture("Move handle") }
                             PathOps.HitType.SEGMENT -> {
-                                if (session.structuralPathEdit(ref, "Add node") { PathOps.insert(it, hit.index, hit.t) }) { state.nodeIndex = hit.index + 1; dragNode = state.nodeIndex; mode = Mode.NODE_VERTEX; session.beginGesture("Move node") }
+                                if (session.structuralPathEdit(ref, "Add node") { PathOps.insert(it, hit.index, hit.t) }) { state.nodeIndex = hit.index + 1; dragNode = state.nodeIndex; mode = Mode.NODE_VERTEX; beginCanvasGesture("Move node") }
                                 state.changed()
                             }
                             null -> mode = Mode.PAN
@@ -508,7 +521,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
             Tool.LINE, Tool.RECT, Tool.ELLIPSE, Tool.STAR, Tool.POLYGON, Tool.ARC, Tool.SPIRAL -> { mode = Mode.SHAPE; state.dragRect = startDoc to startDoc }
             Tool.DRAW -> { mode = Mode.DRAW; state.drawPoints = listOf(startDoc) }
             Tool.ERASE -> {
-                mode = Mode.ERASE; session.beginGesture("Erase")
+                mode = Mode.ERASE; beginCanvasGesture("Erase")
                 if (session.eraseStrokeAt(startDoc.x.toDouble(), startDoc.y.toDouble(), (hitRadius / state.viewScale).toDouble())) state.changed()
             }
         }
@@ -518,7 +531,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
             val event = awaitPointerEvent()
             val pressed = event.changes.count { it.pressed }
             if (pressed >= 2) {
-                if (mode != Mode.PINCH) { if (session.history.isGestureOpen) { session.endGesture(); state.changed() }; state.dragRect = null; state.drawPoints = emptyList(); mode = Mode.PINCH }
+                if (mode != Mode.PINCH) { endCanvasGesture(); state.dragRect = null; state.drawPoints = emptyList(); mode = Mode.PINCH }
                 state.zoomPan(event.calculateCentroid(), event.calculateZoom(), event.calculatePan())
                 event.changes.forEach { it.consume() }
                 continue
@@ -530,17 +543,41 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
             travelled += hypot(d.x.toDouble(), d.y.toDouble()).toFloat()
             val doc = state.toDoc(pos)
 
+            if (
+                tool == Tool.SELECT && !longPressHandled && travelled < slop &&
+                ch.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
+            ) {
+                endCanvasGesture()
+                session.tap(
+                    startDoc.x.toDouble(),
+                    startDoc.y.toDouble(),
+                    (hitRadius / state.viewScale).toDouble(),
+                    state.multiSelect,
+                )
+                state.syncGradientEditingSelection()
+                state.changed()
+                if (session.selection.isNotEmpty()) {
+                    state.openToolSettingsForSelection()
+                    longPressHandled = true
+                    mode = Mode.NONE
+                }
+            }
+
             if (ch.changedToUp()) {
+                if (longPressHandled) {
+                    ch.consume()
+                    break
+                }
                 when (mode) {
                     Mode.NONE, Mode.PAN -> if (travelled < slop && tool == Tool.SELECT) {
                         session.tap(startDoc.x.toDouble(), startDoc.y.toDouble(), (hitRadius / state.viewScale).toDouble(), state.multiSelect)
                         state.syncGradientEditingSelection()
                         state.changed()
                     } else if (travelled < slop && tool == Tool.NODE) { state.nodeIndex = -1; state.changed() }
-                    Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.GRADIENT_START, Mode.GRADIENT_END, Mode.NODE_VERTEX, Mode.NODE_HANDLE_IN, Mode.NODE_HANDLE_OUT -> { session.endGesture(); state.changed() }
+                    Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.GRADIENT_START, Mode.GRADIENT_END, Mode.NODE_VERTEX, Mode.NODE_HANDLE_IN, Mode.NODE_HANDLE_OUT -> { endCanvasGesture() }
                     Mode.SHAPE -> finishShape(state, tool, startDoc, doc)
                     Mode.DRAW -> finishDraw(state)
-                    Mode.ERASE -> { session.endGesture(); state.changed() }
+                    Mode.ERASE -> { endCanvasGesture() }
                     Mode.PEN -> state.changed()
                     Mode.PINCH -> Unit
                 }
@@ -621,7 +658,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
             last = pos
             ch.consume()
         }
-        if (session.history.isGestureOpen) { session.endGesture(); state.changed() }
+        endCanvasGesture()
         state.dragRect = null
     }
 }
