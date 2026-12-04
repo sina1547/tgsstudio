@@ -83,6 +83,7 @@ fun kindLabel(k: EffectKind): String = when (k) {
     EffectKind.ORBIT -> tr("Orbit", "مدار")
     EffectKind.FLIP -> tr("Flip", "وارونه")
     EffectKind.ZOOM_POP -> tr("Zoom Pop", "بزرگ‌نمایی جهشی")
+    EffectKind.MOVE_ALONG_PATH -> tr("Move Along Path", "حرکت روی مسیر")
     EffectKind.DRAW_ON -> tr("Draw On", "رسم تدریجی")
     EffectKind.DRAW_OFF -> tr("Draw Off", "جمع شدن مسیر")
     EffectKind.GLOW -> tr("Glow", "درخشش")
@@ -133,7 +134,7 @@ private fun effectCategories() = listOf(
     EffectCategoryUi("depth", "3D & Depth", "سه‌بعدی و عمق", listOf(EffectKind.RASTER_EXTRUDE, EffectKind.FAKE_3D)),
     EffectCategoryUi("warp", "Distortion / Warp", "اعوجاج و تغییر شکل", listOf(EffectKind.SHAKE, EffectKind.BOUNCE)),
     EffectCategoryUi("blur", "Blur", "محو و بلور", listOf(EffectKind.BLUR)),
-    EffectCategoryUi("move", "Move / Transform", "حرکت و تبدیل", listOf(EffectKind.ZOOM_IN, EffectKind.ZOOM_OUT, EffectKind.SCALE, EffectKind.ROTATE, EffectKind.SLIDE_IN, EffectKind.SLIDE_OUT)),
+    EffectCategoryUi("move", "Move / Transform", "حرکت و تبدیل", listOf(EffectKind.ZOOM_IN, EffectKind.ZOOM_OUT, EffectKind.SCALE, EffectKind.ROTATE, EffectKind.SLIDE_IN, EffectKind.SLIDE_OUT, EffectKind.MOVE_ALONG_PATH)),
     EffectCategoryUi("opacity", "Opacity / Visibility", "شفافیت و نمایش", listOf(EffectKind.FADE_IN, EffectKind.FADE_OUT, EffectKind.OPACITY)),
     EffectCategoryUi("repeat", "Procedural / Repeat", "رویه‌ای و تکرار", listOf(EffectKind.PULSE, EffectKind.FLOAT, EffectKind.BREATHE)),
     EffectCategoryUi("organic", "Organic Motion", "حرکت طبیعی", listOf(EffectKind.WIGGLE, EffectKind.SWING, EffectKind.JELLY, EffectKind.WOBBLE, EffectKind.HOP, EffectKind.ORBIT)),
@@ -586,6 +587,9 @@ fun EffectsPanel(state: EditorState) {
             if (!kind.supported) {
                 Text(tr("Blur is a layer effect, and Telegram's TGS format forbids layer effects, so it can't be added. Glow gives a similar soft halo.", "بلور یک افکت لایه است و فرمت TGS تلگرام افکت لایه را ممنوع کرده؛ پس قابل افزودن نیست. «درخشش» حالت هالهٔ نرم مشابهی می‌دهد."), color = StudioColors.Warning, fontSize = 13.sp)
             } else {
+                if (kind == EffectKind.MOVE_ALONG_PATH) {
+                    Text(tr("Select the motion path (a Bézier path) and the object layer together. The object follows the selected path; choose Orient to path to rotate it along the tangent.", "مسیر بزیه و لایهٔ هدف را هم‌زمان انتخاب کنید. شیء مسیر انتخاب‌شده را دنبال می‌کند؛ برای چرخش هم‌جهت با مسیر، گزینهٔ «چرخش در امتداد مسیر» را انتخاب کنید."), color = StudioColors.Accent, fontSize = 11.sp)
+                }
                 if (kind == EffectKind.RASTER_EXTRUDE) {
                     Text(tr("Automatic timing · uses this layer's in/out frames", "زمان‌بندی خودکار · بر اساس فریم ورود و خروج همین لایه"), color = StudioColors.Accent, fontSize = 11.sp)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -767,6 +771,7 @@ fun EffectsPanel(state: EditorState) {
                 }
                 if (kind.directional) {
                     val labels = when (kind) {
+                        EffectKind.MOVE_ALONG_PATH -> listOf(tr("Keep rotation", "حفظ زاویه"), tr("Orient to path", "چرخش در امتداد مسیر"))
                         EffectKind.ROTATE -> listOf(tr("Anticlockwise", "پادساعتگرد"), tr("Clockwise", "ساعتگرد"))
                         EffectKind.SWING -> listOf(tr("Swing left", "تاب به چپ"), tr("Swing right", "تاب به راست"))
                         else -> listOf(tr("From left", "از چپ"), tr("From right", "از راست"), tr("From top", "از بالا"), tr("From bottom", "از پایین"))
