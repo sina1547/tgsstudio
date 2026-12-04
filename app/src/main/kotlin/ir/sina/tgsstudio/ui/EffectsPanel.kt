@@ -186,8 +186,9 @@ private fun startPreview(state: EditorState, kind: EffectKind, p: EffectParams) 
 /** Rebuild the uncommitted preview from the original selection whenever a control changes. */
 private fun startEditPreview(state: EditorState, effectRef: ir.sina.tgsstudio.document.LayerRef, sourceRef: ir.sina.tgsstudio.document.LayerRef, kind: EffectKind, p: EffectParams) {
     discardPreview(state)
-    val sel = listOf(ir.sina.tgsstudio.editor.LayerTarget(sourceRef))
-    state.fxSelectionBefore = sel
+    val sourceId = state.session.index.layerRaw(sourceRef)?.int("ind") ?: return
+    val rollbackSelection = listOf(ir.sina.tgsstudio.editor.LayerTarget(sourceRef))
+    state.fxSelectionBefore = rollbackSelection
     state.session.beginGesture("Edit effect")
     if (!state.session.removeEffectNull(effectRef)) {
         state.session.cancelGesture()
@@ -195,7 +196,14 @@ private fun startEditPreview(state: EditorState, effectRef: ir.sina.tgsstudio.do
         state.changed()
         return
     }
-    state.session.select(sel)
+    val liveSource = EffectEngine.layerRefById(state.session.index, sourceRef.scope, sourceId)
+    if (liveSource == null) {
+        state.session.cancelGesture()
+        state.message = if (state.isFa) "لایه منبع افکت پیدا نشد." else "The effect source layer could not be resolved."
+        state.changed()
+        return
+    }
+    state.session.select(listOf(ir.sina.tgsstudio.editor.LayerTarget(liveSource)))
     val result = state.session.applyEffect(kind, p)
     if (result.applied == 0) {
         state.session.cancelGesture()
@@ -212,6 +220,8 @@ private fun startEditPreview(state: EditorState, effectRef: ir.sina.tgsstudio.do
 private fun refreshPreview(state: EditorState, kind: EffectKind, p: EffectParams, editingRef: ir.sina.tgsstudio.document.LayerRef? = null) {
     if (!state.fxPreviewing) return
     val originalSelection = state.fxSelectionBefore
+    val sourceId = editingRef?.let { ref -> EffectEngine.effectSourceOf(state.session.index, ref)?.let { source -> state.session.index.layerRaw(source)?.int("ind") } }
+    val sourceScope = editingRef?.scope
     state.session.cancelGesture()
     state.session.select(originalSelection)
     state.session.beginGesture(if (editingRef != null) "Edit effect" else "Effect")
@@ -223,7 +233,18 @@ private fun refreshPreview(state: EditorState, kind: EffectKind, p: EffectParams
         state.changed()
         return
     }
-    state.session.select(originalSelection)
+    val targetSelection = if (editingRef != null && sourceId != null && sourceScope != null) {
+        EffectEngine.layerRefById(state.session.index, sourceScope, sourceId)?.let { listOf(ir.sina.tgsstudio.editor.LayerTarget(it)) }
+    } else null
+    if (editingRef != null && targetSelection == null) {
+        state.session.cancelGesture()
+        state.session.select(originalSelection)
+        state.fxPreviewing = false
+        state.message = if (state.isFa) "لایه منبع افکت پیدا نشد." else "The effect source layer could not be resolved."
+        state.changed()
+        return
+    }
+    state.session.select(targetSelection ?: originalSelection)
     val result = state.session.applyEffect(kind, p)
     if (result.applied == 0) {
         state.session.cancelGesture()

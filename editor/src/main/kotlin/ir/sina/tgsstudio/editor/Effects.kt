@@ -967,6 +967,13 @@ object EffectEngine {
         }
     }
 
+    /** Resolve a layer's current index after controller insertion/removal by its stable Lottie ind. */
+    fun layerRefById(idx: DocIndex, scope: Int, layerId: Int): LayerRef? {
+        val array = idx.layerArray(scope) ?: return null
+        val current = array.items.indexOfFirst { (it as? JsonObj)?.int("ind") == layerId }
+        return if (current >= 0) LayerRef(scope, current) else null
+    }
+
     /** The effect Nulls a layer sits under, innermost first; include the selected controller itself. */
     fun effectNullsOf(idx: DocIndex, ref: LayerRef): List<LayerRef> {
         val out = ArrayList<LayerRef>()
