@@ -95,6 +95,7 @@ class EditorState(val projectId: String, var projectName: String, val session: E
             penOpacity, penWriteOn, penFill, penSpeed, pathTouchCursor,
             pathTouchSensitivity, pathTouchHandleMode, nodeIndex,
         )
+        toolSettingsOffset = Offset.Zero
         toolSettingsOpen = true
         session.beginGesture("Tool settings")
     }
@@ -229,6 +230,8 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     /** Timeline tree state: generated effect layers are collapsed under their controller by default. */
     var expandedLayerGroups by mutableStateOf<Set<Int>>(emptySet())
     var collapsedLayerGroups by mutableStateOf<Set<Int>>(emptySet())
+    /** Layer whose animation-property tracks are expanded in the timeline. */
+    var expandedAnimationLayers by mutableStateOf<Set<Int>>(emptySet())
     var message by mutableStateOf<String?>(null)
     var eyedropperActive by mutableStateOf(false)
     var eyedropperCallback by mutableStateOf<((Rgba) -> Unit)?>(null)

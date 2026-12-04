@@ -260,7 +260,8 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
     val rowPx = 42f * density
     val selectedRef = state.session.selection.firstOrNull()?.layer?.takeIf { it.scope == null }
     val selectedIndex = layerRows.indexOfFirst { it.ref == selectedRef }
-    val hasInlineProperties = selectedIndex >= 0 && rows.isNotEmpty()
+    val selectedAnimationLayerId = selectedRef?.index
+    val hasInlineProperties = selectedIndex >= 0 && selectedAnimationLayerId != null && selectedAnimationLayerId in state.expandedAnimationLayers && rows.isNotEmpty()
     val propertyBlockDp = if (hasInlineProperties) 28.dp + ROW_H * rows.size else 0.dp
     val propertyBlockPx = with(LocalDensity.current) { propertyBlockDp.toPx() }
     val insertTopDp = 28.dp + 42.dp * (selectedIndex + 1)
@@ -356,6 +357,22 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                         } else {
                             Spacer(Modifier.width(20.dp))
                         }
+                        val animationId = layer.index
+                        val animationExpanded = animationId != null && animationId in state.expandedAnimationLayers
+                        SmallButton(
+                            if (animationExpanded) "⌄" else "＋",
+                            {
+                                selectLayer(ref)
+                                state.expandedAnimationLayers = if (animationExpanded) {
+                                    state.expandedAnimationLayers - animationId!!
+                                } else {
+                                    setOf(animationId!!)
+                                }
+                                state.changed()
+                            },
+                            modifier = Modifier.width(20.dp),
+                            primary = animationExpanded,
+                        )
                         Icon(
                             timelineLayerIcon(doc, layer),
                             if (selected) StudioColors.Accent else StudioColors.TextMuted,
@@ -372,7 +389,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                     }
                     if (index == selectedIndex && rows.isNotEmpty()) {
                         Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.CenterStart) {
-                            Text(tr("Properties", "ویژگی‌ها"), color = StudioColors.TextMuted, fontSize = 10.sp, modifier = Modifier.padding(start = 8.dp))
+                            Text(tr("Animation properties", "ویژگی‌های انیمیشن"), color = StudioColors.TextMuted, fontSize = 10.sp, modifier = Modifier.padding(start = 8.dp))
                         }
                         rows.forEachIndexed { rowIndex, property ->
                             val active = state.selectedPropertyRow == rowIndex
@@ -385,6 +402,21 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text("${propLabel(property.key, property.owner)}", color = if (active) StudioColors.Accent else StudioColors.TextPrimary, fontSize = 11.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                                val localFrame = Spaces.localFrame(state.session.index, scope, state.frame)
+                                val keyIndexAtPlayhead = KeyframeOps.times(property.prop).indexOfFirst { abs(it - localFrame) < 0.5 }
+                                IconBtn(
+                                    Ic.Key,
+                                    {
+                                        state.act {
+                                            if (keyIndexAtPlayhead >= 0) removeKeyframe(property, keyIndexAtPlayhead)
+                                            else addKeyframe(property, scope)
+                                        }
+                                    },
+                                    size = 27.dp,
+                                    iconSize = 14.dp,
+                                    active = keyIndexAtPlayhead >= 0,
+                                    tint = if (keyIndexAtPlayhead >= 0) StudioColors.Accent else StudioColors.TextMuted,
+                                )
                                 if (active) {
                                     IconBtn(Ic.Trash, {
                                         val selectedTarget = state.session.selection.firstOrNull()
