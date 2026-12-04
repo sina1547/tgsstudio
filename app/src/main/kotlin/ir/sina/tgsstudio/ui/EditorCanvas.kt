@@ -544,22 +544,32 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
             val doc = state.toDoc(pos)
 
             if (
-                tool == Tool.SELECT && !longPressHandled && travelled < slop &&
+                tool !in setOf(Tool.HAND, Tool.PEN, Tool.DRAW, Tool.ERASE) &&
+                !longPressHandled && travelled < slop &&
                 ch.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
             ) {
-                endCanvasGesture()
-                session.tap(
+                val hit = ir.sina.tgsstudio.editor.Hit.at(
+                    session.scene(),
                     startDoc.x.toDouble(),
                     startDoc.y.toDouble(),
                     (hitRadius / state.viewScale).toDouble(),
-                    state.multiSelect,
                 )
-                state.syncGradientEditingSelection()
-                state.changed()
-                if (session.selection.isNotEmpty()) {
-                    state.openToolSettingsForSelection()
-                    longPressHandled = true
-                    mode = Mode.NONE
+                if (hit != null) {
+                    endCanvasGesture()
+                    session.tap(
+                        startDoc.x.toDouble(),
+                        startDoc.y.toDouble(),
+                        (hitRadius / state.viewScale).toDouble(),
+                        state.multiSelect,
+                    )
+                    state.syncGradientEditingSelection()
+                    state.changed()
+                    if (session.selection.isNotEmpty()) {
+                        state.dragRect = null
+                        state.openToolSettingsForSelection()
+                        longPressHandled = true
+                        mode = Mode.NONE
+                    }
                 }
             }
 
