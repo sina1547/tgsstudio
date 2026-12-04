@@ -152,7 +152,7 @@ fun TextDialog(
                         if (contours.isEmpty()) false else if (editingTarget != null) {
                             state.act { replaceOutlinedText(editingTarget, contours, scale, color, layerName, text, px.toDouble(), leading.toDouble(), activeFontPath, bold, italic) }
                         } else {
-                            state.act { addOutlinedText(contours, scale, color, layerName, parent, text, px.toDouble(), leading.toDouble(), state.fontPath, bold, italic) } != null
+                            state.act { addOutlinedText(contours, scale, color, layerName, parent, text, px.toDouble(), leading.toDouble(), activeFontPath, bold, italic) } != null
                         }
                     } else {
                         val lines = Skeleton.centerline(mask)
