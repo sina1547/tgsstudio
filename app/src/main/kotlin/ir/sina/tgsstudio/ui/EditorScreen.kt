@@ -1135,13 +1135,6 @@ private fun ContextBars(state: EditorState, modifier: Modifier) {
                 }
             }
         }
-        if (state.tool == Tool.SELECT || state.tool in setOf(Tool.LINE, Tool.RECT, Tool.ELLIPSE, Tool.STAR, Tool.POLYGON, Tool.ARC, Tool.SPIRAL)) {
-            Row(Modifier.clip(RoundedCornerShape(14.dp)).background(StudioColors.PanelRaised).padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(tr("Selection", "انتخاب"), color = StudioColors.TextMuted, fontSize = 11.sp)
-                SmallButton(tr(if (state.multiSelect) "Multi-select ✓" else "Multi-select", if (state.multiSelect) "انتخاب چندگانه ✓" else "انتخاب چندگانه"), { state.multiSelect = !state.multiSelect }, primary = state.multiSelect)
-                if (state.tool == Tool.SELECT) SmallButton(tr(if (state.snapToGrid) "Snap ✓" else "Snap", if (state.snapToGrid) "چسبیدن ✓" else "چسبیدن"), { state.persistSnapToGrid(!state.snapToGrid) }, primary = state.snapToGrid)
-            }
-        }
         if (state.tool == Tool.SELECT && sel.isEmpty()) {
             Text(tr("Select an object to access its editing actions.", "برای دسترسی به فرمان‌های ویرایش، یک شیء را انتخاب کنید."), color = StudioColors.TextMuted, fontSize = 12.sp)
         }
@@ -1152,11 +1145,6 @@ private fun ContextBars(state: EditorState, modifier: Modifier) {
             }
         }
         if (state.tool in setOf(Tool.LINE, Tool.RECT, Tool.ELLIPSE, Tool.STAR, Tool.POLYGON, Tool.ARC, Tool.SPIRAL)) {
-            Row(Modifier.clip(RoundedCornerShape(14.dp)).background(StudioColors.PanelRaised).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("Shape options", "تنظیمات شکل"), color = StudioColors.TextMuted, fontSize = 11.sp)
-                SmallButton(tr("Constrain", "تناسب ثابت"), { state.constrainShape = !state.constrainShape }, primary = state.constrainShape)
-                SmallButton(tr("From center", "از مرکز"), { state.drawFromCenter = !state.drawFromCenter }, primary = state.drawFromCenter)
-            }
             when (state.tool) {
                 Tool.STAR -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelRaised).padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(tr("Star points: ${state.starPoints}", "تعداد پره‌ها: ${state.starPoints}"), color = StudioColors.TextMuted, fontSize = 11.sp)
