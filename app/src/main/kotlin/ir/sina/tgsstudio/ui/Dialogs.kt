@@ -266,7 +266,7 @@ private fun AnimationExportSettingsDialog(
     )
 }
 
-/** Combines document dimensions, workspace guides and composition background settings. */
+/** Combines document dimensions, workspace guides, grid spacing and composition background. */
 @Composable
 fun CanvasWorkspaceDialog(
     state: EditorState,
@@ -275,19 +275,30 @@ fun CanvasWorkspaceDialog(
 ) {
     val currentWidth = state.session.doc.width
     val currentHeight = state.session.doc.height
+    val currentBackground = state.session.doc.root.string("bg")?.removePrefix("#")?.uppercase()
+        ?.takeIf { it.matches(Regex("^[0-9A-F]{6}$")) }
     var widthText by remember(currentWidth, currentHeight) { mutableStateOf(currentWidth.toString()) }
     var heightText by remember(currentWidth, currentHeight) { mutableStateOf(currentHeight.toString()) }
     var lockRatio by remember { mutableStateOf(false) }
-    var backgroundHex by remember { mutableStateOf(state.session.doc.root.string("bg")?.removePrefix("#")?.takeIf { it.matches(Regex("^[0-9A-Fa-f]{6}$")) } ?: "") }
-    var grid by remember { mutableStateOf(state.showGrid) }
-    var rulers by remember { mutableStateOf(state.showRulers) }
-    var snap by remember { mutableStateOf(state.snapToGrid) }
-    var selectedWorkspace by remember { mutableStateOf(state.workspace) }
+    var backgroundChoice by remember(currentBackground) { mutableStateOf(currentBackground ?: "TRANSPARENT") }
+    var customBackground by remember(currentBackground) { mutableStateOf(currentBackground ?: "FFFFFF") }
+    var grid by remember(state.showGrid) { mutableStateOf(state.showGrid) }
+    var rulers by remember(state.showRulers) { mutableStateOf(state.showRulers) }
+    var snap by remember(state.snapToGrid) { mutableStateOf(state.snapToGrid) }
+    var spacingText by remember(state.gridSpacing) { mutableStateOf(state.gridSpacing.toInt().toString()) }
+    var selectedWorkspace by remember(state.workspace) { mutableStateOf(state.workspace) }
     val ratio = currentWidth.toDouble() / currentHeight.coerceAtLeast(1)
     val width = normalizeNumber(widthText).toIntOrNull()
     val height = normalizeNumber(heightText).toIntOrNull()
-    val validSize = width != null && height != null && width in 1..8192 && height in 1..8192
-    val validBackground = backgroundHex.isBlank() || backgroundHex.removePrefix("#").matches(Regex("^[0-9A-Fa-f]{6}$"))
+    val spacing = normalizeNumber(spacingText).toFloatOrNull()
+    val background = when (backgroundChoice) {
+        "TRANSPARENT" -> null
+        "CUSTOM" -> customBackground.removePrefix("#").uppercase()
+        else -> backgroundChoice
+    }
+    val valid = width != null && height != null && width in 1..8192 && height in 1..8192 &&
+        spacing != null && spacing in 5f..500f &&
+        (background == null || background.matches(Regex("^[0-9A-F]{6}$")))
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -305,7 +316,9 @@ fun CanvasWorkspaceDialog(
                         onValueChange = { input ->
                             widthText = normalizeNumber(input).filter { it.isDigit() }.take(4)
                             val parsed = widthText.toIntOrNull()
-                            if (lockRatio && parsed != null && ratio.isFinite()) heightText = (parsed / ratio).toInt().coerceIn(1, 8192).toString()
+                            if (lockRatio && parsed != null && ratio.isFinite()) {
+                                heightText = (parsed / ratio).toInt().coerceIn(1, 8192).toString()
+                            }
                         },
                         label = { Text(tr("Width", "عرض")) },
                         singleLine = true,
@@ -316,7 +329,9 @@ fun CanvasWorkspaceDialog(
                         onValueChange = { input ->
                             heightText = normalizeNumber(input).filter { it.isDigit() }.take(4)
                             val parsed = heightText.toIntOrNull()
-                            if (lockRatio && parsed != null && ratio.isFinite()) widthText = (parsed * ratio).toInt().coerceIn(1, 8192).toString()
+                            if (lockRatio && parsed != null && ratio.isFinite()) {
+                                widthText = (parsed * ratio).toInt().coerceIn(1, 8192).toString()
+                            }
                         },
                         label = { Text(tr("Height", "ارتفاع")) },
                         singleLine = true,
@@ -327,21 +342,13 @@ fun CanvasWorkspaceDialog(
                     Checkbox(checked = lockRatio, onCheckedChange = { lockRatio = it })
                     Text(tr("Lock aspect ratio", "قفل نسبت تصویر"), color = StudioColors.TextPrimary, fontSize = 12.sp)
                 }
-                Text(tr("Background", "پس‌زمینه"), color = StudioColors.TextPrimary, fontSize = 12.sp)
-                OutlinedTextField(
-                    value = backgroundHex,
-                    onValueChange = { backgroundHex = it.filter { ch -> ch.isLetterOrDigit() || ch == '#' }.take(7) },
-                    label = { Text(tr("Hex color (blank = transparent)", "کد رنگ (خالی = شفاف)")) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    isError = !validBackground,
-                )
+                Text(tr("Workspace mode", "حالت محیط"), color = StudioColors.TextPrimary, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { backgroundHex = "" }) { Text(tr("Transparent", "شفاف"), color = StudioColors.TextMuted) }
-                    TextButton(onClick = { backgroundHex = "FFFFFF" }) { Text(tr("White", "سفید"), color = StudioColors.TextMuted) }
-                    TextButton(onClick = { backgroundHex = "000000" }) { Text(tr("Black", "مشکی"), color = StudioColors.TextMuted) }
+                    SmallButton(tr("Design", "طراحی"), { selectedWorkspace = Workspace.DESIGN }, primary = selectedWorkspace == Workspace.DESIGN)
+                    SmallButton(tr("Animation", "انیمیشن"), { selectedWorkspace = Workspace.ANIMATION }, primary = selectedWorkspace == Workspace.ANIMATION)
+                    SmallButton(tr("Advanced", "پیشرفته"), { selectedWorkspace = Workspace.ADVANCED }, primary = selectedWorkspace == Workspace.ADVANCED)
                 }
-                Text(tr("Workspace guides", "راهنماهای محیط"), color = StudioColors.TextPrimary, fontSize = 12.sp)
+                Text(tr("Canvas guides", "راهنماهای بوم"), color = StudioColors.TextPrimary, fontSize = 12.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = grid, onCheckedChange = { grid = it })
                     Text(tr("Grid", "شبکه"), color = StudioColors.TextPrimary, fontSize = 12.sp)
@@ -351,25 +358,60 @@ fun CanvasWorkspaceDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = snap, onCheckedChange = { snap = it })
                     Text(tr("Snap to grid", "چسبیدن به شبکه"), color = StudioColors.TextPrimary, fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = spacingText,
+                        onValueChange = { spacingText = normalizeNumber(it).filter(Char::isDigit).take(3) },
+                        label = { Text(tr("Grid px", "فاصله شبکه")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-                Text(tr("Workspace mode", "حالت محیط"), color = StudioColors.TextPrimary, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SmallButton(tr("Design", "طراحی"), { selectedWorkspace = Workspace.DESIGN }, primary = selectedWorkspace == Workspace.DESIGN)
-                    SmallButton(tr("Animation", "انیمیشن"), { selectedWorkspace = Workspace.ANIMATION }, primary = selectedWorkspace == Workspace.ANIMATION)
-                    SmallButton(tr("Advanced", "پیشرفته"), { selectedWorkspace = Workspace.ADVANCED }, primary = selectedWorkspace == Workspace.ADVANCED)
+                Text(tr("Composition background", "پس‌زمینه کامپوزیشن"), color = StudioColors.TextPrimary, fontSize = 12.sp)
+                listOf(
+                    "TRANSPARENT" to tr("Transparent", "شفاف"),
+                    "000000" to tr("Black", "مشکی"),
+                    "FFFFFF" to tr("White", "سفید"),
+                    "808080" to tr("Gray", "خاکستری"),
+                    "00CFA8" to tr("Turquoise", "فیروزه‌ای"),
+                ).chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        row.forEach { (value, label) ->
+                            TextButton(onClick = { backgroundChoice = value }) {
+                                Text(label, color = if (backgroundChoice == value) StudioColors.Accent else StudioColors.TextMuted, fontSize = 11.sp)
+                            }
+                        }
+                    }
                 }
-                if (!validSize) Text(tr("Enter dimensions from 1 to 8192 pixels.", "ابعاد باید بین ۱ تا ۸۱۹۲ پیکسل باشند."), color = StudioColors.Danger, fontSize = 11.sp)
-                if (!validBackground) Text(tr("Use a six-digit hexadecimal color.", "کد رنگ باید شش رقم هگزادسیمال باشد."), color = StudioColors.Danger, fontSize = 11.sp)
+                OutlinedTextField(
+                    value = customBackground,
+                    onValueChange = {
+                        customBackground = it.filter { ch -> ch.isDigit() || ch.lowercaseChar() in 'a'..'f' }.take(6).uppercase()
+                        backgroundChoice = "CUSTOM"
+                    },
+                    label = { Text(tr("Custom HEX (RRGGBB)", "رنگ سفارشی HEX")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (!valid) {
+                    Text(
+                        tr("Check dimensions (1–8192), grid spacing (5–500) and HEX color (6 digits).", "ابعاد، فاصله شبکه یا کد رنگ HEX را بررسی کنید."),
+                        color = StudioColors.Danger,
+                        fontSize = 11.sp,
+                    )
+                }
             }
         },
         confirmButton = {
-            TextButton(enabled = validSize && validBackground, onClick = {
-                state.setCanvasBackground(backgroundHex)
-                state.persistShowGrid(grid)
-                state.persistShowRulers(rulers)
-                state.persistSnapToGrid(snap)
-                state.setWorkspaceMode(selectedWorkspace)
-                if (width != null && height != null) onApplySize(width, height)
+            TextButton(enabled = valid, onClick = {
+                if (width != null && height != null && spacing != null) {
+                    state.setCanvasBackground(background)
+                    state.persistShowGrid(grid)
+                    state.persistShowRulers(rulers)
+                    state.persistSnapToGrid(snap)
+                    state.persistGridSpacing(spacing)
+                    state.setWorkspaceMode(selectedWorkspace)
+                    onApplySize(width, height)
+                }
             }) { Text(tr("Apply", "اعمال"), color = StudioColors.Accent) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "انصراف"), color = StudioColors.TextMuted) } },
