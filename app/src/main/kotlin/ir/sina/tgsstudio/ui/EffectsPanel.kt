@@ -207,7 +207,7 @@ private fun startEditPreview(state: EditorState, effectRef: ir.sina.tgsstudio.do
     val result = state.session.applyEffect(kind, p)
     if (result.applied == 0) {
         state.session.cancelGesture()
-        state.session.select(sel)
+        state.session.select(rollbackSelection)
         state.message = noteText(state, result)
         state.changed()
         return
