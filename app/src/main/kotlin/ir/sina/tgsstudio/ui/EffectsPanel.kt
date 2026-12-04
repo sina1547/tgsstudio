@@ -184,10 +184,9 @@ private fun startPreview(state: EditorState, kind: EffectKind, p: EffectParams) 
 }
 
 /** Rebuild the uncommitted preview from the original selection whenever a control changes. */
-private fun startEditPreview(state: EditorState, effectRef: ir.sina.tgsstudio.document.LayerRef, kind: EffectKind, p: EffectParams) {
+private fun startEditPreview(state: EditorState, effectRef: ir.sina.tgsstudio.document.LayerRef, sourceRef: ir.sina.tgsstudio.document.LayerRef, kind: EffectKind, p: EffectParams) {
     discardPreview(state)
-    val sel = state.session.selection.toList()
-    if (sel.isEmpty()) return
+    val sel = listOf(ir.sina.tgsstudio.editor.LayerTarget(sourceRef))
     state.fxSelectionBefore = sel
     state.session.beginGesture("Edit effect")
     if (!state.session.removeEffectNull(effectRef)) {
@@ -436,7 +435,8 @@ fun EffectsPanel(state: EditorState) {
 
     fun editAppliedEffect(effectRef: ir.sina.tgsstudio.document.LayerRef) {
         val preset = EffectEngine.effectPresetOf(state.session.index, effectRef)
-        if (preset == null) {
+        val sourceRef = EffectEngine.effectSourceOf(state.session.index, effectRef)
+        if (preset == null || sourceRef == null) {
             state.message = if (state.isFa) "تنظیمات ذخیره‌شده این افکت در دسترس نیست؛ این افکت را می‌توانید حذف و دوباره اعمال کنید." else "This effect has no editable settings metadata. Remove and reapply it to change its settings."
             return
         }
@@ -445,7 +445,7 @@ fun EffectsPanel(state: EditorState) {
         params = preset.params
         editingEffectRef = effectRef
         showEffectSettings = true
-        startEditPreview(state, effectRef, preset.kind, params)
+        startEditPreview(state, effectRef, sourceRef, preset.kind, params)
     }
 
     val appliedEffectRefs = remember(tick) {
@@ -784,7 +784,7 @@ fun EffectsPanel(state: EditorState) {
                     if (state.fxPreviewing) {
                         SmallButton(tr("Keep", "نگه‌دار"), { keepPreview(state); editingEffectRef = null }, primary = true, ic = Ic.Check)
                         SmallButton(tr("Discard", "دور بینداز"), { discardPreview(state); editingEffectRef = null; showEffectSettings = false })
-                        SmallButton(tr("Replay", "پخش دوباره"), { if (editingEffectRef != null) startEditPreview(state, editingEffectRef!!, kind, params) else startPreview(state, kind, params) })
+                        SmallButton(tr("Replay", "پخش دوباره"), { if (editingEffectRef != null) EffectEngine.effectSourceOf(state.session.index, editingEffectRef!!)?.let { startEditPreview(state, editingEffectRef!!, it, kind, params) } else startPreview(state, kind, params) })
                     } else {
                         SmallButton(tr("Preview", "پیش‌نمایش"), { rememberRecent(kind); if (editingEffectRef != null) startEditPreview(state, editingEffectRef!!, kind, params) else startPreview(state, kind, params) }, ic = Ic.Play, enabled = selection.isNotEmpty())
                         SmallButton(tr("Apply", "اعمال"), {
