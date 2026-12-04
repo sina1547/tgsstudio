@@ -544,7 +544,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
                 state.changed()
                 state.openToolSettings()
                 longPressTriggered = true
-                mode = Mode.PAN
+                mode = Mode.NONE
             }
 
             if (ch.changedToUp()) {
