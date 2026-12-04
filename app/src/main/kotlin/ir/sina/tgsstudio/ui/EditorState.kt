@@ -20,7 +20,7 @@ import kotlin.math.sin
 
 enum class Tool { SELECT, HAND, PEN, NODE, ADD_NODE, DELETE_NODE, SMOOTH_NODE, CORNER_NODE, LINE, RECT, ELLIPSE, STAR, POLYGON, ARC, SPIRAL, DRAW, ERASE }
 enum class Workspace { DESIGN, ANIMATION, ADVANCED }
-enum class PanelTab { LAYERS, PROPERTIES, TIMELINE, EFFECTS }
+enum class PanelTab { LAYERS, TIMELINE, EFFECTS }
 
 /**
  * UI state of one open project. The document itself lives in [session] (pure Kotlin); this class only
@@ -43,14 +43,15 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     var tool: Tool
         get() = currentTool
         set(value) {
+            if (toolSettingsTransactionOpen) commitToolSettingsTransaction()
             currentTool = value
             toolSettingsOpen = true
             if (value != Tool.SELECT) gradientEditTarget = null
             if (value != Tool.LINE) pathTouchLineStart = null
-            if (value in PATH_TOUCHPAD_TOOLS) updatePanel(PanelTab.PROPERTIES)
             if (value in setOf(Tool.LINE, Tool.RECT, Tool.ELLIPSE, Tool.STAR, Tool.POLYGON, Tool.ARC, Tool.SPIRAL)) {
                 createDefaultToolObject(value)
             }
+            beginToolSettingsTransaction()
         }
     var gradientEditTarget by mutableStateOf<Target?>(null)
     fun syncGradientEditingSelection() {
@@ -61,6 +62,27 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     var toolsDrawerOpen by mutableStateOf(false)
     var toolSettingsOpen by mutableStateOf(false)
     var toolSettingsOffset by mutableStateOf(Offset.Zero)
+    var toolSettingsTransactionOpen by mutableStateOf(false)
+        private set
+
+    private data class ToolSettingsSnapshot(
+        val constrainShape: Boolean,
+        val drawFromCenter: Boolean,
+        val multiSelect: Boolean,
+        val snapToGrid: Boolean,
+        val starPoints: Int,
+        val polygonSides: Int,
+        val rectRoundness: Float,
+        val arcDegrees: Int,
+        val spiralTurns: Int,
+        val penColor: Rgba,
+        val penWidth: Float,
+        val penOpacity: Float,
+        val penWriteOn: Boolean,
+        val penFill: Boolean,
+        val penSpeed: Float,
+    )
+    private var toolSettingsSnapshot: ToolSettingsSnapshot? = null
     var constrainShape by mutableStateOf(false)
     var drawFromCenter by mutableStateOf(false)
     // Parametric shape defaults; each creation uses the current values.
@@ -70,6 +92,61 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     var arcDegrees by mutableIntStateOf(270)
     var spiralTurns by mutableIntStateOf(3)
     fun openToolsDrawer() { toolsDrawerOpen = true }
+
+    /** Opens a reversible edit transaction for all controls in the floating tool window. */
+    fun beginToolSettingsTransaction() {
+        if (toolSettingsTransactionOpen) return
+        toolSettingsSnapshot = ToolSettingsSnapshot(
+            constrainShape, drawFromCenter, multiSelect, snapToGrid,
+            starPoints, polygonSides, rectRoundness, arcDegrees, spiralTurns,
+            penColor, penWidth, penOpacity, penWriteOn, penFill, penSpeed,
+        )
+        session.beginGesture("Tool settings")
+        toolSettingsTransactionOpen = true
+    }
+
+    fun commitToolSettingsTransaction() {
+        if (!toolSettingsTransactionOpen) return
+        session.endGesture()
+        toolSettingsTransactionOpen = false
+        toolSettingsSnapshot = null
+        changed()
+    }
+
+    fun cancelToolSettingsTransaction() {
+        if (!toolSettingsTransactionOpen) {
+            toolSettingsOpen = false
+            return
+        }
+        session.cancelGesture()
+        toolSettingsSnapshot?.let { saved ->
+            constrainShape = saved.constrainShape
+            drawFromCenter = saved.drawFromCenter
+            multiSelect = saved.multiSelect
+            persistSnapToGrid(saved.snapToGrid)
+            starPoints = saved.starPoints
+            polygonSides = saved.polygonSides
+            rectRoundness = saved.rectRoundness
+            arcDegrees = saved.arcDegrees
+            spiralTurns = saved.spiralTurns
+            penColor = saved.penColor
+            penWidth = saved.penWidth
+            penOpacity = saved.penOpacity
+            penWriteOn = saved.penWriteOn
+            penFill = saved.penFill
+            penSpeed = saved.penSpeed
+        }
+        toolSettingsSnapshot = null
+        toolSettingsTransactionOpen = false
+        toolSettingsOpen = false
+        changed()
+    }
+
+    fun openToolSettingsForSelection() {
+        if (session.selection.isEmpty()) return
+        toolSettingsOpen = true
+        beginToolSettingsTransaction()
+    }
 
     /** Create a centered starter object at half the composition width and height when a shape tool is activated. */
     private fun createDefaultToolObject(value: Tool) {
