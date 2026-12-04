@@ -325,8 +325,10 @@ object EffectEngine {
             } else {
                 // With no explicit path selected, provide an editable closed orbit as a useful starting path.
                 for (step in 0..24) {
-                    val angle = 2.0 * Math.PI * step / 24.0
-                    pathSamples += (centerX + 48.0 * kotlin.math.cos(angle)) to (centerY + 48.0 * kotlin.math.sin(angle))
+                    val progress = step / 24.0
+                    val angle = 2.0 * Math.PI * progress
+                    val radius = 48.0 * kotlin.math.sin(Math.PI * progress)
+                    pathSamples += (centerX + radius * kotlin.math.cos(angle)) to (centerY + radius * kotlin.math.sin(angle))
                 }
             }
             val pivotX = parentInverse.mapX(centerX, centerY)
