@@ -846,16 +846,18 @@ private fun ToolSettingsWindow(state: EditorState) {
         Row(
             Modifier.fillMaxWidth()
                 .background(StudioColors.PanelRaised)
-                .pointerInput(Unit) {
+                .padding(start = 7.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.width(34.dp).height(34.dp).pointerInput(state) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
                         state.toolSettingsOffset = state.toolSettingsOffset + dragAmount
                     }
-                }
-                .padding(start = 12.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Ic.Tools, StudioColors.Accent, 19.dp)
+                },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Ic.Tools, StudioColors.Accent, 19.dp) }
             Text(tr("Tool settings", "تنظیمات ابزار") + " · " + toolName, color = StudioColors.TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(start = 8.dp), maxLines = 1)
             IconBtn(Ic.Close, { state.cancelToolSettings() }, size = 34.dp, iconSize = 17.dp)
         }
