@@ -196,6 +196,20 @@ fun LayersPanel(state: EditorState, onReplacePathFromSvg: (ShapeRef) -> Unit = {
                 state.act { clearSelection() }
                 state.multiSelect = false
             }, enabled = state.session.selection.isNotEmpty())
+            IconBtn(
+                Ic.Trash,
+                {
+                    val targets = selectedLayers.distinct().map { ir.sina.tgsstudio.editor.LayerTarget(it) }
+                    if (targets.isNotEmpty()) {
+                        state.act { select(targets); deleteSelection() }
+                        state.multiSelect = false
+                    }
+                },
+                enabled = selectedLayers.isNotEmpty(),
+                size = 34.dp,
+                iconSize = 17.dp,
+                tint = StudioColors.Danger,
+            )
         }
         if (rows.isEmpty()) Text(tr("No layers yet. Open the left tools menu to add an object.", "هنوز لایه‌ای نیست. از منوی ابزار سمت چپ یک آبجکت اضافه کنید."), color = StudioColors.TextMuted, modifier = Modifier.padding(16.dp))
         LazyColumn(Modifier.fillMaxWidth()) {
