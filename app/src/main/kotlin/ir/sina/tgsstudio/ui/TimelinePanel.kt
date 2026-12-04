@@ -34,6 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -155,7 +158,7 @@ fun TimelinePanel(state: EditorState) {
     val doc = state.session.doc
     val target = state.session.selection.firstOrNull()
     val splitHint = tr("Move the playhead inside the selected layer.", "نشانگر زمان را داخل لایهٔ انتخاب‌شده قرار دهید.")
-    val rows = remember(tick, target) { if (target == null) emptyList() else state.session.animatedProps(target) }
+    val rows = remember(state.session.history.revision, target) { if (target == null) emptyList() else state.session.animatedProps(target) }
     LaunchedEffect(target) {
         state.selectedKey = null
         state.selectedKeys = emptySet()
@@ -235,7 +238,11 @@ fun TimelinePanel(state: EditorState) {
             val selEntry = sk?.let { rows.getOrNull(it.first) }
             LayerTracks(state, contentWidthDp, hScroll, rows, scope)
 
-            if (selEntry != null && sk != null) KeyframeBar(state, selEntry, sk.second)
+            if (selEntry != null && sk != null) {
+                CompositionLocalProvider(LocalLayoutDirection provides if (state.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                    KeyframeBar(state, selEntry, sk.second)
+                }
+            }
 
             if (target == null || rows.isEmpty()) {
                 Text(tr("Select a layer or shape to see its animatable properties.", "یک لایه یا شکل را انتخاب کنید تا ویژگی‌های قابل انیمیشنش را ببینید."), color = StudioColors.TextMuted, modifier = Modifier.padding(16.dp))
@@ -251,7 +258,7 @@ fun TimelinePanel(state: EditorState) {
 private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp, scroll: androidx.compose.foundation.ScrollState, rows: List<PropEntry>, scope: String?) {
     val tick = state.tick
     val doc = state.session.doc
-    val layerRows = remember(tick, state.expandedLayerGroups, state.collapsedLayerGroups) {
+    val layerRows = remember(state.session.history.revision, state.expandedLayerGroups, state.collapsedLayerGroups) {
         timelineLayerRows(doc, state.expandedLayerGroups, state.collapsedLayerGroups)
     }
     val density = LocalDensity.current.density
@@ -266,7 +273,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
     val propertyBlockPx = with(LocalDensity.current) { propertyBlockDp.toPx() }
     // Keep the composition track useful when property rows are collapsed: show every layer's
     // keyframes as left-to-right diamonds and a numeric count on its clip.
-    val layerKeyframes = remember(tick, layerRows) {
+    val layerKeyframes = remember(state.session.history.revision, layerRows) {
         layerRows.map { row ->
             state.session.animatedProps(LayerTarget(row.ref)).map { property ->
                 property to KeyframeOps.times(property.prop)
@@ -300,6 +307,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
     val nothingSelectedMessage = tr("Nothing selected", "چیزی انتخاب نشده")
 
     Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+        CompositionLocalProvider(LocalLayoutDirection provides if (state.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         Row(
             Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -325,7 +333,10 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                 state.changed()
             }, enabled = selectedLayer?.let { state.session.canPasteLayerProperties(it) } == true)
         }
+        }
+        CompositionLocalProvider(LocalLayoutDirection provides if (state.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         Row(Modifier.fillMaxWidth().heightIn(max = 168.dp).verticalScroll(rememberScrollState())) {
+            CompositionLocalProvider(LocalLayoutDirection provides if (state.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
             Column(Modifier.width(LABEL_W).background(StudioColors.PanelRaised)) {
                 Box(Modifier.height(28.dp))
                 layerRows.forEachIndexed { index, row ->
@@ -443,6 +454,8 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                     }
                 }
             }
+            }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Box(
                 Modifier.weight(1f).horizontalScroll(scroll).pointerInput(state) {
                     awaitEachGesture {
@@ -464,7 +477,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
             ) {
                 Canvas(
                     Modifier.width(widthDp).height((28 + 42 * layerRows.size).dp + propertyBlockDp).background(StudioColors.Panel)
-                        .pointerInput(ppf, selectedIndex, propertyBlockPx) {
+                        .pointerInput(ppf, selectedIndex, propertyBlockPx, state.session.history.revision) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 if (down.position.y < rulerPx) {
@@ -488,6 +501,26 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                                         val layerRow = layerRows[row]
                                         val layer = layerRow.layer
                                         val ref = layerRow.ref
+                                        val markerTracks = layerKeyframes.getOrNull(row).orEmpty()
+                                        val markerHit = markerTracks.mapIndexedNotNull { propertyIndex, track ->
+                                            val rowTop = rulerPx + row * rowPx + if (hasInlineProperties && row > selectedIndex) propertyBlockPx else 0f
+                                            val laneY = rowTop + rowPx * ((propertyIndex + 1f) / (markerTracks.size + 1f))
+                                            val keyIndex = track.second.indexOfFirst { keyTime ->
+                                                val keyX = ((keyTime - doc.inPoint) * ppf).toFloat()
+                                                kotlin.math.abs(keyX - down.position.x) <= 14f * density &&
+                                                    kotlin.math.abs(laneY - down.position.y) <= 12f * density
+                                            }
+                                            if (keyIndex >= 0) propertyIndex else null
+                                        }.firstOrNull()
+                                        if (markerHit != null) {
+                                            selectLayer(ref)
+                                            layer.index?.let { id -> state.expandedAnimationLayers = state.expandedAnimationLayers + id }
+                                            state.selectedPropertyRow = markerHit
+                                            state.selectedKey = null
+                                            state.selectedKeys = emptySet()
+                                            state.changed()
+                                            return@awaitEachGesture
+                                        }
                                         val timing = state.session.layerTiming(ref)
                                         val xIn = ((layer.inPoint - doc.inPoint) * ppf).toFloat()
                                         val xOut = ((layer.outPoint - doc.inPoint) * ppf).toFloat()
@@ -600,7 +633,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                             if (keyframeCount > 0) {
                                 propertyTracks.forEachIndexed { propertyIndex, track ->
                                     val (property, keyTimes) = track
-                                    val laneY = top + rowPx * (0.25f + (propertyIndex % 3) * 0.25f)
+                                    val laneY = top + rowPx * ((propertyIndex + 1f) / (propertyTracks.size + 1f))
                                     if (keyTimes.size >= 2) {
                                         val firstX = ((keyTimes.first() - doc.inPoint) * ppf).toFloat()
                                         val lastX = ((keyTimes.last() - doc.inPoint) * ppf).toFloat()
@@ -615,7 +648,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                                     keyTimes.forEach { keyTime ->
                                         val keyX = ((keyTime - doc.inPoint) * ppf).toFloat()
                                         if (keyX >= x0 && keyX <= x1) {
-                                            drawDiamond(Offset(keyX, laneY), 4f * density, barColor(property.key), false)
+                                            drawDiamond(Offset(keyX, laneY), 6f * density, barColor(property.key), false)
                                         }
                                     }
                                 }
@@ -644,6 +677,8 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                     }
                 }
             }
+            }
+        }
         }
     }
 }

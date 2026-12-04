@@ -67,6 +67,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -497,7 +500,8 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     BoxWithConstraints(Modifier.fillMaxSize().background(StudioColors.Background)) {
         // Alight Motion-inspired workspace: a single preview surface above a continuous timeline dock.
         // The dock gets a stable, larger share of the portrait viewport so layer clips remain usable.
-        val workspacePanelHeight = remember(maxWidth, maxHeight) { (maxHeight * 0.48f).coerceIn(300.dp, 440.dp) }
+        val workspacePanelHeight = minOf(state.panelHeightDp.dp, maxHeight * 0.72f).coerceAtLeast(180.dp)
+        val screenDensity = LocalDensity.current.density
         Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             if (!state.previewMode) Ltr { TopBar(state, { if (state.toolSettingsOpen) state.cancelToolSettings() else if (state.dirty) showLeave = true else onExit() }, ::save, { state.confirmToolSettings(); showExport = true }, { menu = true }, menu, { menu = false }, { state.confirmToolSettings(); state.previewMode = true }, { showRename = true }, { state.confirmToolSettings(); showCanvasSize = true }) }
@@ -514,6 +518,19 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                 // One compact transport strip; timeline editing actions are kept in the timeline dock.
                 Ltr { PlaybackBar(state) }
                 Column(Modifier.fillMaxWidth().height(workspacePanelHeight).background(StudioColors.Panel)) {
+                    Box(
+                        Modifier.fillMaxWidth().height(12.dp).pointerInput(screenDensity) {
+                            detectVerticalDragGestures(
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    state.panelHeightDp = (state.panelHeightDp - dragAmount / screenDensity).coerceIn(180f, 620f)
+                                },
+                                onDragEnd = { state.savePanelHeight() },
+                                onDragCancel = { state.savePanelHeight() },
+                            )
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) { Box(Modifier.width(38.dp).height(3.dp).clip(RoundedCornerShape(3.dp)).background(StudioColors.TextMuted.copy(alpha = 0.65f))) }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
                     PanelTabBar(state)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -525,12 +542,11 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                                 svgPathReplacePicker.launch(arrayOf("image/svg+xml", "image/svg", "application/xml", "text/xml", "*/*"))
                             }
                         }
+                        ToolSettingsWindow(state)
                     }
                 }
             }
         }
-        // Keep the floating inspector above the canvas, transport controls and timeline dock.
-        ToolSettingsWindow(state)
         }
     }
 
@@ -829,6 +845,7 @@ private fun ToolSettingsWindow(state: EditorState) {
         Tool.DRAW -> tr("Freehand Drawing", "طراحی آزاد")
         Tool.ERASE -> tr("Stroke Eraser", "پاک‌کن خطوط")
     }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         var measuredWindow by remember { mutableStateOf(IntSize.Zero) }
         val availableWidth = (maxWidth - 20.dp).coerceAtLeast(1.dp)
@@ -836,11 +853,11 @@ private fun ToolSettingsWindow(state: EditorState) {
         val windowWidth = minOf(250.dp, availableWidth)
         val maxLeft = (constraints.maxWidth - measuredWindow.width).coerceAtLeast(0)
         val maxTop = (constraints.maxHeight - measuredWindow.height).coerceAtLeast(0)
-        val baseLeft = maxLeft
-        val baseTop = with(LocalDensity.current) { 10.dp.roundToPx() }.coerceAtMost(maxTop)
+        val baseLeft = ((constraints.maxWidth - measuredWindow.width) / 2).coerceAtLeast(0)
+        val baseTop = ((constraints.maxHeight - measuredWindow.height) / 2).coerceAtLeast(0)
         val left = (baseLeft + state.toolSettingsOffset.x.roundToInt()).coerceIn(0, maxLeft)
         val top = (baseTop + state.toolSettingsOffset.y.roundToInt()).coerceIn(0, maxTop)
-        val compactMaxHeight = minOf(availableHeight * 0.42f, 300.dp)
+        val compactMaxHeight = minOf(availableHeight * 0.72f, 340.dp)
         val contentMaxHeight = (compactMaxHeight - 92.dp).coerceAtLeast(72.dp)
         val toolIcon = when (state.tool) {
             Tool.SELECT -> Ic.Select
@@ -857,6 +874,7 @@ private fun ToolSettingsWindow(state: EditorState) {
             Tool.DRAW -> Ic.Draw
             Tool.ERASE -> Ic.Eraser
         }
+        CompositionLocalProvider(LocalLayoutDirection provides if (state.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         Column(
             Modifier.align(Alignment.TopStart)
                 .absoluteOffset { IntOffset(left, top) }
@@ -939,6 +957,8 @@ private fun ToolSettingsWindow(state: EditorState) {
                 )
             }
         }
+        }
+    }
     }
 }
 @Composable
