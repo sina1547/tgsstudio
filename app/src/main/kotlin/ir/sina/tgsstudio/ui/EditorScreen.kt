@@ -204,11 +204,21 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     var svgPathReplaceSelection by remember { mutableStateOf<Set<Int>>(emptySet()) }
 
     fun save() {
+        if (state.toolSettingsTransactionOpen) {
+            state.commitToolSettingsTransaction()
+            state.toolSettingsOpen = false
+        }
         runCatching { store.save(state.projectId, doc, renderThumbnail(doc)) }
             .onSuccess { state.markSaved(); state.message = if (lang == Lang.FA) "ذخیره شد" else "Saved" }
             .onFailure { state.message = if (lang == Lang.FA) "ذخیره نشد" else "Couldn't save" }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (state.dirty) runCatching { store.save(state.projectId, doc, renderThumbnail(doc)); state.markSaved() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (state.toolSettingsTransactionOpen) {
+            state.commitToolSettingsTransaction()
+            state.toolSettingsOpen = false
+        }
+        if (state.dirty) runCatching { store.save(state.projectId, doc, renderThumbnail(doc)); state.markSaved() }
+    }
 
     fun writeExport(uri: android.net.Uri?, kind: ExportKind) {
         val selectedLayer = pendingSelectedLayer
@@ -481,6 +491,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     BackHandler {
         when {
             state.previewMode -> { state.previewMode = false; state.playing = false }
+            state.toolSettingsOpen -> state.cancelToolSettingsTransaction()
             state.penPath != null -> { state.penPath = null; state.changed() }
             state.panel != null -> state.updatePanel(null)
             state.tool != Tool.SELECT -> { state.tool = Tool.SELECT; state.changed() }
@@ -857,12 +868,12 @@ private fun ToolSettingsWindow(state: EditorState) {
         val topInset = with(density) { 10.dp.roundToPx() }
         val left = (maxLeft + state.toolSettingsOffset.x.roundToInt()).coerceIn(0, maxLeft)
         val top = (topInset + state.toolSettingsOffset.y.roundToInt()).coerceIn(0, maxTop)
-        val contentMaxHeight = (maxHeight - 58.dp).coerceAtLeast(120.dp)
+        val contentMaxHeight = (maxHeight - 104.dp).coerceAtLeast(90.dp)
         Column(
             Modifier.align(Alignment.TopStart)
                 .absoluteOffset { IntOffset(left, top) }
                 .onSizeChanged { measuredWindow = it }
-                .width(310.dp)
+                .width(minOf(310.dp, maxWidth))
                 .heightIn(max = maxHeight)
                 .zIndex(100f)
                 .clip(RoundedCornerShape(16.dp))
