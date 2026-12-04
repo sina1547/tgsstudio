@@ -17,7 +17,7 @@ enum class Join { MITER, ROUND, BEVEL }
 
 class StrokeStyle(
     val width: Double, val cap: Cap, val join: Join, val miterLimit: Double,
-    val dashes: DoubleArray?, val dashPhase: Double,
+    val dashes: DoubleArray?, val dashPhase: Double, val alignment: Int = 0,
 )
 
 /** One fill or one stroke over a set of contours. [matrix] maps contour space into the owning layer's space. */
