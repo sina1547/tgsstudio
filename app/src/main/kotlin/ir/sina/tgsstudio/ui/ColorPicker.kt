@@ -100,7 +100,7 @@ fun ColorPickerDialog(initial: Rgba, onPick: (Rgba) -> Unit, onDone: () -> Unit,
     )
 
     AlertDialog(
-        onDismissRequest = { if (onCancel != null) onCancel() else onDone() },
+        onDismissRequest = { if (onCancel != null) onCancel() else { onPick(initial); onDone() } },
         containerColor = StudioColors.Panel,
         title = { Text(tr("Color", "رنگ"), color = StudioColors.TextPrimary) },
         text = {
@@ -188,7 +188,7 @@ fun ColorPickerDialog(initial: Rgba, onPick: (Rgba) -> Unit, onDone: () -> Unit,
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { if (onCancel != null) onCancel() else onDone() }) {
+                TextButton(onClick = { if (onCancel != null) onCancel() else { onPick(initial); onDone() } }) {
                     Text(tr("Cancel", "انصراف"), color = StudioColors.TextMuted)
                 }
                 if (onEyedropper != null) {
