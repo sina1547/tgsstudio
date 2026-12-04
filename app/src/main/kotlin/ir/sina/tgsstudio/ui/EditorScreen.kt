@@ -33,6 +33,9 @@ import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -61,6 +64,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onSizeChanged
@@ -845,9 +852,10 @@ private fun ToolSettingsWindow(state: EditorState, dockTop: androidx.compose.ui.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         var measuredWindow by remember { mutableStateOf(IntSize.Zero) }
-        val availableWidth = (maxWidth - 20.dp).coerceAtLeast(1.dp)
-        val availableHeight = (maxHeight - 20.dp).coerceAtLeast(120.dp)
-        val windowWidth = minOf(250.dp, availableWidth)
+        val availableWidth = (maxWidth - 16.dp).coerceAtLeast(1.dp)
+        val availableHeight = (maxHeight - 16.dp).coerceAtLeast(120.dp)
+        val windowWidth = availableWidth
+        val windowHeight = minOf((dockHeight - 16.dp).coerceAtLeast(120.dp), availableHeight)
         val maxLeft = (constraints.maxWidth - measuredWindow.width).coerceAtLeast(0)
         val maxTop = (constraints.maxHeight - measuredWindow.height).coerceAtLeast(0)
         val baseLeft = ((constraints.maxWidth - measuredWindow.width) / 2).coerceAtLeast(0)
@@ -856,8 +864,7 @@ private fun ToolSettingsWindow(state: EditorState, dockTop: androidx.compose.ui.
         val baseTop = (dockTopPx + (dockHeightPx - measuredWindow.height) / 2).coerceIn(0, maxTop)
         val left = (baseLeft + state.toolSettingsOffset.x.roundToInt()).coerceIn(0, maxLeft)
         val top = (baseTop + state.toolSettingsOffset.y.roundToInt()).coerceIn(0, maxTop)
-        val compactMaxHeight = minOf(availableHeight * 0.72f, 340.dp)
-        val contentMaxHeight = (compactMaxHeight - 92.dp).coerceAtLeast(72.dp)
+        val compactMaxHeight = windowHeight
         val toolIcon = when (state.tool) {
             Tool.SELECT -> Ic.Select
             Tool.HAND -> Ic.Hand
@@ -879,7 +886,7 @@ private fun ToolSettingsWindow(state: EditorState, dockTop: androidx.compose.ui.
                 .absoluteOffset { IntOffset(left, top) }
                 .onSizeChanged { measuredWindow = it }
                 .width(windowWidth)
-                .heightIn(max = compactMaxHeight)
+                .height(compactMaxHeight)
                 .zIndex(1000f)
                 .clip(RoundedCornerShape(18.dp))
                 .background(StudioColors.Panel.copy(alpha = 0.99f))
@@ -927,7 +934,7 @@ private fun ToolSettingsWindow(state: EditorState, dockTop: androidx.compose.ui.
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
             Column(
-                Modifier.fillMaxWidth().heightIn(max = contentMaxHeight)
+                Modifier.fillMaxWidth().weight(1f)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1291,7 +1298,18 @@ private fun QuickAction(
 @Composable
 private fun PlaybackBar(state: EditorState) {
     val doc = state.session.doc
-    val lo = doc.inPoint.toFloat(); val hi = max(lo + 1f, (doc.outPoint - 1).toFloat())
+    val lo = doc.inPoint.toFloat()
+    val hi = max(lo + 1f, (doc.outPoint - 1).toFloat())
+    var frameInput by remember { mutableStateOf(state.frame.toInt().toString()) }
+    var frameRateMenuOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(state.frame) {
+        frameInput = state.frame.toInt().toString()
+    }
+    val commitFrame: () -> Unit = {
+        state.playing = false
+        frameInput.toLongOrNull()?.let { state.seek(it.toDouble()) }
+        frameInput = state.frame.toInt().toString()
+    }
     Row(
         Modifier.fillMaxWidth().height(42.dp).background(StudioColors.Panel).padding(horizontal = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1302,21 +1320,49 @@ private fun PlaybackBar(state: EditorState) {
         IconBtn(Ic.Next, { state.playing = false; state.seek(Math.floor(state.frame) + 1) }, size = 36.dp, iconSize = 19.dp)
         IconBtn(Ic.Loop, { state.loop = !state.loop }, active = state.loop, size = 36.dp, iconSize = 19.dp)
         Slider(
-            value = state.frame.toFloat().coerceIn(lo, hi), onValueChange = { state.playing = false; state.seek(Math.rint(it.toDouble())) }, valueRange = lo..hi,
-            colors = SliderDefaults.colors(thumbColor = StudioColors.Accent, activeTrackColor = StudioColors.Accent, inactiveTrackColor = StudioColors.PanelHigh),
+            value = state.frame.toFloat().coerceIn(lo, hi),
+            onValueChange = { state.playing = false; state.seek(Math.rint(it.toDouble())) },
+            valueRange = lo..hi,
+            colors = SliderDefaults.colors(
+                thumbColor = StudioColors.Accent,
+                activeTrackColor = StudioColors.Accent,
+                inactiveTrackColor = StudioColors.PanelHigh,
+            ),
             modifier = Modifier.weight(1f).padding(horizontal = 5.dp),
         )
-        Column(
-            Modifier.clip(RoundedCornerShape(8.dp)).background(StudioColors.PanelHigh).padding(horizontal = 6.dp, vertical = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(state.frame.toInt().toString(), color = StudioColors.TextPrimary, fontSize = 10.sp)
-            Text("/ ${(doc.outPoint - 1).toInt()}", color = StudioColors.TextMuted, fontSize = 8.sp)
+        BasicTextField(
+            value = frameInput,
+            onValueChange = { value ->
+                state.playing = false
+                frameInput = value.filter { it.isDigit() }.take(9)
+            },
+            singleLine = true,
+            textStyle = TextStyle(color = StudioColors.TextPrimary, fontSize = 10.sp, textAlign = TextAlign.Center),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { commitFrame() }),
+            modifier = Modifier.width(46.dp).height(30.dp).clip(RoundedCornerShape(7.dp))
+                .background(StudioColors.PanelHigh).padding(horizontal = 3.dp, vertical = 7.dp),
+        )
+        Text("/ ${(doc.outPoint - 1).toInt()}", color = StudioColors.TextMuted, fontSize = 8.sp)
+        IconBtn(Ic.Check, { commitFrame() }, size = 30.dp, iconSize = 16.dp, tint = StudioColors.Accent)
+        Box {
+            IconBtn(Ic.Settings, { frameRateMenuOpen = true }, size = 30.dp, iconSize = 16.dp)
+            DropdownMenu(expanded = frameRateMenuOpen, onDismissRequest = { frameRateMenuOpen = false }) {
+                listOf(24.0, 30.0, 60.0).forEach { fps ->
+                    DropdownMenuItem(
+                        text = {
+                            Text("${fps.toInt()} fps", color = if (doc.frameRate == fps) StudioColors.Accent else StudioColors.TextPrimary)
+                        },
+                        onClick = {
+                            state.act { setFrameRate(fps) }
+                            frameRateMenuOpen = false
+                        },
+                    )
+                }
+            }
         }
-        SmallButton("${fmt(doc.frameRate, 0)} fps", { state.act { setFrameRate(if (doc.frameRate == 60.0) 30.0 else 60.0) } }, modifier = Modifier.padding(start = 2.dp))
     }
 }
-
 @Composable
 private fun PanelHandle(state: EditorState, maxDp: Float) {
     val density = LocalDensity.current.density
