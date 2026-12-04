@@ -87,6 +87,7 @@ import ir.sina.tgsstudio.editor.Creator
 import ir.sina.tgsstudio.editor.RasterFrameAsset
 import ir.sina.tgsstudio.export.Exporter
 import ir.sina.tgsstudio.export.Validator
+import ir.sina.tgsstudio.export.Severity
 import ir.sina.tgsstudio.parser.TgsCodec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -510,6 +511,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         // Alight Motion-inspired workspace: a single preview surface above a continuous timeline dock.
         // The dock gets a stable, larger share of the portrait viewport so layer clips remain usable.
         val workspacePanelHeight = (maxHeight * 0.48f).coerceIn(300.dp, 440.dp)
+        val screenHeight = maxHeight
         Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             if (!state.previewMode) Ltr { TopBar(state, { if (state.toolSettingsOpen) state.cancelToolSettings() else if (state.dirty) showLeave = true else onExit() }, ::save, { state.confirmToolSettings(); showExport = true }, { menu = true }, menu, { menu = false }, { state.confirmToolSettings(); state.previewMode = true }, { showRename = true }, { state.confirmToolSettings(); showCanvasSize = true }) }
@@ -541,7 +543,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                 }
             }
         }
-        if (!state.previewMode) ToolSettingsWindow(state, maxHeight - workspacePanelHeight, workspacePanelHeight)
+        if (!state.previewMode) ToolSettingsWindow(state, screenHeight - workspacePanelHeight, workspacePanelHeight)
         }
     }
 
