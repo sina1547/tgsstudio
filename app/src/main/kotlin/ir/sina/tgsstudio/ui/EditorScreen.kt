@@ -505,7 +505,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         // The dock gets a stable, larger share of the portrait viewport so layer clips remain usable.
         val workspacePanelHeight = remember(maxWidth, maxHeight) { (maxHeight * 0.48f).coerceIn(300.dp, 440.dp) }
         Column(Modifier.fillMaxSize()) {
-            if (!state.previewMode) Ltr { TopBar(state, { if (state.dirty) showLeave = true else onExit() }, ::save, { showExport = true }, { menu = true }, menu, { menu = false }, { state.previewMode = true }, { showRename = true }, { showCanvasSettings = true }) }
+            if (!state.previewMode) Ltr { TopBar(state, { if (state.dirty) showLeave = true else onExit() }, ::save, { state.commitToolSettingsTransaction(); state.toolSettingsOpen = false; showExport = true }, { menu = true }, menu, { menu = false }, { state.previewMode = true }, { showRename = true }, { showCanvasSettings = true }) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 CanvasArea(state, { showText = true }, { showMediaChooser = true })
 
@@ -1017,8 +1017,8 @@ private fun TopBar(state: EditorState, onBack: () -> Unit, onSave: () -> Unit, o
             )
         }
         Box(Modifier.width(1.dp).height(28.dp).background(StudioColors.Divider))
-        IconBtn(Ic.Undo, { state.act { undo() } }, enabled = state.session.history.canUndo && tick >= 0, size = 40.dp, iconSize = 21.dp)
-        IconBtn(Ic.Redo, { state.act { redo() } }, enabled = state.session.history.canRedo && tick >= 0, size = 40.dp, iconSize = 21.dp)
+        IconBtn(Ic.Undo, { state.commitToolSettingsTransaction(); state.toolSettingsOpen = false; state.act { undo() } }, enabled = state.session.history.canUndo && tick >= 0, size = 40.dp, iconSize = 21.dp)
+        IconBtn(Ic.Redo, { state.commitToolSettingsTransaction(); state.toolSettingsOpen = false; state.act { redo() } }, enabled = state.session.history.canRedo && tick >= 0, size = 40.dp, iconSize = 21.dp)
         IconBtn(Ic.Save, onSave, enabled = state.dirty, size = 40.dp, iconSize = 21.dp)
         IconBtn(Ic.Export, onExport, size = 40.dp, iconSize = 21.dp, tint = StudioColors.Accent)
         Box {
@@ -1240,9 +1240,11 @@ private fun QuickActionBar(state: EditorState, onText: () -> Unit, onMedia: () -
         QuickAction(Ic.Rect, tr("Shape", "شکل"), state.tool in setOf(Tool.RECT, Tool.ELLIPSE, Tool.STAR, Tool.POLYGON), Modifier.weight(1f)) {
             state.tool = Tool.RECT
             state.toolsDrawerOpen = false
-                state.changed()
+            state.changed()
         }
         QuickAction(Ic.Effects, tr("Effects", "افکت"), state.panel == PanelTab.EFFECTS, Modifier.weight(1f)) {
+            state.commitToolSettingsTransaction()
+            state.toolSettingsOpen = false
             state.updatePanel(PanelTab.EFFECTS)
         }
         QuickAction(Ic.Svg, tr("Media", "رسانه"), false, Modifier.weight(1f), onMedia)
@@ -1336,6 +1338,10 @@ private fun PanelTabBar(state: EditorState) {
                     .background(if (active) StudioColors.AccentSoft else Color.Transparent)
                     .clickable {
                         state.toolsDrawerOpen = false
+                        if (item.tab == PanelTab.EFFECTS) {
+                            state.commitToolSettingsTransaction()
+                            state.toolSettingsOpen = false
+                        }
                         item.tab?.let(state::updatePanel)
                     }.padding(vertical = 3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
