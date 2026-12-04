@@ -556,7 +556,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                                 },
                                 onImportSvgToTarget = { target ->
                                     pendingImportParent = target
-                                    showMediaChooser = true
+                                    mediaPicker.launch(arrayOf("image/svg+xml", "image/svg", "application/xml", "text/xml"))
                                 },
                             )
                         }
