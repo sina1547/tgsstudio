@@ -433,4 +433,30 @@ class SessionTest {
         val rendered = s.scene().layers.flatMap { it.items }.first { it.stroke != null }.stroke!!
         assertEquals(2, rendered.alignment)
     }
+
+    @Test fun alignSelectionToSelectionMovesObjectsToCombinedSelectionEdges() {
+        val s = session()
+        val left = LayerTarget(s.addRect(80.0, 100.0, 40.0, 40.0)!!.layer)
+        val right = LayerTarget(s.addRect(220.0, 160.0, 60.0, 50.0)!!.layer)
+        s.select(listOf(left, right))
+        val before = s.selectionBox()!!
+        assertTrue(s.alignSelectionToSelection(horizontal = "left"))
+        val afterLeft = Hit.bounds(s.scene(), left.layer)!!
+        val afterRight = Hit.bounds(s.scene(), right.layer)!!
+        assertEquals(before.minX, afterLeft.minX, 0.001)
+        assertEquals(before.minX, afterRight.minX, 0.001)
+        assertEquals(2, s.selection.size)
+    }
+
+    @Test fun alignmentToSelectionIsUndoableAndDistributionRequiresThreeTargets() {
+        val s = session()
+        val a = LayerTarget(s.addRect(50.0, 50.0, 20.0, 20.0)!!.layer)
+        val b = LayerTarget(s.addRect(120.0, 80.0, 20.0, 20.0)!!.layer)
+        s.select(listOf(a, b))
+        val original = s.transformOf(b)!!.x
+        assertTrue(s.alignSelectionToSelection(vertical = "top"))
+        s.undo()
+        assertEquals(original, s.transformOf(b)!!.x, 0.001)
+        assertFalse(s.distributeSelectionHorizontally())
+    }
 }
