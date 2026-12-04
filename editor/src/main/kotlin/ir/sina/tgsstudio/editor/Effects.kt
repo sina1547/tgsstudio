@@ -290,37 +290,45 @@ object EffectEngine {
     }
 
     private fun applyAlongPath(s: EditorSession, targets: List<LayerTarget>, p: EffectParams, pathTarget: ShapeTarget?): EffectResult {
-        val pathRef = pathTarget?.ref ?: return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
-        if (targets.none { it.layer != pathRef.layer }) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
-        val bezier = s.pathBezier(pathRef) ?: return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
-        val segments = PathOps.segmentCount(bezier)
-        if (segments < 1) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
-        val pathMatrix = s.pathToDoc(pathRef)
+        val pathRef = pathTarget?.ref
+        val objectTargets = if (pathRef == null) targets else targets.filter { it.layer != pathRef.layer }
+        if (objectTargets.isEmpty()) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
+        val bezier = pathRef?.let { s.pathBezier(it) }
+        if (pathRef != null && (bezier == null || PathOps.segmentCount(bezier) < 1)) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
+        val pathMatrix = pathRef?.let { s.pathToDoc(it) }
         val notes = LinkedHashSet<EffectNote>()
         val finished = ArrayList<LayerRef>()
         var applied = 0
-        val pathSamples = ArrayList<Pair<Double, Double>>()
-        for (seg in 0 until segments) {
-            val next = (seg + 1) % bezier.count
-            val x0 = bezier.v[2 * seg]; val y0 = bezier.v[2 * seg + 1]
-            val x1 = x0 + bezier.outT[2 * seg]; val y1 = y0 + bezier.outT[2 * seg + 1]
-            val x3 = bezier.v[2 * next]; val y3 = bezier.v[2 * next + 1]
-            val x2 = x3 + bezier.inT[2 * next]; val y2 = y3 + bezier.inT[2 * next + 1]
-            for (step in 0..10) {
-                if (seg > 0 && step == 0) continue
-                val t = step / 10.0; val u = 1.0 - t
-                val x = u*u*u*x0 + 3*u*u*t*x1 + 3*u*t*t*x2 + t*t*t*x3
-                val y = u*u*u*y0 + 3*u*u*t*y1 + 3*u*t*t*y2 + t*t*t*y3
-                pathSamples += pathMatrix.mapX(x, y) to pathMatrix.mapY(x, y)
-            }
-        }
-        val objectTargets = targets.filter { it.layer != pathRef.layer }.sortedByDescending { it.layer.index }
-        for (target in objectTargets) {
+        for (target in objectTargets.sortedByDescending { it.layer.index }) {
             val timeline = timelineFor(s.doc.inPoint, s.doc.outPoint, p, EffectKind.MOVE_ALONG_PATH, notes) ?: continue
             val parentInverse = Spaces.parentToDoc(s.index, target, timeline.start).inverse() ?: continue
             val bounds = Hit.bounds(s.scene(timeline.start), target.layer)
             val centerX = bounds?.centerX ?: 0.0
             val centerY = bounds?.centerY ?: 0.0
+            val pathSamples = ArrayList<Pair<Double, Double>>()
+            if (pathRef != null && bezier != null && pathMatrix != null) {
+                val segments = PathOps.segmentCount(bezier)
+                for (seg in 0 until segments) {
+                    val next = (seg + 1) % bezier.count
+                    val x0 = bezier.v[2 * seg]; val y0 = bezier.v[2 * seg + 1]
+                    val x1 = x0 + bezier.outT[2 * seg]; val y1 = y0 + bezier.outT[2 * seg + 1]
+                    val x3 = bezier.v[2 * next]; val y3 = bezier.v[2 * next + 1]
+                    val x2 = x3 + bezier.inT[2 * next]; val y2 = y3 + bezier.inT[2 * next + 1]
+                    for (step in 0..10) {
+                        if (seg > 0 && step == 0) continue
+                        val t = step / 10.0; val u = 1.0 - t
+                        val x = u*u*u*x0 + 3*u*u*t*x1 + 3*u*t*t*x2 + t*t*t*x3
+                        val y = u*u*u*y0 + 3*u*u*t*y1 + 3*u*t*t*y2 + t*t*t*y3
+                        pathSamples += pathMatrix.mapX(x, y) to pathMatrix.mapY(x, y)
+                    }
+                }
+            } else {
+                // With no explicit path selected, provide an editable closed orbit as a useful starting path.
+                for (step in 0..24) {
+                    val angle = 2.0 * Math.PI * step / 24.0
+                    pathSamples += (centerX + 48.0 * kotlin.math.cos(angle)) to (centerY + 48.0 * kotlin.math.sin(angle))
+                }
+            }
             val pivotX = parentInverse.mapX(centerX, centerY)
             val pivotY = parentInverse.mapY(centerX, centerY)
             val local = pathSamples.map { (x, y) -> parentInverse.mapX(x, y) to parentInverse.mapY(x, y) }
