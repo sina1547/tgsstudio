@@ -286,7 +286,6 @@ fun CanvasWorkspaceDialog(
     var rulers by remember(state.showRulers) { mutableStateOf(state.showRulers) }
     var snap by remember(state.snapToGrid) { mutableStateOf(state.snapToGrid) }
     var spacingText by remember(state.gridSpacing) { mutableStateOf(state.gridSpacing.toInt().toString()) }
-    var selectedWorkspace by remember(state.workspace) { mutableStateOf(state.workspace) }
     val ratio = currentWidth.toDouble() / currentHeight.coerceAtLeast(1)
     val width = normalizeNumber(widthText).toIntOrNull()
     val height = normalizeNumber(heightText).toIntOrNull()
@@ -341,12 +340,6 @@ fun CanvasWorkspaceDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = lockRatio, onCheckedChange = { lockRatio = it })
                     Text(tr("Lock aspect ratio", "قفل نسبت تصویر"), color = StudioColors.TextPrimary, fontSize = 12.sp)
-                }
-                Text(tr("Workspace mode", "حالت محیط"), color = StudioColors.TextPrimary, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SmallButton(tr("Design", "طراحی"), { selectedWorkspace = Workspace.DESIGN }, primary = selectedWorkspace == Workspace.DESIGN)
-                    SmallButton(tr("Animation", "انیمیشن"), { selectedWorkspace = Workspace.ANIMATION }, primary = selectedWorkspace == Workspace.ANIMATION)
-                    SmallButton(tr("Advanced", "پیشرفته"), { selectedWorkspace = Workspace.ADVANCED }, primary = selectedWorkspace == Workspace.ADVANCED)
                 }
                 Text(tr("Canvas guides", "راهنماهای بوم"), color = StudioColors.TextPrimary, fontSize = 12.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -409,7 +402,6 @@ fun CanvasWorkspaceDialog(
                     state.persistShowRulers(rulers)
                     state.persistSnapToGrid(snap)
                     state.persistGridSpacing(spacing)
-                    state.setWorkspaceMode(selectedWorkspace)
                     onApplySize(width, height)
                 }
             }) { Text(tr("Apply", "اعمال"), color = StudioColors.Accent) }
