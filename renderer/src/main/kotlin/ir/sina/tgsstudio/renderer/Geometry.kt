@@ -173,6 +173,37 @@ object Shapes {
         ), true)
     }
 
+    /** Rectangle with independently rounded top-left, top-right, bottom-right and bottom-left corners. */
+    fun rectCorners(
+        cx: Double, cy: Double, w: Double, h: Double,
+        topLeft: Double, topRight: Double, bottomRight: Double, bottomLeft: Double,
+    ): Contour {
+        val hw = w.coerceAtLeast(0.0) / 2.0
+        val hh = h.coerceAtLeast(0.0) / 2.0
+        val l = cx - hw; val rt = cx + hw; val t = cy - hh; val b = cy + hh
+        val raw = doubleArrayOf(topLeft, topRight, bottomRight, bottomLeft).map { it.coerceIn(0.0, min(hw, hh)) }.toDoubleArray()
+        val scale = listOf(
+            if (raw[0] + raw[1] > 0) w / (raw[0] + raw[1]) else 1.0,
+            if (raw[3] + raw[2] > 0) w / (raw[3] + raw[2]) else 1.0,
+            if (raw[0] + raw[3] > 0) h / (raw[0] + raw[3]) else 1.0,
+            if (raw[1] + raw[2] > 0) h / (raw[1] + raw[2]) else 1.0,
+        ).minOrNull()!!.coerceAtMost(1.0)
+        val tl = raw[0] * scale; val tr = raw[1] * scale
+        val br = raw[2] * scale; val bl = raw[3] * scale
+        fun arc(x0: Double, y0: Double, x3: Double, y3: Double, dx0: Double, dy0: Double, dx3: Double, dy3: Double) =
+            Cubic(x0, y0, x0 + dx0 * K, y0 + dy0 * K, x3 - dx3 * K, y3 - dy3 * K, x3, y3)
+        return Contour(listOf(
+            line(rt, t + tr, rt, b - br),
+            arc(rt, b - br, rt - br, b, 0.0, br, br, 0.0),
+            line(rt - br, b, l + bl, b),
+            arc(l + bl, b, l, b - bl, -bl, 0.0, 0.0, bl),
+            line(l, b - bl, l, t + tl),
+            arc(l, t + tl, l + tl, t, 0.0, -tl, tl, 0.0),
+            line(l + tl, t, rt - tr, t),
+            arc(rt - tr, t, rt, t + tr, tr, 0.0, 0.0, tr),
+        ), true)
+    }
+
     /** Ellipse starting at the top, clockwise. */
     fun ellipse(cx: Double, cy: Double, w: Double, h: Double): Contour {
         val rx = w / 2; val ry = h / 2
