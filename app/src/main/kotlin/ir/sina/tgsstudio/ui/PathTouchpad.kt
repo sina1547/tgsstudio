@@ -64,7 +64,7 @@ internal fun PathTouchpad(state: EditorState, modifier: Modifier = Modifier) {
             }
         }
         Box(
-            Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(10.dp))
+            Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(10.dp))
                 .background(StudioColors.PanelRaised)
                 .pointerInput(state.tool, state.pathTouchSensitivity, state.nodeIndex) {
                     var movingNode = false
@@ -121,7 +121,20 @@ internal fun PathTouchpad(state: EditorState, modifier: Modifier = Modifier) {
             )
             Text("${"%.2f".format(state.pathTouchSensitivity)}×", color = StudioColors.Accent, fontSize = 10.sp)
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            SmallButton("←", { nudgePathTouchCursor(state, -1f, 0f) })
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SmallButton("↑", { nudgePathTouchCursor(state, 0f, -1f) })
+                SmallButton("↓", { nudgePathTouchCursor(state, 0f, 1f) })
+            }
+            SmallButton("→", { nudgePathTouchCursor(state, 1f, 0f) })
+        }
     }
+}
+
+private fun nudgePathTouchCursor(state: EditorState, dx: Float, dy: Float) {
+    val step = (4f * state.pathTouchSensitivity / state.viewScale.coerceAtLeast(0.05f)).coerceAtLeast(1f)
+    movePathTouchCursor(state, dx * step, dy * step)
 }
 
 private fun movePathTouchCursor(state: EditorState, dx: Float, dy: Float) {
