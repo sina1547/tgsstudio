@@ -300,12 +300,7 @@ private fun DrawScope.drawOverlay(state: EditorState, box: Box?, density: Float)
         val p0 = state.toScreen(a.x.toDouble(), a.y.toDouble()); val p1 = state.toScreen(b.x.toDouble(), b.y.toDouble())
         val topLeft = Offset(minOf(p0.x, p1.x), minOf(p0.y, p1.y))
         val shapeSize = Size(kotlin.math.abs(p1.x - p0.x), kotlin.math.abs(p1.y - p0.y))
-        val radius = (state.rectRoundness * state.viewScale).coerceIn(0f, minOf(shapeSize.width, shapeSize.height) / 2f)
-        if (state.tool == Tool.RECT && radius > 0f) {
-            drawRoundRect(accent, topLeft, shapeSize, CornerRadius(radius, radius), style = Stroke(1.5f * density))
-        } else {
-            drawRect(accent, topLeft, shapeSize, style = Stroke(1.5f * density))
-        }
+        drawRect(accent, topLeft, shapeSize, style = Stroke(1.5f * density))
     }
 }
 
