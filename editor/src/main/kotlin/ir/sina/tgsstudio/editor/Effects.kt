@@ -2,6 +2,7 @@ package ir.sina.tgsstudio.editor
 
 import ir.sina.tgsstudio.document.DocIndex
 import ir.sina.tgsstudio.document.LayerRef
+import ir.sina.tgsstudio.document.ShapeRef
 import ir.sina.tgsstudio.document.LayerType
 import ir.sina.tgsstudio.document.ShapeKind
 import ir.sina.tgsstudio.document.json.JsonArr
@@ -289,6 +290,52 @@ object EffectEngine {
         return EffectResult(out, notes, applied)
     }
 
+    private fun applyAlongPath(s: EditorSession, targets: List<LayerTarget>, p: EffectParams, pathRef: ShapeRef?): EffectResult {
+        if (pathRef == null || targets.none { it.layer != pathRef.layer }) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
+        val bezier = s.pathBezier(pathRef) ?: return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
+        val segments = PathOps.segmentCount(bezier)
+        if (segments < 1) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
+        val pathMatrix = s.pathToDoc(pathRef)
+        val notes = LinkedHashSet<EffectNote>()
+        val finished = ArrayList<LayerRef>()
+        var applied = 0
+        val pathSamples = ArrayList<Pair<Double, Double>>()
+        for (seg in 0 until segments) {
+            val next = (seg + 1) % bezier.count
+            val x0 = bezier.v[2 * seg]; val y0 = bezier.v[2 * seg + 1]
+            val x1 = x0 + bezier.outT[2 * seg]; val y1 = y0 + bezier.outT[2 * seg + 1]
+            val x3 = bezier.v[2 * next]; val y3 = bezier.v[2 * next + 1]
+            val x2 = x3 + bezier.inT[2 * next]; val y2 = y3 + bezier.inT[2 * next + 1]
+            for (step in 0..10) {
+                if (seg > 0 && step == 0) continue
+                val t = step / 10.0; val u = 1.0 - t
+                val x = u*u*u*x0 + 3*u*u*t*x1 + 3*u*t*t*x2 + t*t*t*x3
+                val y = u*u*u*y0 + 3*u*u*t*y1 + 3*u*t*t*y2 + t*t*t*y3
+                pathSamples += pathMatrix.mapX(x, y) to pathMatrix.mapY(x, y)
+            }
+        }
+        val objectTargets = targets.filter { it.layer != pathRef.layer }.sortedByDescending { it.layer.index }
+        for (target in objectTargets) {
+            val timeline = timelineFor(s.doc.inPoint, s.doc.outPoint, p, EffectKind.MOVE_ALONG_PATH, notes) ?: continue
+            val parentInverse = Spaces.parentToDoc(s.index, target, timeline.start).inverse() ?: continue
+            val bounds = Hit.bounds(s.scene(timeline.start), target.layer)
+            val centerX = bounds?.centerX ?: 0.0
+            val centerY = bounds?.centerY ?: 0.0
+            val pivotX = parentInverse.mapX(centerX, centerY)
+            val pivotY = parentInverse.mapY(centerX, centerY)
+            val local = pathSamples.map { (x, y) -> parentInverse.mapX(x, y) to parentInverse.mapY(x, y) }
+            val motion = local.mapIndexed { i, point ->
+                val before = local[(i - 1).coerceAtLeast(0)]
+                val after = local[(i + 1).coerceAtMost(local.lastIndex)]
+                Triple(point.first - pivotX, point.second - pivotY, Math.toDegrees(kotlin.math.atan2(after.second - before.second, after.first - before.first)))
+            }
+            val wrapped = wrapWithNull(s, target.layer, EffectKind.MOVE_ALONG_PATH, p, timeline, notes, motion) ?: continue
+            applied++
+            finished += wrapped
+        }
+        return EffectResult(finished.map { LayerTarget(it) }, notes, applied)
+    }
+
     /** First frame, one-cycle length and cycle count after fitting into the timeline. */
     private class Timeline(val start: Double, val period: Double, val cycles: Int, val end: Double)
     private fun targetParamsBlendEnabled(p: EffectParams) = p.effectBlendMode in 0..15
@@ -395,6 +442,25 @@ object EffectEngine {
             EffectKind.FLIP -> scaleKeys(ks, cycles(tl) { t0, d ->
                 listOf(Key(t0, scaleXY(100.0, 100.0)), Key(t0 + d * 0.25, scaleXY(3.0, 104.0)), Key(t0 + d * 0.5, scaleXY(100.0, 100.0)), Key(t0 + d * 0.75, scaleXY(3.0, 104.0)), Key(t0 + d, scaleXY(100.0, 100.0)))
             })
+            EffectKind.MOVE_ALONG_PATH -> {
+                val motion = pathMotion.orEmpty()
+                if (motion.size >= 2) {
+                    val frames = cycleWindows(tl).flatMapIndexed { cycle, (t0, duration) ->
+                        motion.mapIndexed { i, point ->
+                            Key(t0 + duration * i / (motion.size - 1), off(point.first, point.second), Easing.LINEAR)
+                        }.let { if (cycle == 0) it else it.drop(1) }
+                    }
+                    positionKeys(ks, px, py, frames)
+                    if (p.direction == 1) {
+                        val rotations = cycleWindows(tl).flatMapIndexed { cycle, (t0, duration) ->
+                            motion.mapIndexed { i, point ->
+                                Key(t0 + duration * i / (motion.size - 1), doubleArrayOf(point.third), Easing.LINEAR)
+                            }.let { if (cycle == 0) it else it.drop(1) }
+                        }
+                        rotationKeys(ks, rotations)
+                    }
+                }
+            }
             EffectKind.ROTATE -> {
                 val sign = if (p.direction == 0) -1.0 else 1.0
                 val sweep = p.rotationDegrees.coerceIn(0.0, 360.0)
