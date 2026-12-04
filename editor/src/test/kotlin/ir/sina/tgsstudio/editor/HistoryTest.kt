@@ -69,6 +69,15 @@ class HistoryTest {
         assertFalse(h.canUndo)
     }
 
+    @Test fun cancellingUnchangedGestureDoesNotAdvanceRevision() {
+        val (_, h) = setup()
+        val before = h.revision
+        h.begin("empty settings")
+        h.cancel()
+        assertEquals(before, h.revision)
+        assertFalse(h.canUndo)
+    }
+
     @Test fun newEditClearsRedoAndLimitIsEnforced() {
         val d = docOf("[${layerJson(1, "a", ks())}]"); val h = History(d.root, limit = 3)
         repeat(5) { i -> h.perform("e$i") { LayerOps.rename(idx(d), LayerRef(null, 0), "n$i") } }
