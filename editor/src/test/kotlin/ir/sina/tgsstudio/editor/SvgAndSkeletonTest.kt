@@ -71,9 +71,10 @@ class SvgAndSkeletonTest {
         val parentLayer = session.addEmptyGroup()!!
         val parentShape = ShapeTarget(ir.sina.tgsstudio.document.ShapeRef(parentLayer.layer, listOf(0)))
         val result = session.addSvg(svg, parentShape)
-        assertEquals(3, result?.groups?.size)
+        val importedGroupCount = result?.groups?.size ?: 0
+        assertEquals(3, importedGroupCount)
         val group = session.index.shapeRaw(parentShape.ref)!!
-        assertTrue(group.arr("it")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().count { it.string("ty") == "gr" } >= result.groups.size)
+        assertTrue(group.arr("it")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().count { it.string("ty") == "gr" } >= importedGroupCount)
         val bounds = Hit.bounds(session.scene(), parentLayer.layer)
         assertNotNull(bounds)
         assertTrue(bounds.width > 0.0)
