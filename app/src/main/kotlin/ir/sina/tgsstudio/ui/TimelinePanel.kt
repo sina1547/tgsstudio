@@ -155,7 +155,7 @@ fun TimelinePanel(state: EditorState) {
     val doc = state.session.doc
     val target = state.session.selection.firstOrNull()
     val splitHint = tr("Move the playhead inside the selected layer.", "نشانگر زمان را داخل لایهٔ انتخاب‌شده قرار دهید.")
-    val rows = remember(tick, target) { if (target == null) emptyList() else state.session.animatedProps(target) }
+    val rows = remember(state.session.history.revision, target) { if (target == null) emptyList() else state.session.animatedProps(target) }
     LaunchedEffect(target) {
         state.selectedKey = null
         state.selectedKeys = emptySet()
@@ -251,7 +251,7 @@ fun TimelinePanel(state: EditorState) {
 private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp, scroll: androidx.compose.foundation.ScrollState, rows: List<PropEntry>, scope: String?) {
     val tick = state.tick
     val doc = state.session.doc
-    val layerRows = remember(tick, state.expandedLayerGroups, state.collapsedLayerGroups) {
+    val layerRows = remember(state.session.history.revision, state.expandedLayerGroups, state.collapsedLayerGroups) {
         timelineLayerRows(doc, state.expandedLayerGroups, state.collapsedLayerGroups)
     }
     val density = LocalDensity.current.density
@@ -266,7 +266,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
     val propertyBlockPx = with(LocalDensity.current) { propertyBlockDp.toPx() }
     // Keep the composition track useful when property rows are collapsed: show every layer's
     // keyframes as left-to-right diamonds and a numeric count on its clip.
-    val layerKeyframes = remember(tick, layerRows) {
+    val layerKeyframes = remember(state.session.history.revision, layerRows) {
         layerRows.map { row ->
             state.session.animatedProps(LayerTarget(row.ref)).map { property ->
                 property to KeyframeOps.times(property.prop)
@@ -600,7 +600,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                             if (keyframeCount > 0) {
                                 propertyTracks.forEachIndexed { propertyIndex, track ->
                                     val (property, keyTimes) = track
-                                    val laneY = top + rowPx * (0.25f + (propertyIndex % 3) * 0.25f)
+                                    val laneY = top + rowPx * ((propertyIndex + 1f) / (propertyTracks.size + 1f))
                                     if (keyTimes.size >= 2) {
                                         val firstX = ((keyTimes.first() - doc.inPoint) * ppf).toFloat()
                                         val lastX = ((keyTimes.last() - doc.inPoint) * ppf).toFloat()
@@ -615,7 +615,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                                     keyTimes.forEach { keyTime ->
                                         val keyX = ((keyTime - doc.inPoint) * ppf).toFloat()
                                         if (keyX >= x0 && keyX <= x1) {
-                                            drawDiamond(Offset(keyX, laneY), 4f * density, barColor(property.key), false)
+                                            drawDiamond(Offset(keyX, laneY), 6f * density, barColor(property.key), false)
                                         }
                                     }
                                 }
