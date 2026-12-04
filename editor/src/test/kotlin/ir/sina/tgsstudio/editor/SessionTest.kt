@@ -435,6 +435,25 @@ class SessionTest {
         assertEquals(2, rendered.alignment)
     }
 
+    @Test fun selectingParentAndChildMovesTheHierarchyOnlyOnce() {
+        val s = session()
+        val child = s.addRect(80.0, 80.0, 30.0, 30.0)!!
+        s.rename(child, "child")
+        val parent = s.addRect(140.0, 140.0, 40.0, 40.0)!!
+        s.rename(parent, "parent")
+        fun ref(name: String) = LayerRef(null, s.doc.layers.indexOfFirst { it.name == name })
+        val childRef = ref("child")
+        val parentRef = ref("parent")
+        assertNull(s.setParent(listOf(childRef), parentRef, keepPosition = false).refused)
+        s.select(listOf(LayerTarget(parentRef), LayerTarget(childRef)))
+        val before = Hit.bounds(s.scene(), parentRef)!!
+        s.beginGesture("Move selected hierarchy")
+        s.dragBy(12.0, 0.0)
+        s.endGesture()
+        val after = Hit.bounds(s.scene(), parentRef)!!
+        assertEquals(12.0, after.centerX - before.centerX, 0.001)
+    }
+
     @Test fun editableTextSourceCanBeReopenedUpdatedAndConvertedToShapes() {
         val s = session()
         val path = Bezier(true, doubleArrayOf(0.0, 0.0, 20.0, 0.0, 20.0, 20.0, 0.0, 20.0), DoubleArray(8), DoubleArray(8))
