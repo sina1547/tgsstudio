@@ -1266,8 +1266,9 @@ class EditorSession(val doc: LottieDocument) {
     /** Applies [kind] to every selected layer (shape targets use their layer). The selection follows the layers, whose refs may shift. */
     fun applyEffect(kind: EffectKind, params: EffectParams): EffectResult {
         val layers = selection.map { LayerTarget(it.layer) }.distinct()
+        val selectedPath = selection.filterIsInstance<ShapeTarget>().firstOrNull()?.ref
         var result = EffectResult(layers, emptySet(), 0)
-        edit("Effect: ${kind.title}") { result = EffectEngine.apply(this, layers, kind, params) }
+        edit("Effect: ${kind.title}") { result = EffectEngine.apply(this, layers, kind, params, selectedPath) }
         if (result.applied > 0) select(result.targets)
         return result
     }
