@@ -34,6 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -300,6 +303,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
     val nothingSelectedMessage = tr("Nothing selected", "چیزی انتخاب نشده")
 
     Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+        CompositionLocalProvider(LocalLayoutDirection provides if (state.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         Row(
             Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -325,7 +329,9 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                 state.changed()
             }, enabled = selectedLayer?.let { state.session.canPasteLayerProperties(it) } == true)
         }
+        }
         Row(Modifier.fillMaxWidth().heightIn(max = 168.dp).verticalScroll(rememberScrollState())) {
+            CompositionLocalProvider(LocalLayoutDirection provides if (state.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
             Column(Modifier.width(LABEL_W).background(StudioColors.PanelRaised)) {
                 Box(Modifier.height(28.dp))
                 layerRows.forEachIndexed { index, row ->
@@ -442,6 +448,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                         }
                     }
                 }
+            }
             }
             Box(
                 Modifier.weight(1f).horizontalScroll(scroll).pointerInput(state) {
