@@ -257,6 +257,39 @@ class EditorSession(val doc: LottieDocument) {
         return true
     }
 
+    /** Align each selected object to the corresponding edge/center of the combined selection bounds. */
+    fun alignSelectionToSelection(horizontal: String? = null, vertical: String? = null): Boolean {
+        if (horizontal == null && vertical == null) return false
+        val sc = scene()
+        val items = movable().mapNotNull { target ->
+            val bounds = when (target) {
+                is LayerTarget -> Hit.bounds(sc, target.layer)
+                is ShapeTarget -> Hit.bounds(sc, target.layer, target.ref.path)
+            } ?: return@mapNotNull null
+            target to bounds
+        }
+        if (items.size < 2) return false
+        val combined = items.map { it.second }.reduce { a, b -> a.union(b) }
+        edit("Align to selection") {
+            items.forEach { (target, bounds) ->
+                val dx = when (horizontal) {
+                    "left" -> combined.minX - bounds.minX
+                    "center" -> combined.centerX - bounds.centerX
+                    "right" -> combined.maxX - bounds.maxX
+                    else -> 0.0
+                }
+                val dy = when (vertical) {
+                    "top" -> combined.minY - bounds.minY
+                    "middle" -> combined.centerY - bounds.centerY
+                    "bottom" -> combined.maxY - bounds.maxY
+                    else -> 0.0
+                }
+                TransformOps.translateDoc(index, target, frame, dx, dy)
+            }
+        }
+        return true
+    }
+
     /** Distribute three or more selected objects with equal visual gaps along one axis. */
     fun distributeSelectionHorizontally(): Boolean = distributeSelection(horizontal = true)
     fun distributeSelectionVertically(): Boolean = distributeSelection(horizontal = false)
