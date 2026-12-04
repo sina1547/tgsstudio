@@ -670,7 +670,7 @@ private fun ShapeSection(state: EditorState, t: Target?) {
         }
 
         if (t != null) {
-            for (entry in entries) {
+            for (entry in entries.filterNot { rectangleRadii != null && it.key == "roundness" }) {
                 val vals = state.session.valueAt(entry) ?: continue
                 Labeled("${propLabel(entry.key)}  ·  ${entry.owner}") {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
