@@ -82,27 +82,34 @@ fun propLabel(key: String, owner: String? = null): String = when {
 
 @Composable
 fun ToolWindowProperties(state: EditorState) {
+    // The session is a plain Kotlin model. Reading its revision here subscribes this
+    // inspector to every EditorState.act()/changed() so newly-added properties render immediately.
+    @Suppress("UNUSED_VARIABLE")
+    val sessionRevision = state.tick
+
     if (state.tool in PATH_TOUCHPAD_TOOLS) {
         PathTouchpad(state, Modifier.fillMaxWidth().padding(bottom = 6.dp))
     }
-    val sel = state.session.selection
-    val target = sel.firstOrNull() ?: return
-    val maskTarget = sel.filterIsInstance<LayerTarget>().firstOrNull() ?: target.let { LayerTarget(it.layer) }
+    val selection = state.session.selection
+    val target = selection.firstOrNull() ?: return
+    val maskTarget = selection.filterIsInstance<LayerTarget>().firstOrNull()
+        ?: LayerTarget(target.layer)
     var activeSection by rememberSaveable { mutableStateOf("transform") }
+    // Keep the most frequently used controls first; animation/effects remain in the dock.
     val sections = listOf(
         "transform" to tr("Transform", "تبدیل"),
         "appearance" to tr("Appearance", "ظاهر"),
         "shape" to tr("Shape", "شکل"),
-        "blend" to tr("Blend", "حالت ترکیب"),
         "path" to tr("Path", "مسیر"),
-        "animation" to tr("Animation", "انیمیشن"),
-        "effects" to tr("Effects", "افکت"),
+        "blend" to tr("Blend", "حالت ترکیب"),
     )
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        sections.forEach { (key, label) -> SmallButton(label, { activeSection = key }, primary = activeSection == key) }
+        sections.forEach { (key, label) ->
+            SmallButton(label, { activeSection = key }, primary = activeSection == key)
+        }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         when (activeSection) {
@@ -111,16 +118,24 @@ fun ToolWindowProperties(state: EditorState) {
                 if (target is LayerTarget) LayerTimingSection(state, target)
             }
             "appearance" -> AppearanceSection(state, target)
-            "shape" -> { ShapeSection(state, target); TrimSection(state, target) }
-            "blend" -> if (target is LayerTarget) BlendModeSection(state, target)
-                else Text(tr("Select a layer to change its blending mode.", "برای تغییر حالت ترکیب، یک لایه انتخاب کنید."), color = StudioColors.TextMuted, fontSize = 12.sp)
+            "shape" -> {
+                ShapeSection(state, target)
+                TrimSection(state, target)
+            }
             "path" -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 PathSection(state, target)
-                maskTarget.let { MaskSection(state, it) }
-                maskTarget.let { TrackMatteSection(state, it) }
+                MaskSection(state, maskTarget)
+                TrackMatteSection(state, maskTarget)
             }
-            "animation" -> AnimationSection(state, target)
-            "effects" -> EffectsSection(state, target)
+            "blend" -> if (target is LayerTarget) {
+                BlendModeSection(state, target)
+            } else {
+                Text(
+                    tr("Select a layer to change its blending mode.", "برای تغییر حالت ترکیب، یک لایه انتخاب کنید."),
+                    color = StudioColors.TextMuted,
+                    fontSize = 12.sp,
+                )
+            }
         }
     }
 }
