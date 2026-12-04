@@ -77,24 +77,6 @@ fun propLabel(key: String, owner: String? = null): String = when {
 }
 
 @Composable
-fun PropertiesPanel(state: EditorState) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Ic.Props, StudioColors.Accent, 20.dp)
-            Text(tr("Properties", "ویژگی‌ها"), color = StudioColors.TextPrimary, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 8.dp))
-        }
-        // The precision path touch surface intentionally remains docked below the canvas.
-        if (state.tool in PATH_TOUCHPAD_TOOLS) {
-            PathTouchpad(state, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp))
-        }
-        Text(
-            tr("Editing controls are available in the floating Tool Settings window.", "کنترل‌های ویرایش در پنجره شناور تنظیمات ابزار قرار دارند."),
-            color = StudioColors.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 10.dp),
-        )
-    }
-}
-
-@Composable
 fun ToolWindowProperties(state: EditorState) {
     if (state.tool in PATH_TOUCHPAD_TOOLS) {
         PathTouchpad(state, Modifier.fillMaxWidth().padding(bottom = 6.dp))
