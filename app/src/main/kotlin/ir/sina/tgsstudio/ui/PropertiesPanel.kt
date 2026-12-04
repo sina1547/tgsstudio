@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
@@ -308,6 +307,7 @@ private fun AppearanceSection(state: EditorState, t: Target) {
     var picking by remember { mutableStateOf<String?>(null) }
     var pendingColor by remember { mutableStateOf<Rgba?>(null) }
     var selectedOpacityStop by remember { mutableStateOf<GradientOpacityStop?>(null) }
+    var selectedColorStop by remember { mutableIntStateOf(0) }
     val fill = state.session.fillColor(t)
     val stroke = state.session.strokeColor(t)
     val gradient = state.session.gradientOf(t)
@@ -377,7 +377,7 @@ private fun AppearanceSection(state: EditorState, t: Target) {
                     },
                     onDragStart = { state.session.beginGesture("Move gradient stop") },
                     onDragEnd = { state.session.endGesture(); state.changed() },
-                    onSelectColor = { index -> picking = "gradientStop:$index" },
+                    onSelectColor = { index -> selectedColorStop = index; picking = "gradientStop:$index" },
                     onSelectOpacity = { index -> selectedOpacityStop = opacityStops.getOrNull(index) },
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -401,6 +401,25 @@ private fun AppearanceSection(state: EditorState, t: Target) {
                     }, ic = Ic.Add)
                     SmallButton(tr("Linear", "خطی"), { state.act { setGradient(t, gradient.copy(radial = false)) } }, primary = !gradient.radial)
                     SmallButton(tr("Radial", "شعاعی"), { state.act { setGradient(t, gradient.copy(radial = true)) } }, primary = gradient.radial)
+                }
+                orderedColors.getOrNull(selectedColorStop.coerceIn(0, (orderedColors.size - 1).coerceAtLeast(0)))?.let { selected ->
+                    Row(Modifier.fillMaxWidth().padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text(tr("Color stop", "توقف رنگ"), color = StudioColors.TextMuted, fontSize = 11.sp)
+                        NumberField(selected.position * 100.0, { value ->
+                            val oldPosition = selected.position
+                            val nextPosition = (value / 100.0).coerceIn(0.0, 1.0)
+                            val updated = gradient.stops.map { stop ->
+                                if (kotlin.math.abs(stop.position - oldPosition) < 1e-8) stop.copy(position = nextPosition) else stop
+                            }.sortedBy { it.position }
+                            state.act { setGradient(t, gradient.copy(stops = updated)) }
+                        }, Modifier.weight(1f), decimals = 1, suffix = "%")
+                        if (orderedColors.size > 2) IconBtn(Ic.Trash, {
+                            val position = selected.position
+                            val updated = gradient.stops.filterNot { kotlin.math.abs(it.position - position) < 1e-8 }
+                            state.act { setGradient(t, gradient.copy(stops = updated)) }
+                            selectedColorStop = (selectedColorStop - 1).coerceAtLeast(0)
+                        }, size = 32.dp, iconSize = 16.dp)
+                    }
                 }
                 if (opacityStops.isNotEmpty()) {
                     val selected = selectedOpacityStop?.let { chosen -> opacityStops.firstOrNull { it == chosen } } ?: opacityStops.first()
