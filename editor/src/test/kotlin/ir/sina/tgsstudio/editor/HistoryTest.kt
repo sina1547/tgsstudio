@@ -28,6 +28,38 @@ class HistoryTest {
         assertFalse(h.canUndo)
     }
 
+    @Test fun nestedGesturesCommitOnlyWhenTheOuterTransactionEnds() {
+        val (d, h) = setup()
+        val before = d.root.deepCopy()
+        h.begin("tool settings")
+        h.perform("property edit") { LayerOps.rename(idx(d), LayerRef(null, 0), "first") }
+        h.begin("slider drag")
+        h.perform("slider edit") { LayerOps.rename(idx(d), LayerRef(null, 0), "second") }
+        h.commit()
+        assertTrue(h.isGestureOpen)
+        assertFalse(h.canUndo)
+        h.commit()
+        assertFalse(h.isGestureOpen)
+        assertTrue(h.canUndo)
+        assertEquals("second", d.layers[0].name)
+        assertTrue(h.undo())
+        assertEquals(before, d.root)
+    }
+
+    @Test fun cancellingOuterGestureRollsBackCommittedNestedGestures() {
+        val (d, h) = setup()
+        val before = d.root.deepCopy()
+        h.begin("tool settings")
+        h.begin("slider drag")
+        h.perform("edit") { LayerOps.rename(idx(d), LayerRef(null, 0), "changed") }
+        h.commit()
+        assertTrue(h.isGestureOpen)
+        h.cancel()
+        assertFalse(h.isGestureOpen)
+        assertFalse(h.canUndo)
+        assertEquals(before, d.root)
+    }
+
     @Test fun failedEditIsRolledBack() {
         val (d, h) = setup()
         val before = d.root.deepCopy()
