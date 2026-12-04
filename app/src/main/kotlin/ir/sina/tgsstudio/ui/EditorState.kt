@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import ir.sina.tgsstudio.data.AppPrefs
 import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonStr
 import ir.sina.tgsstudio.editor.EditorSession
 import ir.sina.tgsstudio.editor.PathOps
 import ir.sina.tgsstudio.renderer.Bezier
@@ -148,6 +149,12 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     fun persistShowRulers(value: Boolean) { showRulers = value; prefs.showRulers = value }
     fun persistSnapToGrid(value: Boolean) { snapToGrid = value; prefs.snapToGrid = value }
     fun persistGridSpacing(value: Float) { gridSpacing = value.coerceIn(5f, 500f); prefs.gridSpacing = gridSpacing }
+
+    /** Empty background restores the transparent checkerboard; six hex digits set a solid composition background. */
+    fun setCanvasBackground(hex: String?) {
+        val normalized = hex?.trim()?.removePrefix("#")?.takeIf { it.matches(Regex("^[0-9A-Fa-f]{6}$")) } ?: ""
+        act { edit("Set canvas background") { doc.root["bg"] = JsonStr(normalized) } }
+    }
     var workspace by mutableStateOf(runCatching { Workspace.valueOf(prefs.workspace.uppercase()) }.getOrDefault(Workspace.DESIGN))
     var panel by mutableStateOf<PanelTab?>(if (prefs.panelOpen) runCatching { PanelTab.valueOf(prefs.openPanel.uppercase()) }.getOrNull() else PanelTab.TIMELINE)
     var panelHeightDp by mutableFloatStateOf(prefs.panelHeightDp)
