@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.sina.tgsstudio.data.PresetStore
+import ir.sina.tgsstudio.editor.EffectEngine
 import ir.sina.tgsstudio.editor.EffectKind
 import ir.sina.tgsstudio.editor.EffectNote
 import ir.sina.tgsstudio.editor.EffectParams
@@ -182,12 +183,47 @@ private fun startPreview(state: EditorState, kind: EffectKind, p: EffectParams) 
 }
 
 /** Rebuild the uncommitted preview from the original selection whenever a control changes. */
-private fun refreshPreview(state: EditorState, kind: EffectKind, p: EffectParams) {
+private fun startEditPreview(state: EditorState, effectRef: ir.sina.tgsstudio.document.LayerRef, kind: EffectKind, p: EffectParams) {
+    discardPreview(state)
+    val sel = state.session.selection.toList()
+    if (sel.isEmpty()) return
+    state.fxSelectionBefore = sel
+    state.session.beginGesture("Edit effect")
+    if (!state.session.removeEffectNull(effectRef)) {
+        state.session.cancelGesture()
+        state.message = if (state.isFa) "ویرایش این افکت ممکن نیست." else "This effect could not be opened for editing."
+        state.changed()
+        return
+    }
+    state.session.select(sel)
+    val result = state.session.applyEffect(kind, p)
+    if (result.applied == 0) {
+        state.session.cancelGesture()
+        state.session.select(sel)
+        state.message = noteText(state, result)
+        state.changed()
+        return
+    }
+    state.fxPreviewing = true
+    state.seek(effectStartFrame(state, kind, p)); state.loop = true; state.playing = true
+    state.changed()
+}
+
+private fun refreshPreview(state: EditorState, kind: EffectKind, p: EffectParams, editingRef: ir.sina.tgsstudio.document.LayerRef? = null) {
     if (!state.fxPreviewing) return
     val originalSelection = state.fxSelectionBefore
     state.session.cancelGesture()
     state.session.select(originalSelection)
-    state.session.beginGesture("Effect")
+    state.session.beginGesture(if (editingRef != null) "Edit effect" else "Effect")
+    if (editingRef != null && !state.session.removeEffectNull(editingRef)) {
+        state.session.cancelGesture()
+        state.session.select(originalSelection)
+        state.fxPreviewing = false
+        state.message = if (state.isFa) "ویرایش افکت ناموفق بود." else "Could not update this effect."
+        state.changed()
+        return
+    }
+    state.session.select(originalSelection)
     val result = state.session.applyEffect(kind, p)
     if (result.applied == 0) {
         state.session.cancelGesture()
@@ -375,6 +411,7 @@ fun EffectsPanel(state: EditorState) {
     var params by remember { mutableStateOf(kind.defaults(fps, state.frame)) }
     var naming by remember { mutableStateOf(false) }
     var showEffectSettings by rememberSaveable { mutableStateOf(false) }
+    var editingEffectRef by remember { mutableStateOf<ir.sina.tgsstudio.document.LayerRef?>(null) }
     var showInteriorColorPicker by remember { mutableStateOf(false) }
     var showInteriorFadePicker by remember { mutableStateOf(false) }
     var showBackgroundColorPicker by remember { mutableStateOf(false) }
@@ -391,7 +428,21 @@ fun EffectsPanel(state: EditorState) {
 
     fun updateParams(next: EffectParams) {
         params = next
-        if (state.fxPreviewing) refreshPreview(state, kind, next)
+        if (state.fxPreviewing) refreshPreview(state, kind, next, editingEffectRef)
+    }
+
+    fun editAppliedEffect(effectRef: ir.sina.tgsstudio.document.LayerRef) {
+        val preset = EffectEngine.effectPresetOf(state.session.index, effectRef)
+        if (preset == null) {
+            state.message = if (state.isFa) "تنظیمات ذخیره‌شده این افکت در دسترس نیست؛ این افکت را می‌توانید حذف و دوباره اعمال کنید." else "This effect has no editable settings metadata. Remove and reapply it to change its settings."
+            return
+        }
+        discardPreview(state)
+        kindId = preset.kind.id
+        params = preset.params
+        editingEffectRef = effectRef
+        showEffectSettings = true
+        startEditPreview(state, effectRef, preset.kind, params)
     }
 
     val appliedEffectRefs = remember(tick) {
@@ -435,9 +486,10 @@ fun EffectsPanel(state: EditorState) {
                 appliedEffectRefs.forEach { effectRef ->
                     val effectName = state.session.index.layerRaw(effectRef)?.string("nm").orEmpty()
                         .removePrefix(ir.sina.tgsstudio.editor.EffectEngine.FX_PREFIX)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { editAppliedEffect(effectRef) }.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Ic.Effects, StudioColors.TextMuted, 16.dp)
                         Text(effectName.ifBlank { tr("3D effect", "افکت سه‌بعدی") }, color = StudioColors.TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(horizontal = 6.dp))
+                        SmallButton(tr("Edit", "ویرایش"), { editAppliedEffect(effectRef) })
                         IconBtn(Ic.Trash, {
                             state.act { removeEffectNull(effectRef) }
                             state.message = if (state.isFa) "افکت حذف شد" else "Effect removed"
@@ -527,9 +579,9 @@ fun EffectsPanel(state: EditorState) {
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconBtn(Ic.Back, { discardPreview(state); showEffectSettings = false }, size = 38.dp, iconSize = 20.dp)
+                IconBtn(Ic.Back, { discardPreview(state); editingEffectRef = null; showEffectSettings = false }, size = 38.dp, iconSize = 20.dp)
                 Text(kindLabel(kind), color = StudioColors.TextPrimary, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                SmallButton(tr("All effects", "همه افکت‌ها"), { discardPreview(state); showEffectSettings = false })
+                SmallButton(tr("All effects", "همه افکت‌ها"), { discardPreview(state); editingEffectRef = null; showEffectSettings = false })
             }
             if (!kind.supported) {
                 Text(tr("Blur is a layer effect, and Telegram's TGS format forbids layer effects, so it can't be added. Glow gives a similar soft halo.", "بلور یک افکت لایه است و فرمت TGS تلگرام افکت لایه را ممنوع کرده؛ پس قابل افزودن نیست. «درخشش» حالت هالهٔ نرم مشابهی می‌دهد."), color = StudioColors.Warning, fontSize = 13.sp)
@@ -723,11 +775,11 @@ fun EffectsPanel(state: EditorState) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (state.fxPreviewing) {
-                        SmallButton(tr("Keep", "نگه‌دار"), { keepPreview(state) }, primary = true, ic = Ic.Check)
-                        SmallButton(tr("Discard", "دور بینداز"), { discardPreview(state) })
-                        SmallButton(tr("Replay", "پخش دوباره"), { startPreview(state, kind, params) })
+                        SmallButton(tr("Keep", "نگه‌دار"), { keepPreview(state); editingEffectRef = null }, primary = true, ic = Ic.Check)
+                        SmallButton(tr("Discard", "دور بینداز"), { discardPreview(state); editingEffectRef = null; showEffectSettings = false })
+                        SmallButton(tr("Replay", "پخش دوباره"), { if (editingEffectRef != null) startEditPreview(state, editingEffectRef!!, kind, params) else startPreview(state, kind, params) })
                     } else {
-                        SmallButton(tr("Preview", "پیش‌نمایش"), { rememberRecent(kind); startPreview(state, kind, params) }, ic = Ic.Play, enabled = selection.isNotEmpty())
+                        SmallButton(tr("Preview", "پیش‌نمایش"), { rememberRecent(kind); if (editingEffectRef != null) startEditPreview(state, editingEffectRef!!, kind, params) else startPreview(state, kind, params) }, ic = Ic.Play, enabled = selection.isNotEmpty())
                         SmallButton(tr("Apply", "اعمال"), {
                             val r = state.act { applyEffect(kind, params) }
                             if (r.applied > 0) rememberRecent(kind)
