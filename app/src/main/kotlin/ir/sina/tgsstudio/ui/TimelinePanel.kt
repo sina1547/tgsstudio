@@ -264,6 +264,13 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
     val hasInlineProperties = selectedIndex >= 0 && selectedAnimationLayerId != null && selectedAnimationLayerId in state.expandedAnimationLayers && rows.isNotEmpty()
     val propertyBlockDp = if (hasInlineProperties) 28.dp + ROW_H * rows.size else 0.dp
     val propertyBlockPx = with(LocalDensity.current) { propertyBlockDp.toPx() }
+    // Keep the composition track useful when property rows are collapsed: show every layer's
+    // keyframes as left-to-right diamonds and a numeric count on its clip.
+    val layerKeyframes = remember(tick, layerRows) {
+        layerRows.map { row ->
+            state.session.animatedProps(LayerTarget(row.ref)).flatMap { KeyframeOps.times(it.prop) }
+        }
+    }
     val insertTopDp = 28.dp + 42.dp * (selectedIndex + 1)
     val insertTopPx = rulerPx + (selectedIndex + 1) * rowPx
     fun selectLayer(ref: LayerRef, keepSelected: Boolean = false) {
@@ -586,6 +593,27 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                             drawContext.canvas.nativeCanvas.clipRect(x0 + 6f * density, top + 3f * density, (x1 - 6f * density).coerceAtLeast(x0 + 6f * density), top + rowPx - 3f * density)
                             drawContext.canvas.nativeCanvas.drawText(clipName, x0 + 9f * density, top + rowPx * 0.64f, android.graphics.Paint(textPaint(density)).apply { color = android.graphics.Color.WHITE; textSize = 10f * density; typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD) })
                             drawContext.canvas.nativeCanvas.restore()
+                            val keyTimes = layerKeyframes.getOrNull(index).orEmpty()
+                            if (keyTimes.isNotEmpty()) {
+                                keyTimes.forEach { keyTime ->
+                                    val keyX = ((keyTime - doc.inPoint) * ppf).toFloat()
+                                    if (keyX >= x0 && keyX <= x1) {
+                                        drawDiamond(Offset(keyX, top + rowPx / 2f), 4f * density, Color.White, false)
+                                    }
+                                }
+                                val countPaint = android.graphics.Paint(textPaint(density)).apply {
+                                    color = android.graphics.Color.WHITE
+                                    textSize = 9f * density
+                                    typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                                    textAlign = android.graphics.Paint.Align.RIGHT
+                                }
+                                drawContext.canvas.nativeCanvas.drawText(
+                                    keyTimes.size.toString(),
+                                    (x1 - 7f * density).coerceAtLeast(x0 + 34f * density),
+                                    top + rowPx * 0.38f,
+                                    countPaint,
+                                )
+                            }
                         }
                     }
                     val px = ((state.frame - doc.inPoint) * ppf).toFloat()
