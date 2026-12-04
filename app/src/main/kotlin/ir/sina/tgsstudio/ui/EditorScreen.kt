@@ -830,23 +830,40 @@ private fun ToolSettingsWindow(state: EditorState) {
         Tool.ERASE -> tr("Stroke Eraser", "پاک‌کن خطوط")
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val density = LocalDensity.current
         var measuredWindow by remember { mutableStateOf(IntSize.Zero) }
+        val availableWidth = (maxWidth - 24.dp).coerceAtLeast(1.dp)
+        val availableHeight = (maxHeight - 24.dp).coerceAtLeast(120.dp)
+        val windowWidth = minOf(360.dp, availableWidth)
         val maxLeft = (constraints.maxWidth - measuredWindow.width).coerceAtLeast(0)
         val maxTop = (constraints.maxHeight - measuredWindow.height).coerceAtLeast(0)
         val left = (maxLeft / 2 + state.toolSettingsOffset.x.roundToInt()).coerceIn(0, maxLeft)
         val top = (maxTop / 2 + state.toolSettingsOffset.y.roundToInt()).coerceIn(0, maxTop)
-        val contentMaxHeight = (maxHeight - 104.dp).coerceAtLeast(90.dp)
+        val contentMaxHeight = (availableHeight - 116.dp).coerceAtLeast(88.dp)
+        val toolIcon = when (state.tool) {
+            Tool.SELECT -> Ic.Select
+            Tool.HAND -> Ic.Hand
+            Tool.PEN -> Ic.Pen
+            Tool.NODE, Tool.ADD_NODE, Tool.DELETE_NODE, Tool.SMOOTH_NODE, Tool.CORNER_NODE -> Ic.Node
+            Tool.LINE -> Ic.Line
+            Tool.RECT -> Ic.Rect
+            Tool.ELLIPSE -> Ic.Ellipse
+            Tool.STAR -> Ic.Star
+            Tool.POLYGON -> Ic.Polygon
+            Tool.ARC -> Ic.Arc
+            Tool.SPIRAL -> Ic.Spiral
+            Tool.DRAW -> Ic.Draw
+            Tool.ERASE -> Ic.Eraser
+        }
         Column(
             Modifier.align(Alignment.TopStart)
                 .absoluteOffset { IntOffset(left, top) }
                 .onSizeChanged { measuredWindow = it }
-                .width(minOf(310.dp, maxWidth))
-                .heightIn(max = maxHeight)
-                .zIndex(100f)
-                .clip(RoundedCornerShape(16.dp))
-                .background(StudioColors.Panel.copy(alpha = 0.98f))
-                .border(1.dp, StudioColors.Divider, RoundedCornerShape(16.dp)),
+                .width(windowWidth)
+                .heightIn(max = availableHeight)
+                .zIndex(1000f)
+                .clip(RoundedCornerShape(18.dp))
+                .background(StudioColors.Panel.copy(alpha = 0.99f))
+                .border(1.dp, StudioColors.Accent.copy(alpha = 0.42f), RoundedCornerShape(18.dp)),
         ) {
             Row(
                 Modifier.fillMaxWidth()
@@ -860,41 +877,80 @@ private fun ToolSettingsWindow(state: EditorState) {
                         }
                     }
                     .background(StudioColors.PanelRaised)
-                    .padding(start = 7.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
+                    .padding(start = 12.dp, end = 7.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.width(34.dp).height(34.dp)
-                        .clip(RoundedCornerShape(8.dp)),
+                    Modifier.width(36.dp).height(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(StudioColors.AccentSoft),
                     contentAlignment = Alignment.Center,
-                ) { Text("⋮⋮", color = StudioColors.Accent, fontSize = 17.sp) }
-                Text(
-                    tr("Tool settings", "تنظیمات ابزار") + " · " + toolName,
-                    color = StudioColors.TextPrimary,
-                    fontSize = 12.sp,
-                    modifier = Modifier.weight(1f).padding(start = 7.dp),
-                    maxLines = 1,
-                )
-                IconBtn(Ic.Close, { state.cancelToolSettings() }, size = 34.dp, iconSize = 17.dp)
+                ) { Icon(toolIcon, StudioColors.Accent, 21.dp) }
+                Column(
+                    Modifier.weight(1f).padding(start = 10.dp),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        toolName,
+                        color = StudioColors.TextPrimary,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                    )
+                    Text(
+                        tr("TOOL INSPECTOR · DRAG TO MOVE", "تنظیمات ابزار · برای جابه‌جایی بکشید"),
+                        color = StudioColors.TextMuted,
+                        fontSize = 9.sp,
+                        maxLines = 1,
+                    )
+                }
+                IconBtn(Ic.Close, { state.cancelToolSettings() }, size = 36.dp, iconSize = 18.dp)
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
             Column(
                 Modifier.fillMaxWidth().heightIn(max = contentMaxHeight)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        tr("PROPERTIES", "ویژگی‌ها"),
+                        color = StudioColors.Accent,
+                        fontSize = 10.sp,
+                    )
+                    Box(Modifier.weight(1f).padding(start = 8.dp).height(1.dp).background(StudioColors.Divider))
+                    Text(
+                        tr("LIVE", "زنده"),
+                        color = StudioColors.TextMuted,
+                        fontSize = 9.sp,
+                    )
+                }
                 ContextBars(state, Modifier.fillMaxWidth())
                 Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("OBJECT", "شیء انتخاب‌شده"), color = StudioColors.Accent, fontSize = 10.sp)
+                    Box(Modifier.weight(1f).padding(start = 8.dp).height(1.dp).background(StudioColors.Divider))
+                }
                 ToolWindowProperties(state)
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier.fillMaxWidth()
+                    .background(StudioColors.PanelRaised)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                SmallButton(tr("Cancel", "انصراف"), { state.cancelToolSettings() }, modifier = Modifier.weight(1f))
                 SmallButton(
-                    tr("Confirm", "تأیید"),
+                    tr("Cancel", "انصراف"),
+                    { state.cancelToolSettings() },
+                    modifier = Modifier.weight(1f),
+                )
+                SmallButton(
+                    tr("Apply changes", "تأیید تغییرات"),
                     { state.confirmToolSettings() },
                     primary = true,
                     modifier = Modifier.weight(1f),
