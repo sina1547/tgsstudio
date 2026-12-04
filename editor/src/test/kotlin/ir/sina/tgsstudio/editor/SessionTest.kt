@@ -436,8 +436,10 @@ class SessionTest {
 
     @Test fun alignSelectionToSelectionMovesObjectsToCombinedSelectionEdges() {
         val s = session()
-        val left = LayerTarget(s.addRect(80.0, 100.0, 40.0, 40.0)!!.layer)
-        val right = LayerTarget(s.addRect(220.0, 160.0, 60.0, 50.0)!!.layer)
+        s.addRect(80.0, 100.0, 40.0, 40.0)!!
+        s.addRect(220.0, 160.0, 60.0, 50.0)!!
+        val left = LayerTarget(LayerRef(null, 1))
+        val right = LayerTarget(LayerRef(null, 0))
         s.select(listOf(left, right))
         val before = s.selectionBox()!!
         assertTrue(s.alignSelectionToSelection(horizontal = "left"))
@@ -450,8 +452,10 @@ class SessionTest {
 
     @Test fun alignmentToSelectionIsUndoableAndDistributionRequiresThreeTargets() {
         val s = session()
-        val a = LayerTarget(s.addRect(50.0, 50.0, 20.0, 20.0)!!.layer)
-        val b = LayerTarget(s.addRect(120.0, 80.0, 20.0, 20.0)!!.layer)
+        s.addRect(50.0, 50.0, 20.0, 20.0)!!
+        s.addRect(120.0, 80.0, 20.0, 20.0)!!
+        val a = LayerTarget(LayerRef(null, 1))
+        val b = LayerTarget(LayerRef(null, 0))
         s.select(listOf(a, b))
         val original = s.transformOf(b)!!.x
         assertTrue(s.alignSelectionToSelection(vertical = "top"))
