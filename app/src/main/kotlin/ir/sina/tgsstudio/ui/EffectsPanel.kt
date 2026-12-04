@@ -305,6 +305,7 @@ private fun EffectMotionPreview(effect: EffectKind, rasterMode: RasterExtrudeMod
             EffectKind.ORBIT -> { dx = cos(phase * 6.28318f) * size.width * 0.12f; dy = sin(phase * 6.28318f) * size.height * 0.12f }
             EffectKind.FLIP -> scale = maxOf(0.08f, abs(cos(phase * 6.28318f)))
             EffectKind.ZOOM_POP -> { scale = if (phase < 0.28f) 0.45f + phase * 2.2f else 1f; alpha = phase.coerceIn(0.1f, 1f) }
+            EffectKind.MOVE_ALONG_PATH -> { dx = (phase - 0.5f) * size.width * 0.55f; dy = sin(phase * 6.28318f) * size.height * 0.18f; angle = wave * 12f }
             EffectKind.FAKE_3D -> {
                 val theta = phase * 6.28318f
                 scaleX = maxOf(0.08f, abs(cos(theta)))
