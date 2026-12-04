@@ -157,7 +157,7 @@ data class EffectPreset(val name: String, val kind: EffectKind, val params: Effe
 
 object EffectPresets {
     fun toJson(list: List<EffectPreset>): String = ir.sina.tgsstudio.document.json.JsonWriter.write(JsonArr(list.mapTo(mutableListOf<JsonValue>()) { p ->
-        obj("name" to str(p.name), "kind" to str(p.kind.id), "duration" to jn(p.params.durationFrames), "strength" to jn(p.params.strength),
+        obj("name" to str(p.name), "kind" to str(p.kind.id), "start" to jn(p.params.startFrame), "duration" to jn(p.params.durationFrames), "strength" to jn(p.params.strength),
             "loop" to ir.sina.tgsstudio.document.json.JsonBool(p.params.loop), "direction" to int(p.params.direction),
             "depth" to jn(p.params.depth), "perspective" to jn(p.params.perspective), "bevel" to jn(p.params.bevel),
             "lightAngle" to jn(p.params.lightAngle), "lightIntensity" to jn(p.params.lightIntensity), "shadow" to jn(p.params.shadow), "depthLayers" to jn(p.params.depthLayers),
@@ -187,7 +187,7 @@ object EffectPresets {
             val legacyLightAngle = o.double("lightAngle") ?: 315.0
             val legacyLightRadians = Math.toRadians((legacyLightAngle + 180.0) % 360.0)
             EffectPreset(o.string("name") ?: kind.title, kind, EffectParams(
-                startFrame = 0.0, durationFrames = o.double("duration") ?: 30.0, strength = o.double("strength") ?: 100.0,
+                startFrame = o.double("start") ?: 0.0, durationFrames = o.double("duration") ?: 30.0, strength = o.double("strength") ?: 100.0,
                 loop = o.bool("loop") ?: false, direction = o.int("direction") ?: 0,
                 depth = o.double("depth") ?: 28.0, perspective = o.double("perspective") ?: 8.0, bevel = o.double("bevel") ?: 2.0,
                 lightAngle = legacyLightAngle, lightIntensity = o.double("lightIntensity") ?: 70.0,
@@ -265,7 +265,7 @@ object EffectEngine {
                 EffectWork.GLOW -> glow(s, ref, targetParams, timeline, notes).also { if (it) inserted = 3 }
                 EffectWork.FAKE_3D -> {
                     val hasShapeInterior = s.index.layer(ref)?.type == LayerType.SHAPE && Targets.styleItems(s.index, LayerTarget(ref)).any { it.string("ty") == "fl" || it.string("ty") == "gf" }
-                    inserted = fake3d(s, ref, targetParams, timeline, notes)
+                    inserted = fake3d(s, ref, targetParams, timeline, notes, kind)
                     if (inserted > 0 && hasShapeInterior) newRef = LayerRef(ref.scope, ref.index + 4)
                     inserted > 0
                 }
@@ -318,6 +318,7 @@ object EffectEngine {
 
         val oldParent = ParentOps.parentOf(idx, ref)
         val nullLayer = Creator.nullLayer(s.doc, arr, FX_PREFIX + kind.title)
+        nullLayer["tgsFxMeta"] = obj("preset" to str(EffectPresets.toJson(listOf(EffectPreset(kind.title, kind, p)))))
         nullLayer.obj("ks")!!.also { it["p"] = staticProp(px, py, 0.0); it["a"] = staticProp(px, py, 0.0) }
         arr.items.add(ref.index, nullLayer)
         val nullRef = LayerRef(ref.scope, ref.index)
@@ -551,6 +552,7 @@ object EffectEngine {
         // A single identity controller owns the original artwork and both generated halo copies.
         // The Layers panel can therefore present Glow as one effect group instead of three peers.
         val controller = Creator.nullLayer(s.doc, arr, "${FX_PREFIX}Glow Controller")
+        controller["tgsFxMeta"] = obj("preset" to str(EffectPresets.toJson(listOf(EffectPreset(EffectKind.GLOW.title, EffectKind.GLOW, p)))))
         val controllerId = controller.int("ind") ?: return false
         if (oldParent != null) controller.putInt("parent", oldParent)
         arr.items.add(ref.index + 1, controller)
@@ -595,7 +597,7 @@ object EffectEngine {
      * each driven by an identity-at-rest Null. It therefore works for shape, solid, image,
      * precomp and text layer payloads without introducing forbidden TGS layer effects.
      */
-    private fun fake3d(s: EditorSession, ref: LayerRef, p: EffectParams, tl: Timeline, notes: MutableSet<EffectNote>): Int {
+    private fun fake3d(s: EditorSession, ref: LayerRef, p: EffectParams, tl: Timeline, notes: MutableSet<EffectNote>, kind: EffectKind): Int {
         val source = s.index.layer(ref) ?: return 0
         if (source.type == LayerType.NULL || source.type == LayerType.AUDIO ||
             source.raw.int("td") == 1 || source.raw.int("tt") != null) return 0
@@ -628,6 +630,7 @@ object EffectEngine {
         // A shared identity-at-rest controller rotates the original layer and every extrusion copy together.
         // X/Y are projected to signed 2D scale (Telegram-safe); Z uses native Lottie rotation.
         val controller = Creator.nullLayer(s.doc, arr, "${FX_PREFIX}Fake 3D Controller")
+        controller["tgsFxMeta"] = obj("preset" to str(EffectPresets.toJson(listOf(EffectPreset(kind.title, kind, p)))))
         val controllerId = controller.int("ind") ?: return 0
         if (oldParent != null) controller.putInt("parent", oldParent)
         val controllerKs = controller.obj("ks") ?: return 0
@@ -650,6 +653,7 @@ object EffectEngine {
             val metadata = obj(
                 "sourceId" to int(source.raw.int("ind") ?: return 0),
                 "hadOpacity" to ir.sina.tgsstudio.document.json.JsonBool(originalOpacity != null),
+                "preset" to str(EffectPresets.toJson(listOf(EffectPreset(kind.title, kind, p)))),
             )
             originalOpacity?.let { metadata["originalOpacity"] = it }
             controller["tgsFxMeta"] = metadata
@@ -866,6 +870,12 @@ object EffectEngine {
     }
 
     // ---- removal ------------------------------------------------------------------------------------------------
+
+    /** Stored, editable effect settings attached to the generated controller layer. */
+    fun effectPresetOf(idx: DocIndex, ref: LayerRef): EffectPreset? {
+        val encoded = idx.layerRaw(ref)?.obj("tgsFxMeta")?.string("preset") ?: return null
+        return EffectPresets.fromJson(encoded).firstOrNull()
+    }
 
     /** The effect Nulls a layer sits under, innermost first. */
     fun effectNullsOf(idx: DocIndex, ref: LayerRef): List<LayerRef> {
