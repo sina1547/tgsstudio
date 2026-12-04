@@ -1363,6 +1363,38 @@ class EditorSession(val doc: LottieDocument) {
         else insertGroupsAtTarget(name, listOf(group), parent)
     }
 
+    fun replaceOutlinedText(
+        target: ShapeTarget, contours: List<Bezier>, scale: Double, color: Rgba, name: String,
+        sourceText: String, fontSize: Double, lineSpacing: Double, fontPath: String?, bold: Boolean, italic: Boolean,
+    ): Boolean {
+        if (contours.isEmpty()) return false
+        var minX = Double.MAX_VALUE; var minY = Double.MAX_VALUE
+        var maxX = -Double.MAX_VALUE; var maxY = -Double.MAX_VALUE
+        contours.forEach { path ->
+            for (i in 0 until path.count) {
+                minX = minOf(minX, path.v[i * 2]); maxX = maxOf(maxX, path.v[i * 2])
+                minY = minOf(minY, path.v[i * 2 + 1]); maxY = maxOf(maxY, path.v[i * 2 + 1])
+            }
+        }
+        val cx = (minX + maxX) / 2.0; val cy = (minY + maxY) / 2.0
+        val items = contours.mapIndexed { index, path ->
+            val vertices = DoubleArray(path.v.size) { i -> (path.v[i] - if (i % 2 == 0) cx else cy) * scale }
+            Creator.pathItem(Bezier(true, vertices, DoubleArray(vertices.size), DoubleArray(vertices.size)), "Glyph contour ${index + 1}")
+        } + Creator.fill(color)
+        val group = Creator.group(name, *items.toTypedArray())
+        tagEditableText(group, sourceText, fontSize, lineSpacing, fontPath, bold, italic)
+        return replaceEditableText(target, group)
+    }
+
+    fun replaceCenterlineText(
+        target: ShapeTarget, lines: Centerline, scale: Double, color: Rgba, name: String,
+        sourceText: String, fontSize: Double, lineSpacing: Double, fontPath: String?, bold: Boolean, italic: Boolean,
+    ): Boolean {
+        val (group, _) = CenterlineShape.group(lines, scale, color, name) ?: return false
+        tagEditableText(group, sourceText, fontSize, lineSpacing, fontPath, bold, italic)
+        return replaceEditableText(target, group)
+    }
+
     /** Replace one editable text group while retaining its location in the layer/group tree. */
     fun replaceEditableText(target: ShapeTarget, group: JsonObj): Boolean {
         val current = index.shapeRaw(target.ref) ?: return false
