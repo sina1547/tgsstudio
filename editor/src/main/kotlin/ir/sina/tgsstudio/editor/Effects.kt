@@ -957,9 +957,21 @@ object EffectEngine {
         return EffectPresets.fromJson(encoded).firstOrNull()
     }
 
-    /** The effect Nulls a layer sits under, innermost first. */
+    /** Resolve the original artwork owned by an effect controller. */
+    fun effectSourceOf(idx: DocIndex, ref: LayerRef): LayerRef? {
+        val layer = idx.layer(ref) ?: return null
+        if (layer.type != LayerType.NULL || !layer.name.startsWith(FX_PREFIX)) return null
+        return ParentOps.childrenOf(idx, ref).firstOrNull { child ->
+            val candidate = idx.layer(child)
+            candidate != null && !candidate.name.startsWith(FX_PREFIX)
+        }
+    }
+
+    /** The effect Nulls a layer sits under, innermost first; include the selected controller itself. */
     fun effectNullsOf(idx: DocIndex, ref: LayerRef): List<LayerRef> {
         val out = ArrayList<LayerRef>()
+        val self = idx.layer(ref)
+        if (self?.type == LayerType.NULL && self.name.startsWith(FX_PREFIX)) out += ref
         var cur = ParentOps.parentOf(idx, ref)
         while (cur != null && out.size < 32) {
             val l = idx.layer(cur) ?: break
