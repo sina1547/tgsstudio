@@ -8,6 +8,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -287,7 +288,7 @@ private fun EffectMotionPreview(effect: EffectKind, rasterMode: RasterExtrudeMod
         animationSpec = infiniteRepeatable(tween(950, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse),
         label = "effect-preview-phase",
     )
-    Canvas(Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(8.dp)).background(StudioColors.PanelHigh)) {
+    Canvas(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(8.dp)).background(StudioColors.PanelHigh)) {
         val cx = size.width / 2f
         val cy = size.height / 2f
         val wave = sin(phase * 6.28318f)
@@ -576,7 +577,8 @@ fun EffectsPanel(state: EditorState) {
                             rowKinds.forEach { effect ->
                                 Column(
                                     Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                                        .background(if (effect == kind) StudioColors.AccentSoft else StudioColors.PanelRaised)
+                                         .background(if (effect == kind) StudioColors.AccentSoft else StudioColors.PanelRaised)
+                                        .border(if (effect == kind) 1.5.dp else 1.dp, if (effect == kind) StudioColors.Accent else StudioColors.PanelHigh, RoundedCornerShape(12.dp))
                                         .clickable { chooseEffect(effect) }
                                         .padding(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -590,6 +592,11 @@ fun EffectsPanel(state: EditorState) {
                                             modifier = Modifier.clickable { toggleFavorite(effect) }.padding(horizontal = 5.dp),
                                             fontSize = 18.sp,
                                         )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(if (effect.supported) tr("LIVE PREVIEW", "پیش‌نمایش زنده") else tr("TGS LIMITED", "محدود به TGS"), color = if (effect.supported) StudioColors.Accent else StudioColors.TextMuted, fontSize = 9.sp)
+                                        Spacer(Modifier.weight(1f))
+                                        if (effect == kind) Text(tr("SELECTED", "انتخاب‌شده"), color = StudioColors.Accent, fontSize = 9.sp)
                                     }
                                     EffectMotionPreview(effect, if (effect == EffectKind.RASTER_EXTRUDE) params.rasterExtrudeMode else RasterExtrudeMode.STANDARD)
                                     Text(kindLabel(effect), color = if (effect.supported) StudioColors.TextPrimary else StudioColors.TextMuted, fontSize = 12.sp, maxLines = 2)
