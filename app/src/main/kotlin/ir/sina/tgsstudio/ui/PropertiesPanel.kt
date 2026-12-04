@@ -450,25 +450,25 @@ private fun AppearanceSection(state: EditorState, t: Target) {
             val cap = state.session.strokeCap(t)
             Labeled(tr("Cap", "انتهای خط")) {
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    IconBtn(Ic.CapButt, { state.act { setStrokeCap(t, 1) } }, active = cap == 1, size = 38.dp, modifier = Modifier.semantics { contentDescription = tr("Butt cap", "انتهای صاف") })
-                    IconBtn(Ic.CapRound, { state.act { setStrokeCap(t, 2) } }, active = cap == 2, size = 38.dp, modifier = Modifier.semantics { contentDescription = tr("Round cap", "انتهای گرد") })
-                    IconBtn(Ic.CapSquare, { state.act { setStrokeCap(t, 3) } }, active = cap == 3, size = 38.dp, modifier = Modifier.semantics { contentDescription = tr("Square cap", "انتهای مربعی") })
+                    IconBtn(Ic.CapButt, { state.act { setStrokeCap(t, 1) } }, active = cap == 1, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Butt cap" })
+                    IconBtn(Ic.CapRound, { state.act { setStrokeCap(t, 2) } }, active = cap == 2, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Round cap" })
+                    IconBtn(Ic.CapSquare, { state.act { setStrokeCap(t, 3) } }, active = cap == 3, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Square cap" })
                 }
             }
             val join = state.session.strokeJoin(t)
             Labeled(tr("Join", "اتصال گوشه")) {
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    IconBtn(Ic.JoinMiter, { state.act { setStrokeJoin(t, 1) } }, active = join == 1, size = 38.dp, modifier = Modifier.semantics { contentDescription = tr("Miter join", "اتصال تیز") })
-                    IconBtn(Ic.JoinRound, { state.act { setStrokeJoin(t, 2) } }, active = join == 2, size = 38.dp, modifier = Modifier.semantics { contentDescription = tr("Round join", "اتصال گرد") })
-                    IconBtn(Ic.JoinBevel, { state.act { setStrokeJoin(t, 3) } }, active = join == 3, size = 38.dp, modifier = Modifier.semantics { contentDescription = tr("Bevel join", "اتصال پخ") })
+                    IconBtn(Ic.JoinMiter, { state.act { setStrokeJoin(t, 1) } }, active = join == 1, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Miter join" })
+                    IconBtn(Ic.JoinRound, { state.act { setStrokeJoin(t, 2) } }, active = join == 2, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Round join" })
+                    IconBtn(Ic.JoinBevel, { state.act { setStrokeJoin(t, 3) } }, active = join == 3, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Bevel join" })
                 }
             }
             val alignment = state.session.strokeAlignment(t)
             Labeled(tr("Stroke alignment", "تراز خط")) {
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    IconBtn(Ic.AlignCenter, { state.act { setStrokeAlignment(t, 0) } }, active = alignment == 0, size = 38.dp, modifier = Modifier.semantics { contentDescription = tr("Center stroke", "خط از مرکز") })
-                    IconBtn(Ic.AlignInside, { state.act { setStrokeAlignment(t, 1) } }, active = alignment == 1, size = 38.dp, modifier = Modifier.semantics { contentDescription = tr("Inside stroke", "خط داخل") })
-                    IconBtn(Ic.AlignOutside, { state.act { setStrokeAlignment(t, 2) } }, active = alignment == 2, size = 38.dp, modifier = Modifier.semantics { contentDescription = tr("Outside stroke", "خط بیرون") })
+                    IconBtn(Ic.AlignCenter, { state.act { setStrokeAlignment(t, 0) } }, active = alignment == 0, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Center stroke" })
+                    IconBtn(Ic.AlignInside, { state.act { setStrokeAlignment(t, 1) } }, active = alignment == 1, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Inside stroke" })
+                    IconBtn(Ic.AlignOutside, { state.act { setStrokeAlignment(t, 2) } }, active = alignment == 2, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Outside stroke" })
                 }
             }
             Labeled(tr("Miter limit", "حد اتصال"),) {
@@ -483,8 +483,8 @@ private fun AppearanceSection(state: EditorState, t: Target) {
                 NumberField(state.session.strokeDashOffset(t), { value -> state.act { setStrokeDashPattern(t, dashOn, dashOff, value) } }, Modifier.weight(1f), decimals = 1, label = tr("Offset", "آفست"))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconBtn(Ic.DashLine, { state.act { setStrokeDashPattern(t, 12.0, 8.0, 0.0) } }, active = dashOn > 0.0 && dashOff > 0.0, size = 38.dp, modifier = Modifier.semantics { contentDescription = tr("Dashed stroke", "خط‌چین") })
-                IconBtn(Ic.SolidLine, { state.act { setStrokeDashPattern(t, 0.0, 0.0, 0.0) } }, active = dashOn <= 0.0 || dashOff <= 0.0, size = 38.dp, modifier = Modifier.semantics { contentDescription = tr("Solid stroke", "خط پیوسته") })
+                IconBtn(Ic.DashLine, { state.act { setStrokeDashPattern(t, 12.0, 8.0, 0.0) } }, active = dashOn > 0.0 && dashOff > 0.0, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Dashed stroke" })
+                IconBtn(Ic.SolidLine, { state.act { setStrokeDashPattern(t, 0.0, 0.0, 0.0) } }, active = dashOn <= 0.0 || dashOff <= 0.0, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Solid stroke" })
             }
         }
     }
@@ -654,7 +654,7 @@ private fun ShapeSection(state: EditorState, t: Target?) {
                         size = 32.dp,
                         iconSize = 17.dp,
                         modifier = Modifier.semantics {
-                            contentDescription = if (linked) tr("Unlock corners", "بازکردن قفل گوشه‌ها") else tr("Link all corners", "قفل همه گوشه‌ها")
+                            contentDescription = if (linked) "Unlock corners" else "Link all corners"
                         },
                     )
                 }
