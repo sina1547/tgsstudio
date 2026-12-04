@@ -347,7 +347,7 @@ private fun AlignmentControls(state: EditorState) {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             IconBtn(Ic.AlignTop, { align(vertical = "top") }, enabled = count > if (toCanvas) 0 else 1, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align top" })
-            IconBtn(Ic.AlignCenter, { align(vertical = "middle") }, enabled = count > if (toCanvas) 0 else 1, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align vertical center" })
+            IconBtn(Ic.AlignVerticalCenter, { align(vertical = "middle") }, enabled = count > if (toCanvas) 0 else 1, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align vertical center" })
             IconBtn(Ic.AlignBottom, { align(vertical = "bottom") }, enabled = count > if (toCanvas) 0 else 1, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align bottom" })
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
