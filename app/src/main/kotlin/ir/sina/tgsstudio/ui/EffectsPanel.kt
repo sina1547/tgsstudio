@@ -786,7 +786,7 @@ fun EffectsPanel(state: EditorState) {
                         SmallButton(tr("Discard", "دور بینداز"), { discardPreview(state); editingEffectRef = null; showEffectSettings = false })
                         SmallButton(tr("Replay", "پخش دوباره"), { if (editingEffectRef != null) EffectEngine.effectSourceOf(state.session.index, editingEffectRef!!)?.let { startEditPreview(state, editingEffectRef!!, it, kind, params) } else startPreview(state, kind, params) })
                     } else {
-                        SmallButton(tr("Preview", "پیش‌نمایش"), { rememberRecent(kind); if (editingEffectRef != null) startEditPreview(state, editingEffectRef!!, kind, params) else startPreview(state, kind, params) }, ic = Ic.Play, enabled = selection.isNotEmpty())
+                        SmallButton(tr("Preview", "پیش‌نمایش"), { rememberRecent(kind); if (editingEffectRef != null) EffectEngine.effectSourceOf(state.session.index, editingEffectRef!!)?.let { startEditPreview(state, editingEffectRef!!, it, kind, params) } else startPreview(state, kind, params) }, ic = Ic.Play, enabled = selection.isNotEmpty())
                         SmallButton(tr("Apply", "اعمال"), {
                             val r = state.act { applyEffect(kind, params) }
                             if (r.applied > 0) rememberRecent(kind)
