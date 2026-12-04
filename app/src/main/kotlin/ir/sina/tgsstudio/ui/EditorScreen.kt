@@ -210,6 +210,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     var showCanvasSize by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var pendingSelectedLayer by remember { mutableStateOf<LayerRef?>(null) }
+    var pendingImportParent by remember { mutableStateOf<ir.sina.tgsstudio.editor.Target?>(null) }
     var pendingAnimationSettings by remember { mutableStateOf(AnimationExportSettings()) }
     var svgPathReplaceTarget by remember { mutableStateOf<ShapeRef?>(null) }
     var svgPathReplaceChoices by remember { mutableStateOf<List<SvgPathReplacementChoice>>(emptyList()) }
@@ -373,6 +374,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     }
 
     val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<android.net.Uri> ->
+        if (uris.isEmpty()) pendingImportParent = null
         if (uris.isNotEmpty()) exportScope.launch {
             var svgImported = 0
             var tgsImported = 0
@@ -400,7 +402,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                     when {
                         name.endsWith(".svg", true) || mime.contains("svg") -> {
                             val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream") }
-                            val result = state.act { addSvg(bytes.toString(Charsets.UTF_8)) }
+                            val result = state.act { addSvg(bytes.toString(Charsets.UTF_8), pendingImportParent) }
                             if (result == null || result.groups.isEmpty()) error("No supported vector paths in SVG")
                             svgImported++
                         }
@@ -480,6 +482,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             } else {
                 "$svgImported SVG, $imageImported image(s), $sequenceImported animated sequence(s), $videoImported video(s), $audioImported audio track(s), and $tgsImported TGS composition(s) imported; $failed failed" + failureDetails.firstOrNull()?.let { "\n" + it }.orEmpty()
             }
+            pendingImportParent = null
         }
     }
 
@@ -541,10 +544,21 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                         when (state.panel ?: PanelTab.TIMELINE) {
                             PanelTab.TIMELINE -> TimelinePanel(state)
                             PanelTab.EFFECTS -> EffectsPanel(state)
-                            PanelTab.LAYERS -> LayersPanel(state) { target ->
-                                svgPathReplaceTarget = target
-                                svgPathReplacePicker.launch(arrayOf("image/svg+xml", "image/svg", "application/xml", "text/xml", "*/*"))
-                            }
+                            PanelTab.LAYERS -> LayersPanel(
+                                state,
+                                onReplacePathFromSvg = { target ->
+                                    svgPathReplaceTarget = target
+                                    svgPathReplacePicker.launch(arrayOf("image/svg+xml", "image/svg", "application/xml", "text/xml", "*/*"))
+                                },
+                                onAddTextToTarget = { target ->
+                                    pendingImportParent = target
+                                    showText = true
+                                },
+                                onImportSvgToTarget = { target ->
+                                    pendingImportParent = target
+                                    showMediaChooser = true
+                                },
+                            )
                         }
                     }
                 }
@@ -718,7 +732,12 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         },
         onDismiss = { showCanvasSize = false },
     )
-    if (showText) TextDialog(state, { fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream")) }) { showText = false }
+    if (showText) TextDialog(
+        state = state,
+        onImportFont = { fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream")) },
+        onDismiss = { showText = false; pendingImportParent = null },
+        parent = pendingImportParent,
+    )
     if (showRename) NameDialog(tr("Project name", "نام پروژه"), state.projectName, { n -> state.projectName = n; store.rename(state.projectId, n); doc.name = n; showRename = false; state.changed() }, { showRename = false })
     if (showLeave) ConfirmDialog(
         tr("Unsaved changes", "تغییرات ذخیره‌نشده"), tr("Save your changes before leaving?", "قبل از خروج تغییرات ذخیره شود؟"), tr("Save", "ذخیره"),
