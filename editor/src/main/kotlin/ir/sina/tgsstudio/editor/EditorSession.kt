@@ -329,7 +329,40 @@ class EditorSession(val doc: LottieDocument) {
     fun endGesture() { history.commit(); touch() }
     fun cancelGesture() { history.cancel(); revalidate(); touch() }
 
-    private fun movable() = selection.filter { !isLocked(it.layer) }
+    /** A selected parent already carries its descendants; do not apply the same transform twice. */
+    private fun movable(): List<Target> {
+        val candidates = selection.filter { !isLocked(it.layer) }
+        fun layerDescendant(child: LayerRef, ancestor: LayerRef): Boolean {
+            if (child.scope != ancestor.scope || child == ancestor) return false
+            val ancestorId = index.layerRaw(ancestor)?.int("ind") ?: return false
+            var parentId = index.layerRaw(child)?.int("parent")
+            var depth = 0
+            while (parentId != null && depth++ < 64) {
+                if (parentId == ancestorId) return true
+                parentId = index.layerArray(child.scope)?.items
+                    ?.filterIsInstance<JsonObj>()
+                    ?.firstOrNull { it.int("ind") == parentId }
+                    ?.int("parent")
+            }
+            return false
+        }
+        fun covers(parent: Target, child: Target): Boolean {
+            if (parent == child) return false
+            if (parent.layer != child.layer && layerDescendant(child.layer, parent.layer)) return true
+            return when (parent) {
+                is LayerTarget -> parent.layer == child.layer
+                is ShapeTarget -> when (child) {
+                    is LayerTarget -> false
+                    is ShapeTarget -> parent.layer == child.layer &&
+                        child.ref.path.size > parent.ref.path.size &&
+                        child.ref.path.take(parent.ref.path.size) == parent.ref.path
+                }
+            }
+        }
+        return candidates.filter { candidate ->
+            candidates.none { other -> other != candidate && covers(other, candidate) }
+        }
+    }
 
     fun dragBy(dx: Double, dy: Double) { movable().forEach { TransformOps.translateDoc(index, it, frame, dx, dy) }; touch() }
     fun scaleBy(qx: Double, qy: Double, factor: Double) { movable().forEach { TransformOps.scaleAboutDoc(index, it, frame, qx, qy, factor) }; touch() }
