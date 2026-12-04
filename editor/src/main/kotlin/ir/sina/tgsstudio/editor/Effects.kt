@@ -2,7 +2,6 @@ package ir.sina.tgsstudio.editor
 
 import ir.sina.tgsstudio.document.DocIndex
 import ir.sina.tgsstudio.document.LayerRef
-import ir.sina.tgsstudio.document.ShapeRef
 import ir.sina.tgsstudio.document.LayerType
 import ir.sina.tgsstudio.document.ShapeKind
 import ir.sina.tgsstudio.document.json.JsonArr
@@ -239,8 +238,8 @@ object EffectEngine {
 
     private class Key(val frame: Double, val v: DoubleArray, val ease: Easing = easeInOut)
 
-    fun apply(s: EditorSession, targets: List<LayerTarget>, kind: EffectKind, p: EffectParams, pathRef: ShapeRef? = null): EffectResult {
-        if (kind == EffectKind.MOVE_ALONG_PATH) return applyAlongPath(s, targets, p, pathRef)
+    fun apply(s: EditorSession, targets: List<LayerTarget>, kind: EffectKind, p: EffectParams, pathTarget: ShapeTarget? = null): EffectResult {
+        if (kind == EffectKind.MOVE_ALONG_PATH) return applyAlongPath(s, targets, p, pathTarget)
         if (!kind.supported) return EffectResult(targets, setOf(EffectNote.BLUR_UNSUPPORTED), 0)
         if (targets.isEmpty()) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
         val notes = LinkedHashSet<EffectNote>()
@@ -290,8 +289,9 @@ object EffectEngine {
         return EffectResult(out, notes, applied)
     }
 
-    private fun applyAlongPath(s: EditorSession, targets: List<LayerTarget>, p: EffectParams, pathRef: ShapeRef?): EffectResult {
-        if (pathRef == null || targets.none { it.layer != pathRef.layer }) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
+    private fun applyAlongPath(s: EditorSession, targets: List<LayerTarget>, p: EffectParams, pathTarget: ShapeTarget?): EffectResult {
+        val pathRef = pathTarget?.ref ?: return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
+        if (targets.none { it.layer != pathRef.layer }) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
         val bezier = s.pathBezier(pathRef) ?: return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
         val segments = PathOps.segmentCount(bezier)
         if (segments < 1) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
