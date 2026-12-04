@@ -330,18 +330,18 @@ private fun AlignmentControls(state: EditorState) {
     Column(Modifier.fillMaxWidth().padding(top = 5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(tr("Align to canvas", "تراز نسبت به بوم"), color = StudioColors.TextMuted, fontSize = 10.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            IconBtn(Ic.AlignLeft, { state.act { alignSelection(horizontal = "left") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = tr("Align left", "تراز چپ") })
-            IconBtn(Ic.AlignCenter, { state.act { alignSelection(horizontal = "center") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = tr("Align horizontal center", "وسط‌چین افقی") })
-            IconBtn(Ic.AlignRight, { state.act { alignSelection(horizontal = "right") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = tr("Align right", "تراز راست") })
+            IconBtn(Ic.AlignLeft, { state.act { alignSelection(horizontal = "left") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align left" })
+            IconBtn(Ic.AlignCenter, { state.act { alignSelection(horizontal = "center") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align horizontal center" })
+            IconBtn(Ic.AlignRight, { state.act { alignSelection(horizontal = "right") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align right" })
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            IconBtn(Ic.AlignTop, { state.act { alignSelection(vertical = "top") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = tr("Align top", "تراز بالا") })
-            IconBtn(Ic.AlignCenter, { state.act { alignSelection(vertical = "middle") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = tr("Align vertical center", "وسط‌چین عمودی") })
-            IconBtn(Ic.AlignBottom, { state.act { alignSelection(vertical = "bottom") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = tr("Align bottom", "تراز پایین") })
+            IconBtn(Ic.AlignTop, { state.act { alignSelection(vertical = "top") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align top" })
+            IconBtn(Ic.AlignCenter, { state.act { alignSelection(vertical = "middle") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align vertical center" })
+            IconBtn(Ic.AlignBottom, { state.act { alignSelection(vertical = "bottom") } }, enabled = count > 0, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Align bottom" })
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            IconBtn(Ic.DistributeH, { state.act { distributeSelectionHorizontally() } }, enabled = count >= 3, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = tr("Distribute horizontally", "توزیع افقی") })
-            IconBtn(Ic.DistributeV, { state.act { distributeSelectionVertically() } }, enabled = count >= 3, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = tr("Distribute vertically", "توزیع عمودی") })
+            IconBtn(Ic.DistributeH, { state.act { distributeSelectionHorizontally() } }, enabled = count >= 3, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Distribute horizontally" })
+            IconBtn(Ic.DistributeV, { state.act { distributeSelectionVertically() } }, enabled = count >= 3, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Distribute vertically" })
         }
     }
 }
