@@ -20,6 +20,7 @@ enum class Ic {
     Select, Hand, Pen, Node, AddNode, DeleteNode, SmoothNode, CornerNode, Line, RoundedRect, Arc, Spiral, Rect, Ellipse, Star, Polygon, Text, Svg, Layers, Props, Timeline, Add,
     Close, Plus, Minus, Trash, Copy, Group, Ungroup, Up, Down, Check, Solo, Diamond, Folder, Shape, NullLayer, Precomp, Fit, Split,
     Chevron, ChevronDown, Settings, Info, Path, Key, Link, Draw, Eraser, Effects, Tools, Home, AudioWave, Video,
+    CapButt, CapRound, CapSquare, JoinMiter, JoinRound, JoinBevel, AlignCenter, AlignInside, AlignOutside, DashLine, SolidLine,
 }
 
 /** Icons are drawn on a 24-unit grid so the whole set shares one stroke style. */
@@ -114,6 +115,17 @@ private fun DrawScope.drawIcon(ic: Ic, c: Color, u: Float) {
         Ic.Tools -> { line(4f, 6f, 20f, 6f); line(4f, 12f, 20f, 12f); line(4f, 18f, 20f, 18f); circle(9f, 6f, 2f, true); circle(15f, 12f, 2f, true); circle(7f, 18f, 2f, true) }
         Ic.Home -> path({ m(3f, 11f); l(12f, 3f); l(21f, 11f); m(6f, 9f); l(6f, 20f); l(18f, 20f); l(18f, 9f); m(10f, 20f); l(10f, 14f); l(14f, 14f); l(14f, 20f) })
         Ic.AudioWave -> path({ m(2f, 12f); l(5f, 12f); l(7f, 7f); l(9f, 17f); l(12f, 4f); l(15f, 20f); l(17f, 9f); l(19f, 14f); l(22f, 14f) })
+        Ic.CapButt -> { line(4f, 12f, 20f, 12f); line(4f, 7f, 4f, 17f); line(20f, 7f, 20f, 17f) }
+        Ic.CapRound -> { line(4f, 12f, 20f, 12f); circle(4f, 12f, 5f); circle(20f, 12f, 5f) }
+        Ic.CapSquare -> { line(4f, 12f, 20f, 12f); rect(2f, 7f, 4f, 10f, true); rect(18f, 7f, 4f, 10f, true) }
+        Ic.JoinMiter -> path({ m(4f, 19f); l(12f, 5f); l(20f, 19f) })
+        Ic.JoinRound -> path({ m(4f, 19f); l(9f, 10f); cubic(11f, 7f, 13f, 7f, 15f, 10f); l(20f, 19f) })
+        Ic.JoinBevel -> path({ m(4f, 19f); l(9f, 10f); l(15f, 10f); l(20f, 19f) })
+        Ic.AlignCenter -> { rect(5f, 5f, 14f, 14f); line(2f, 12f, 22f, 12f) }
+        Ic.AlignInside -> { rect(5f, 5f, 14f, 14f); line(7f, 8f, 17f, 8f); line(7f, 12f, 17f, 12f); line(7f, 16f, 17f, 16f) }
+        Ic.AlignOutside -> { rect(5f, 5f, 14f, 14f); line(2f, 3f, 22f, 3f); line(2f, 21f, 22f, 21f) }
+        Ic.DashLine -> { line(2f, 12f, 6f, 12f); line(9f, 12f, 13f, 12f); line(16f, 12f, 22f, 12f) }
+        Ic.SolidLine -> line(2f, 12f, 22f, 12f)
         Ic.Video -> { rect(3f, 6f, 13f, 12f); path({ m(16f, 10f); l(21f, 7f); l(21f, 17f); l(16f, 14f) }) }
     }
 }
