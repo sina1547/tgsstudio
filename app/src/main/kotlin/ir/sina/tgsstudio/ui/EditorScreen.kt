@@ -211,6 +211,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     var menu by remember { mutableStateOf(false) }
     var pendingSelectedLayer by remember { mutableStateOf<LayerRef?>(null) }
     var pendingImportParent by remember { mutableStateOf<ir.sina.tgsstudio.editor.Target?>(null) }
+    var editingTextTarget by remember { mutableStateOf<ir.sina.tgsstudio.editor.ShapeTarget?>(null) }
     var pendingAnimationSettings by remember { mutableStateOf(AnimationExportSettings()) }
     var svgPathReplaceTarget by remember { mutableStateOf<ShapeRef?>(null) }
     var svgPathReplaceChoices by remember { mutableStateOf<List<SvgPathReplacementChoice>>(emptyList()) }
@@ -526,7 +527,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         Column(Modifier.fillMaxSize()) {
             if (!state.previewMode) Ltr { TopBar(state, { if (state.toolSettingsOpen) state.cancelToolSettings() else if (state.dirty) showLeave = true else onExit() }, ::save, { state.confirmToolSettings(); showExport = true }, { menu = true }, menu, { menu = false }, { state.confirmToolSettings(); state.previewMode = true }, { showRename = true }, { state.confirmToolSettings(); showCanvasSize = true }) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                CanvasArea(state, { showText = true }, { showMediaChooser = true })
+                CanvasArea(state, { pendingImportParent = null; editingTextTarget = null; showText = true }, { showMediaChooser = true })
 
                 state.message?.let { m ->
                     Text(m, color = Color.White, fontSize = 13.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp, start = 12.dp, end = 12.dp).clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelHigh).padding(horizontal = 14.dp, vertical = 8.dp))
@@ -552,6 +553,12 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                                 },
                                 onAddTextToTarget = { target ->
                                     pendingImportParent = target
+                                    editingTextTarget = null
+                                    showText = true
+                                },
+                                onEditText = { target ->
+                                    pendingImportParent = null
+                                    editingTextTarget = target
                                     showText = true
                                 },
                                 onImportSvgToTarget = { target ->
@@ -735,8 +742,9 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     if (showText) TextDialog(
         state = state,
         onImportFont = { fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream")) },
-        onDismiss = { showText = false; pendingImportParent = null },
+        onDismiss = { showText = false; pendingImportParent = null; editingTextTarget = null },
         parent = pendingImportParent,
+        editingTarget = editingTextTarget,
     )
     if (showRename) NameDialog(tr("Project name", "نام پروژه"), state.projectName, { n -> state.projectName = n; store.rename(state.projectId, n); doc.name = n; showRename = false; state.changed() }, { showRename = false })
     if (showLeave) ConfirmDialog(
