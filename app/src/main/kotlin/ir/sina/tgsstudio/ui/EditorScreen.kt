@@ -889,7 +889,7 @@ private fun ToolSettingsWindow(state: EditorState) {
                 Box(
                     Modifier.width(34.dp).height(34.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .pointerInput(Unit) {
+                        .pointerInput(maxLeft, maxTop, topInset) {
                             detectDragGestures { change, dragAmount ->
                                 change.consume()
                                 state.toolSettingsOffset = state.toolSettingsOffset.copy(
@@ -899,7 +899,7 @@ private fun ToolSettingsWindow(state: EditorState) {
                             }
                         },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Ic.Tools, StudioColors.Accent, 20.dp) }
+                ) { Text("⋮⋮", color = StudioColors.Accent, fontSize = 17.sp) }
                 Text(
                     tr("Tool settings", "تنظیمات ابزار") + " · " + toolName,
                     color = StudioColors.TextPrimary,
