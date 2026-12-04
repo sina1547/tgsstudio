@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -327,6 +328,173 @@ fun CanvasSizeDialog(
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "انصراف"), color = StudioColors.TextMuted) } },
+    )
+}
+
+
+/** One place for composition size, workspace mode, guides and composition background. */
+@Composable
+fun CanvasWorkspaceDialog(
+    currentWidth: Int,
+    currentHeight: Int,
+    showGrid: Boolean,
+    showRulers: Boolean,
+    snapToGrid: Boolean,
+    gridSpacing: Float,
+    backgroundHex: String?,
+    workspace: Workspace,
+    onApply: (Int, Int, Boolean, Boolean, Boolean, Float, String?, Workspace) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var widthText by remember(currentWidth, currentHeight) { mutableStateOf(currentWidth.toString()) }
+    var heightText by remember(currentWidth, currentHeight) { mutableStateOf(currentHeight.toString()) }
+    var lockRatio by remember { mutableStateOf(false) }
+    var grid by remember(showGrid) { mutableStateOf(showGrid) }
+    var rulers by remember(showRulers) { mutableStateOf(showRulers) }
+    var snap by remember(snapToGrid) { mutableStateOf(snapToGrid) }
+    var spacingText by remember(gridSpacing) { mutableStateOf(gridSpacing.toInt().toString()) }
+    var selectedWorkspace by remember(workspace) { mutableStateOf(workspace) }
+    var backgroundChoice by remember(backgroundHex) {
+        mutableStateOf(backgroundHex?.removePrefix("#")?.uppercase() ?: "TRANSPARENT")
+    }
+    var customBackground by remember(backgroundHex) {
+        mutableStateOf(backgroundHex?.removePrefix("#")?.uppercase() ?: "FFFFFF")
+    }
+    val ratio = currentWidth.toDouble() / currentHeight.coerceAtLeast(1)
+    val width = normalizeNumber(widthText).toIntOrNull()
+    val height = normalizeNumber(heightText).toIntOrNull()
+    val spacing = normalizeNumber(spacingText).toFloatOrNull()
+    val bg = when (backgroundChoice) {
+        "TRANSPARENT" -> null
+        "CUSTOM" -> normalizeNumber(customBackground).removePrefix("#").uppercase()
+        else -> backgroundChoice
+    }
+    val valid = width != null && height != null && width in 1..8192 && height in 1..8192 &&
+        spacing != null && spacing in 5f..500f &&
+        (bg == null || bg.matches(Regex("^[0-9A-F]{6}$")))
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudioColors.Panel,
+        title = { DialogTitle(tr("Canvas & workspace", "محیط کار و بوم")) },
+        text = {
+            Column(
+                Modifier.heightIn(max = 470.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Text(tr("Canvas dimensions", "ابعاد بوم"), color = StudioColors.TextPrimary, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = widthText,
+                        onValueChange = { input ->
+                            widthText = normalizeNumber(input).filter { it.isDigit() }.take(4)
+                            val parsed = widthText.toIntOrNull()
+                            if (lockRatio && parsed != null && ratio.isFinite()) {
+                                heightText = (parsed / ratio).toInt().coerceIn(1, 8192).toString()
+                            }
+                        },
+                        label = { Text(tr("Width", "عرض")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = heightText,
+                        onValueChange = { input ->
+                            heightText = normalizeNumber(input).filter { it.isDigit() }.take(4)
+                            val parsed = heightText.toIntOrNull()
+                            if (lockRatio && parsed != null && ratio.isFinite()) {
+                                widthText = (parsed * ratio).toInt().coerceIn(1, 8192).toString()
+                            }
+                        },
+                        label = { Text(tr("Height", "ارتفاع")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = lockRatio, onCheckedChange = { lockRatio = it })
+                    Text(tr("Lock aspect ratio", "قفل نسبت تصویر"), color = StudioColors.TextPrimary, fontSize = 12.sp)
+                }
+                Text(tr("Workspace", "محیط کاری"), color = StudioColors.TextPrimary, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(
+                        Workspace.DESIGN to tr("Design", "طراحی"),
+                        Workspace.ANIMATION to tr("Animation", "انیمیشن"),
+                        Workspace.ADVANCED to tr("Advanced", "پیشرفته"),
+                    ).forEach { (value, label) ->
+                        TextButton(onClick = { selectedWorkspace = value }) {
+                            Text(label, color = if (selectedWorkspace == value) StudioColors.Accent else StudioColors.TextMuted, fontSize = 11.sp)
+                        }
+                    }
+                }
+                Text(tr("Canvas guides", "راهنماهای بوم"), color = StudioColors.TextPrimary, fontSize = 13.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = grid, onCheckedChange = { grid = it })
+                    Text(tr("Grid", "شبکه"), color = StudioColors.TextPrimary, fontSize = 12.sp)
+                    Checkbox(checked = rulers, onCheckedChange = { rulers = it })
+                    Text(tr("Rulers", "خط‌کش"), color = StudioColors.TextPrimary, fontSize = 12.sp)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = snap, onCheckedChange = { snap = it })
+                    Text(tr("Snap to grid", "چسبیدن به شبکه"), color = StudioColors.TextPrimary, fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = spacingText,
+                        onValueChange = { spacingText = normalizeNumber(it).filter(Char::isDigit).take(3) },
+                        label = { Text(tr("Grid px", "فاصله شبکه")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Text(tr("Composition background", "پس‌زمینه کامپوزیشن"), color = StudioColors.TextPrimary, fontSize = 13.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    listOf(
+                        "TRANSPARENT" to tr("Transparent", "شفاف"),
+                        "000000" to tr("Black", "مشکی"),
+                        "FFFFFF" to tr("White", "سفید"),
+                        "808080" to tr("Gray", "خاکستری"),
+                        "00CFA8" to tr("Turquoise", "فیروزه‌ای"),
+                    ).chunked(3).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            row.forEach { (value, label) ->
+                                TextButton(onClick = { backgroundChoice = value }) {
+                                    Text(label, color = if (backgroundChoice == value) StudioColors.Accent else StudioColors.TextMuted, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = customBackground,
+                    onValueChange = {
+                        customBackground = it.filter { ch -> ch.isDigit() || ch.lowercaseChar() in 'a'..'f' }.take(6).uppercase()
+                        backgroundChoice = "CUSTOM"
+                    },
+                    label = { Text(tr("Custom HEX (RRGGBB)", "رنگ سفارشی HEX")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (!valid) {
+                    Text(
+                        tr("Check dimensions (1–8192), grid spacing (5–500) and HEX color (6 digits).", "ابعاد، فاصله شبکه یا کد رنگ HEX را بررسی کنید."),
+                        color = StudioColors.Danger,
+                        fontSize = 11.sp,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = valid,
+                onClick = {
+                    if (width != null && height != null && spacing != null) {
+                        onApply(width, height, grid, rulers, snap, spacing, bg, selectedWorkspace)
+                    }
+                },
+            ) { Text(tr("Apply", "اعمال"), color = StudioColors.Accent) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(tr("Cancel", "انصراف"), color = StudioColors.TextMuted) }
+        },
     )
 }
 
