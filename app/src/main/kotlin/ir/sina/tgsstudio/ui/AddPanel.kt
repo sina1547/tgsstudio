@@ -47,7 +47,7 @@ private fun AddTile(ic: Ic, label: String, onClick: () -> Unit, modifier: Modifi
 fun AddPanel(state: EditorState, onPickSvg: () -> Unit, onText: () -> Unit) {
     val w = state.session.doc.width / 2.0; val h = state.session.doc.height / 2.0
     val selectLayersHint = tr("Select one or more layers first.", "ابتدا یک یا چند لایه را انتخاب کنید.")
-    fun add(block: ir.sina.tgsstudio.editor.EditorSession.() -> Unit) { state.act(block); state.tool = Tool.SELECT; state.updatePanel(PanelTab.PROPERTIES) }
+    fun add(block: ir.sina.tgsstudio.editor.EditorSession.() -> Unit) { state.act(block); state.tool = Tool.SELECT;  }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Ic.Add, StudioColors.Accent, 20.dp)
@@ -76,7 +76,7 @@ fun AddPanel(state: EditorState, onPickSvg: () -> Unit, onText: () -> Unit) {
                 else state.message = selectLayersHint
             }, Modifier.weight(1f))
             AddTile(Ic.Group, tr("Empty Group", "گروه خالی"), {
-                state.act { addEmptyGroup(w, h) }; state.updatePanel(PanelTab.PROPERTIES)
+                state.act { addEmptyGroup(w, h) }; 
             }, Modifier.weight(1f))
             AddTile(Ic.NullLayer, tr("Null", "لایهٔ Null"), {
                 state.act { edit("Add null") { val l = Creator.nullLayer(doc, doc.root.arr("layers"), "Null"); Creator.insertLayer(doc, null, l) } }
@@ -145,7 +145,7 @@ fun TextDialog(state: EditorState, onImportFont: () -> Unit, onDismiss: () -> Un
                         if (lines.paths.isEmpty()) null else state.act { addCenterlineText(lines, scale, color, text.lineSequence().first().take(24)) }
                     }
                     if (added == null) error = noText
-                    else { state.updatePanel(PanelTab.PROPERTIES); onDismiss() }
+                    else { ; onDismiss() }
                 }
             }) { Text(tr("Add", "افزودن"), color = StudioColors.Accent) }
         },
