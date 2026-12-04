@@ -1407,6 +1407,12 @@ class EditorSession(val doc: LottieDocument) {
         val array = index.shapeArray(target.ref) ?: return false
         val slot = target.ref.path.lastOrNull() ?: return false
         if (slot !in array.items.indices) return false
+        val oldTransform = current.arr("it")?.items?.filterIsInstance<JsonObj>()?.lastOrNull { it.string("ty") == "tr" }
+        val newItems = group.arr("it")
+        val newTransformIndex = newItems?.items?.indexOfLast { (it as? JsonObj)?.string("ty") == "tr" } ?: -1
+        if (oldTransform != null && newTransformIndex >= 0) {
+            newItems!!.items[newTransformIndex] = oldTransform.deepCopy()
+        }
         edit("Edit text") { array.items[slot] = group }
         select(listOf(target))
         return true
