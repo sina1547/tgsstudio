@@ -78,26 +78,63 @@ fun propLabel(key: String, owner: String? = null): String = when {
 
 @Composable
 fun PropertiesPanel(state: EditorState) {
-    val tick = state.tick
-    val sel = state.session.selection
-    val target = sel.firstOrNull()
-    val maskTarget = sel.filterIsInstance<LayerTarget>().firstOrNull() ?: target?.let { LayerTarget(it.layer) }
-    var activeSection by rememberSaveable { mutableStateOf("transform") }
-    var showPathTools by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Ic.Props, StudioColors.Accent, 20.dp)
             Text(tr("Properties", "ویژگی‌ها"), color = StudioColors.TextPrimary, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 8.dp))
-            if (sel.size > 1) Text(tr("${sel.size} selected · first layer", "${sel.size} انتخاب · ویرایش مورد اول"), color = StudioColors.TextMuted, fontSize = 11.sp)
         }
-        // The precision touch surface belongs to the lower Properties dock, never over the canvas.
+        // The precision path touch surface intentionally remains docked below the canvas.
         if (state.tool in PATH_TOUCHPAD_TOOLS) {
             PathTouchpad(state, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp))
         }
-        if (target == null) {
-            Text(tr("Select an element on the canvas or in Layers.", "یک عنصر را روی بوم یا در لایه‌ها انتخاب کنید."), color = StudioColors.TextMuted, modifier = Modifier.padding(vertical = 16.dp))
-            return@Column
+        Text(
+            tr("Editing controls are available in the floating Tool Settings window.", "کنترل‌های ویرایش در پنجره شناور تنظیمات ابزار قرار دارند."),
+            color = StudioColors.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 10.dp),
+        )
+    }
+}
+
+@Composable
+fun ToolWindowProperties(state: EditorState) {
+    val sel = state.session.selection
+    val target = sel.firstOrNull() ?: return
+    val maskTarget = sel.filterIsInstance<LayerTarget>().firstOrNull() ?: target.let { LayerTarget(it.layer) }
+    var activeSection by rememberSaveable { mutableStateOf("transform") }
+    val sections = listOf(
+        "transform" to tr("Transform", "تبدیل"),
+        "appearance" to tr("Appearance", "ظاهر"),
+        "shape" to tr("Shape", "شکل"),
+        "blend" to tr("Blend", "حالت ترکیب"),
+        "path" to tr("Path", "مسیر"),
+        "animation" to tr("Animation", "انیمیشن"),
+        "effects" to tr("Effects", "افکت"),
+    )
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        sections.forEach { (key, label) -> SmallButton(label, { activeSection = key }, primary = activeSection == key) }
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        when (activeSection) {
+            "transform" -> {
+                TransformSection(state, target)
+                if (target is LayerTarget) LayerTimingSection(state, target)
+            }
+            "appearance" -> AppearanceSection(state, target)
+            "shape" -> { ShapeSection(state, target); TrimSection(state, target) }
+            "blend" -> if (target is LayerTarget) BlendModeSection(state, target)
+                else Text(tr("Select a layer to change its blending mode.", "برای تغییر حالت ترکیب، یک لایه انتخاب کنید."), color = StudioColors.TextMuted, fontSize = 12.sp)
+            "path" -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                PathSection(state, target)
+                maskTarget.let { MaskSection(state, it) }
+                maskTarget.let { TrackMatteSection(state, it) }
+            }
+            "animation" -> AnimationSection(state, target)
+            "effects" -> EffectsSection(state, target)
         }
+    }
+}
         val sections = listOf(
             "transform" to tr("Transform", "تبدیل"),
             "appearance" to tr("Appearance", "ظاهر"),
@@ -286,7 +323,7 @@ private fun BlendModeSection(state: EditorState, target: LayerTarget) {
 private fun LayerTimingSection(state: EditorState, target: LayerTarget) {
     val timing = state.session.layerTiming(target.layer) ?: return
     Section(tr("Layer timing", "زمان‌بندی لایه"), defaultOpen = false) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             NumberField(timing.inPoint, { state.act { setLayerTiming(target.layer, timing.copy(inPoint = it)) } }, Modifier.weight(1f), decimals = 0, label = "In")
             NumberField(timing.outPoint, { state.act { setLayerTiming(target.layer, timing.copy(outPoint = it)) } }, Modifier.weight(1f), decimals = 0, label = "Out")
         }
@@ -315,7 +352,7 @@ private fun TransformSection(state: EditorState, t: Target) {
             NumberField(v.x, { state.act { setPosition(t, it, v.y) } }, Modifier.weight(1f), label = "X")
             NumberField(v.y, { state.act { setPosition(t, v.x, it) } }, Modifier.weight(1f), label = "Y")
         }
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             NumberField(box?.width ?: 0.0, { nw ->
                 val b = box ?: return@NumberField
                 if (b.width > 0.01) { val f = nw / b.width; if (linked) state.act { scaleBy(b.centerX, b.centerY, f) } else state.act { setScale(t, v.scaleX * f, v.scaleY) } }
@@ -326,14 +363,14 @@ private fun TransformSection(state: EditorState, t: Target) {
             }, Modifier.weight(1f), label = "H")
             IconBtn(if (linked) Ic.Lock else Ic.Unlock, { linked = !linked }, size = 38.dp, iconSize = 18.dp)
         }
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             NumberField(v.scaleX, { state.act { setScale(t, it, if (linked) it else v.scaleY) } }, Modifier.weight(1f), label = "Sx", suffix = "%")
             NumberField(v.scaleY, { state.act { setScale(t, if (linked) it else v.scaleX, it) } }, Modifier.weight(1f), label = "Sy", suffix = "%")
         }
         Labeled(tr("Rotation", "چرخش")) {
             StepperField(v.rotation, { state.act { setRotation(t, it) } }, Modifier.fillMaxWidth(), decimals = 1, suffix = "°", step = 1.0, min = -360.0, max = 360.0)
         }
-        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             NumberField(v.anchorX, { state.act { setAnchor(t, it, v.anchorY) } }, Modifier.weight(1f), label = "Ax")
             NumberField(v.anchorY, { state.act { setAnchor(t, v.anchorX, it) } }, Modifier.weight(1f), label = "Ay")
         }
@@ -658,7 +695,7 @@ private fun ShapeSection(state: EditorState, t: Target?) {
             for (e in entries.filterNot { it === rectangleRadius }) {
                 val vals = state.session.valueAt(e) ?: continue
                 Labeled("${propLabel(e.key)}  ·  ${e.owner}") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         vals.forEachIndexed { i, d ->
                             if (i < 2 || e.kind == PropKind.NUMBER) NumberField(d, { nv ->
                                 val copy = vals.copyOf(); copy[i] = nv
