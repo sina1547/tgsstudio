@@ -1313,14 +1313,33 @@ class EditorSession(val doc: LottieDocument) {
     }
 
     /** Adds text as hand-drawn centerline strokes ([lines] extracted from a rendered mask by [Skeleton]). */
-    fun addCenterlineText(lines: Centerline, scale: Double, color: Rgba, name: String = "Text", parent: Target? = null): LayerTarget? {
+    private fun tagEditableText(group: JsonObj, sourceText: String?, fontSize: Double, lineSpacing: Double, fontPath: String?, bold: Boolean, italic: Boolean) {
+        if (sourceText.isNullOrEmpty()) return
+        group.putString("sinaText", sourceText)
+        group.putDouble("sinaTextSize", fontSize)
+        group.putDouble("sinaTextLeading", lineSpacing)
+        group.putString("sinaTextFont", fontPath.orEmpty())
+        group.putInt("sinaTextBold", if (bold) 1 else 0)
+        group.putInt("sinaTextItalic", if (italic) 1 else 0)
+    }
+
+    fun addCenterlineText(
+        lines: Centerline, scale: Double, color: Rgba, name: String = "Text", parent: Target? = null,
+        sourceText: String? = null, fontSize: Double = 220.0, lineSpacing: Double = 1.0,
+        fontPath: String? = null, bold: Boolean = false, italic: Boolean = false,
+    ): LayerTarget? {
         val (g, _) = CenterlineShape.group(lines, scale, color, name) ?: return null
+        tagEditableText(g, sourceText, fontSize, lineSpacing, fontPath, bold, italic)
         return if (parent == null) addLayer(name, doc.width / 2.0, doc.height / 2.0, color, g)
         else insertGroupsAtTarget(name, listOf(g), parent)
     }
 
-    /** Adds imported/system font glyphs as filled, editable vector contours. */
-    fun addOutlinedText(contours: List<Bezier>, scale: Double, color: Rgba, name: String = "Text", parent: Target? = null): LayerTarget? {
+    /** Adds imported/system font glyphs as filled vector contours with persistent editable source text. */
+    fun addOutlinedText(
+        contours: List<Bezier>, scale: Double, color: Rgba, name: String = "Text", parent: Target? = null,
+        sourceText: String? = null, fontSize: Double = 220.0, lineSpacing: Double = 1.0,
+        fontPath: String? = null, bold: Boolean = false, italic: Boolean = false,
+    ): LayerTarget? {
         if (contours.isEmpty()) return null
         var minX = Double.MAX_VALUE; var minY = Double.MAX_VALUE
         var maxX = -Double.MAX_VALUE; var maxY = -Double.MAX_VALUE
@@ -1339,8 +1358,32 @@ class EditorSession(val doc: LottieDocument) {
             Creator.pathItem(Bezier(true, vertices, DoubleArray(vertices.size), DoubleArray(vertices.size)), "Glyph contour ${index + 1}")
         } + Creator.fill(color)
         val group = Creator.group(name, *items.toTypedArray())
+        tagEditableText(group, sourceText, fontSize, lineSpacing, fontPath, bold, italic)
         return if (parent == null) addLayer(name, doc.width / 2.0, doc.height / 2.0, color, group)
         else insertGroupsAtTarget(name, listOf(group), parent)
+    }
+
+    /** Replace one editable text group while retaining its location in the layer/group tree. */
+    fun replaceEditableText(target: ShapeTarget, group: JsonObj): Boolean {
+        val current = index.shapeRaw(target.ref) ?: return false
+        if (current.string("sinaText").isNullOrBlank()) return false
+        val array = index.shapeArray(target.ref) ?: return false
+        val slot = target.ref.path.lastOrNull() ?: return false
+        if (slot !in array.items.indices) return false
+        edit("Edit text") { array.items[slot] = group }
+        select(listOf(target))
+        return true
+    }
+
+    /** Keep the generated vector paths and discard the source-text editing metadata. */
+    fun convertEditableTextToShapes(target: ShapeTarget): Boolean {
+        val raw = index.shapeRaw(target.ref) ?: return false
+        if (raw.string("sinaText").isNullOrBlank()) return false
+        edit("Convert text to shapes") {
+            listOf("sinaText", "sinaTextSize", "sinaTextLeading", "sinaTextFont", "sinaTextBold", "sinaTextItalic")
+                .forEach { raw.fields.remove(it) }
+        }
+        return true
     }
 
     // ---- path (node) editing -----------------------------------------------------------------------
