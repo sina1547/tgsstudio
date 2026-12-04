@@ -36,7 +36,7 @@ object Creator {
 
     fun stroke(c: Rgba, width: Double): JsonObj = obj(
         "ty" to str("st"), "c" to staticProp(c.r, c.g, c.b, c.a), "o" to staticProp(100.0), "w" to staticProp(width),
-        "lc" to int(2), "lj" to int(2), "ml" to int(4), "nm" to str("Stroke 1"),
+        "lc" to int(2), "lj" to int(2), "al" to int(0), "ml" to int(4), "nm" to str("Stroke 1"),
     )
 
     fun rectItem(w: Double, h: Double, roundness: Double = 0.0): JsonObj = obj(
