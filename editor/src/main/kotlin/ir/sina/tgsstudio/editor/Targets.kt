@@ -228,6 +228,7 @@ object StyleOps {
 
     fun strokeCap(idx: DocIndex, t: Target): Int = firstOf(idx, t, ShapeKind.STROKE)?.int("lc") ?: 2
     fun strokeJoin(idx: DocIndex, t: Target): Int = firstOf(idx, t, ShapeKind.STROKE)?.int("lj") ?: 2
+    fun strokeAlignment(idx: DocIndex, t: Target): Int = firstOf(idx, t, ShapeKind.STROKE)?.int("al")?.coerceIn(0, 2) ?: 0
     fun strokeMiterLimit(idx: DocIndex, t: Target): Double = firstOf(idx, t, ShapeKind.STROKE)?.double("ml") ?: 4.0
     fun strokeDashPattern(idx: DocIndex, t: Target, frame: Double): List<Double> =
         firstOf(idx, t, ShapeKind.STROKE)?.arr("d")?.items.orEmpty()
@@ -241,6 +242,7 @@ object StyleOps {
 
     fun setStrokeCap(item: JsonObj, cap: Int) { item.putInt("lc", cap.coerceIn(1, 3)) }
     fun setStrokeJoin(item: JsonObj, join: Int) { item.putInt("lj", join.coerceIn(1, 3)) }
+    fun setStrokeAlignment(item: JsonObj, alignment: Int) { item.putInt("al", alignment.coerceIn(0, 2)) }
     fun setStrokeMiterLimit(item: JsonObj, limit: Double) { item.putDouble("ml", limit.coerceIn(1.0, 100.0)) }
     fun setStrokeDashPattern(item: JsonObj, on: Double, off: Double, offset: Double) {
         if (!on.isFinite() || !off.isFinite() || on <= 0.0 || off <= 0.0) {
