@@ -352,6 +352,7 @@ private fun EffectMotionPreview(effect: EffectKind, rasterMode: RasterExtrudeMod
                 }
             }
             EffectKind.DRAW_ON, EffectKind.DRAW_OFF, EffectKind.GLOW, EffectKind.BLUR -> Unit
+            else -> Unit
         }
         // Projected 3D flips can produce negative or zero scale; draw a positive, thin silhouette at edge-on poses.
         val w = 30f * scale * maxOf(0.08f, abs(scaleX))
