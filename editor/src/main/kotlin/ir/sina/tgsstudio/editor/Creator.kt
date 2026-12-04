@@ -104,7 +104,7 @@ object Creator {
         val root = obj(
             "tgs" to int(1), "v" to str("5.5.2"), "fr" to jn(fps), "ip" to int(0), "op" to jn(fps * 3.0),
             "w" to int(w), "h" to int(h), "nm" to str(name), "ddd" to int(0),
-            "assets" to JsonArr(), "layers" to JsonArr(),
+            "assets" to JsonArr(), "comps" to JsonArr(), "layers" to JsonArr(),
         )
         if (background != "transparent" && background.matches(Regex("^#[0-9A-Fa-f]{6}$"))) {
             root.putString("bg", background.removePrefix("#").uppercase())

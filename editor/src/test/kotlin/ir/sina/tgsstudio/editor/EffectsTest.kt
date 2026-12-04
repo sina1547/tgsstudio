@@ -209,11 +209,24 @@ class EffectsTest {
     @Test fun glowAddsTranslucentHaloLayersBelowTheShape() {
         val (s, _) = session(); val r = apply(s, EffectKind.GLOW, EffectParams(0.0, 60.0, 100.0, loop = true))
         assertTrue(EffectNote.GLOW_ADDS_LAYERS in r.notes)
-        assertEquals(listOf("box", "Fx: Glow Inner", "Fx: Glow Outer"), s.doc.layers.map { it.name })
-        near(12.0, s.strokeWidth(LayerTarget(LayerRef(null, 1)))!!); near(26.0, s.strokeWidth(LayerTarget(LayerRef(null, 2)))!!)
+        assertEquals(listOf("box", "Fx: Glow Controller", "Fx: Glow Inner", "Fx: Glow Outer"), s.doc.layers.map { it.name })
+        val controller = nullsOf(s).single()
+        assertEquals(controller, ParentOps.parentOf(s.index, s.box()), "the source and halo copies share one controller")
+        near(12.0, s.strokeWidth(LayerTarget(LayerRef(null, 2)))!!); near(26.0, s.strokeWidth(LayerTarget(LayerRef(null, 3)))!!)
         near(1.0, s.alpha(0.0), 1e-6)                                            // the shape itself is untouched
         val inner = s.scene(30.0).layers.first { it.name == "Fx: Glow Inner" }.opacity; assertTrue(inner < 0.6, "pulses down mid-cycle: $inner")
         clean(s)
+    }
+
+    @Test fun glowControllerCanBeRemovedWithoutLeavingGeneratedLayers() {
+        val (s, _) = session()
+        val original = s.world("box", 0.0)
+        apply(s, EffectKind.GLOW, EffectParams(0.0, 60.0, 100.0, loop = true))
+        val controller = nullsOf(s).single()
+        assertTrue(s.removeEffectNull(controller))
+        assertEquals(listOf("box"), s.doc.layers.map { it.name })
+        same(original, s.world("box", 0.0), 1e-6)
+        assertTrue(nullsOf(s).isEmpty())
     }
 
     @Test fun blurIsRefusedBecauseTgsForbidsLayerEffects() {

@@ -16,6 +16,24 @@ class ExportTest {
         assertEquals(emptyList(), Validator.validate(s.doc))
     }
 
+    @Test fun newlyCreatedShapesExportAsValidTelegramTgs() {
+        val session = EditorSession(Creator.blankDocument("created shapes"))
+        session.addRect(180.0, 180.0, 120.0, 90.0)
+        session.addEllipse(330.0, 330.0, 80.0, 80.0)
+
+        val bytes = Exporter.tgs(session.doc)
+        assertTrue(TgsCodec.isGzip(bytes), "TGS must be a gzip stream")
+        val decoded = TgsCodec.read(bytes)
+        assertNotNull(decoded.root.arr("comps"), "TGS must carry the standard comps collection")
+        assertEquals(emptyList(), Validator.validate(decoded, asExported = false))
+    }
+
+    @Test fun invalidTelegramCompositionCannotBeExportedAsTgs() {
+        val doc = Creator.blankDocument("not sticker sized", width = 800, height = 800)
+        val error = assertFailsWith<IllegalArgumentException> { Exporter.tgs(doc) }
+        assertTrue(error.message.orEmpty().contains("canvas_size"))
+    }
+
     @Test fun reportsTelegramLimits() {
         val d = Creator.blankDocument("x")
         d.root.putInt("w", 800); d.root.putInt("op", 400); d.root.putInt("fr", 24)
@@ -61,6 +79,7 @@ class ExportTest {
 
         val tgsDoc = TgsCodec.read(Exporter.tgsLayer(session.doc, selected))
         assertEquals(1, tgsDoc.layers.size)
+        assertEquals(emptyList(), Validator.validate(tgsDoc, asExported = false))
 
         val svg = Exporter.svgLayerFrame(session.doc, 0.0, selected)
         assertTrue(svg.startsWith("<svg"))

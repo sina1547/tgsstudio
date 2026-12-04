@@ -262,7 +262,7 @@ object EffectEngine {
                 }
                 EffectWork.OPACITY -> { opacity(s, ref, kind, targetParams, timeline); true }
                 EffectWork.TRIM -> trim(s, ref, kind, timeline, notes)
-                EffectWork.GLOW -> glow(s, ref, targetParams, timeline, notes).also { if (it) inserted = 2 }
+                EffectWork.GLOW -> glow(s, ref, targetParams, timeline, notes).also { if (it) inserted = 3 }
                 EffectWork.FAKE_3D -> {
                     val hasShapeInterior = s.index.layer(ref)?.type == LayerType.SHAPE && Targets.styleItems(s.index, LayerTarget(ref)).any { it.string("ty") == "fl" || it.string("ty") == "gf" }
                     inserted = fake3d(s, ref, targetParams, timeline, notes)
@@ -538,7 +538,7 @@ object EffectEngine {
         return ok
     }
 
-    /** Glow = translucent, thicker, stroked copies of the layer beneath it (adds two layers). Follows the layer because it copies its transform. */
+    /** Glow = translucent, thicker, stroked copies nested under one effect controller. Follows the layer because it copies its transform. */
     private fun glow(s: EditorSession, ref: LayerRef, p: EffectParams, tl: Timeline, notes: MutableSet<EffectNote>): Boolean {
         val layer = s.index.layer(ref) ?: return false
         if (layer.type != LayerType.SHAPE) { notes += EffectNote.NOT_A_SHAPE_LAYER; return false }
@@ -547,12 +547,25 @@ object EffectEngine {
         val str = (p.strength / 100.0).coerceIn(0.1, 3.0)
         val color = StyleOps.fillColor(s.index, LayerTarget(ref), s.frame) ?: StyleOps.strokeColor(s.index, LayerTarget(ref), s.frame) ?: Rgba(1.0, 1.0, 1.0, 1.0)
         val src = layer.raw
+        val oldParent = src.int("parent")
+        // A single identity controller owns the original artwork and both generated halo copies.
+        // The Layers panel can therefore present Glow as one effect group instead of three peers.
+        val controller = Creator.nullLayer(s.doc, arr, "${FX_PREFIX}Glow Controller")
+        val controllerId = controller.int("ind") ?: return false
+        if (oldParent != null) controller.putInt("parent", oldParent)
+        arr.items.add(ref.index + 1, controller)
+        val controllerRef = LayerRef(ref.scope, ref.index + 1)
+        if (ParentOps.setParent(s.index, listOf(ref), controllerRef, tl.start, keepPosition = true).linked != 1) {
+            arr.items.removeAt(ref.index + 1)
+            return false
+        }
         // the tighter halo sits right under the shape, the wide faint one below it
         val copies = listOf(Triple(12.0 * str, 26.0, "Inner"), Triple(26.0 * str, 12.0, "Outer"))
-        var at = ref.index + 1
+        var at = ref.index + 2
         for ((width, opacityPct, label) in copies) {
             val g = src.deepCopy() as JsonObj
             g.putInt("ind", Creator.nextIndex(arr)); g.remove("td"); g.remove("tt")
+            g.putInt("parent", controllerId)
             g.putString("nm", "${FX_PREFIX}Glow $label")
             if (p.effectBlendMode in 0..15) g.putInt("bm", p.effectBlendMode)
             for (group in TrimOps.groupsOfLayer(g)) {
@@ -567,7 +580,7 @@ object EffectEngine {
         }
         if (p.loop) {
             for (k in 0 until copies.size) {
-                val raw = arr.items[ref.index + 1 + k] as JsonObj
+                val raw = arr.items[ref.index + 2 + k] as JsonObj
                 val ks = raw.obj("ks") ?: continue
                 val o = ks.obj("o") ?: staticProp(100.0).also { ks["o"] = it }
                 composeOpacity(o, cycleWindows(tl).flatMap { (t0, duration) -> listOf(t0 to 1.0, (t0 + duration / 2) to 0.4, (t0 + duration) to 1.0) }.distinctBy { it.first }, easeInOut)
@@ -870,6 +883,33 @@ object EffectEngine {
     fun removeEffectNull(s: EditorSession, nullRef: LayerRef): Boolean {
         val layer = s.index.layer(nullRef) ?: return false
         if (layer.type != LayerType.NULL || !layer.name.startsWith(FX_PREFIX)) return false
+
+        if (layer.name == "${FX_PREFIX}Glow Controller") {
+            val scope = nullRef.scope
+            val arr = s.index.layerArray(scope) ?: return false
+            val controllerId = layer.raw.int("ind") ?: return false
+            val children = ParentOps.childrenOf(s.index, nullRef)
+            val source = children.firstOrNull { child ->
+                val childLayer = s.index.layer(child)
+                childLayer != null && !childLayer.name.startsWith(FX_PREFIX)
+            } ?: return false
+            val sourceId = s.index.layer(source)?.raw?.int("ind") ?: return false
+            val parent = ParentOps.parentOf(s.index, nullRef)
+            val generatedIds = ParentOps.descendants(s.index, nullRef).mapNotNull { child ->
+                val raw = s.index.layerRaw(child) ?: return@mapNotNull null
+                val id = raw.int("ind") ?: return@mapNotNull null
+                if (id != sourceId && raw.string("nm").orEmpty().startsWith("${FX_PREFIX}Glow ")) id else null
+            }.distinct()
+            if (ParentOps.setParent(s.index, listOf(source), parent, s.frame, keepPosition = false).linked != 1) return false
+            for (id in generatedIds) {
+                val current = arr.items.indexOfFirst { (it as? JsonObj)?.int("ind") == id }
+                if (current >= 0) LayerOps.delete(s.index, LayerRef(scope, current))
+            }
+            val controllerIndex = arr.items.indexOfFirst { (it as? JsonObj)?.int("ind") == controllerId }
+            if (controllerIndex < 0) return false
+            LayerOps.delete(s.index, LayerRef(scope, controllerIndex))
+            return true
+        }
 
         if (layer.name == "${FX_PREFIX}Fake 3D Controller") {
             val scope = nullRef.scope

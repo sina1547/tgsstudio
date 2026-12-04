@@ -24,6 +24,8 @@ object TgsPrepare {
     }
 
     fun repair(doc: LottieDocument): RepairReport {
+        // Bodymovin/Telegram compositions carry an explicit comps collection even when empty.
+        if (doc.root.arr("comps") == null) doc.root["comps"] = JsonArr()
         val keyframes = PropWrite.normalizeTree(doc.root)
         val stars = convertStaticStars(doc.root, doc.inPoint)
         return RepairReport(keyframes, stars)

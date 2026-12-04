@@ -22,7 +22,7 @@ import ir.sina.tgsstudio.renderer.SceneLayer
 object Exporter {
     fun repairReport(doc: LottieDocument): RepairReport = TgsPrepare.repaired(doc).second
 
-    fun tgs(doc: LottieDocument): ByteArray = TgsCodec.writeTgs(TgsPrepare.repaired(doc).first)
+    fun tgs(doc: LottieDocument): ByteArray = validatedTgs(TgsPrepare.repaired(doc).first)
     fun lottieJson(doc: LottieDocument): String = TgsCodec.toJson(TgsPrepare.repaired(doc).first)
     fun svgFrame(doc: LottieDocument, frame: Double): String = SceneSvg.toSvg(SceneBuilder(doc).build(frame))
 
@@ -32,7 +32,21 @@ object Exporter {
      * only when required to render the selected layer correctly.
      */
     fun tgsLayer(doc: LottieDocument, layer: LayerRef): ByteArray =
-        TgsCodec.writeTgs(TgsPrepare.repaired(selectedDocument(doc, layer)).first)
+        validatedTgs(TgsPrepare.repaired(selectedDocument(doc, layer)).first)
+
+    /** Never write a TGS that Telegram's published limits or the structural validator reject. */
+    private fun validatedTgs(doc: LottieDocument): ByteArray {
+        val errors = Validator.validate(doc, asExported = false).filter { it.severity == Severity.ERROR }
+        require(errors.isEmpty()) {
+            "TGS export blocked: " + errors.joinToString("; ") { issue ->
+                issue.code + if (issue.detail.isBlank()) "" else " (${issue.detail})"
+            }
+        }
+        val bytes = TgsCodec.writeTgs(doc)
+        require(TgsCodec.isGzip(bytes)) { "TGS export did not produce a gzip stream." }
+        require(bytes.size <= Validator.MAX_BYTES) { "TGS file exceeds Telegram's 64 KB limit (${bytes.size} bytes)." }
+        return bytes
+    }
 
     fun lottieJsonLayer(doc: LottieDocument, layer: LayerRef): String =
         TgsCodec.toJson(TgsPrepare.repaired(selectedDocument(doc, layer)).first)
@@ -180,5 +194,5 @@ object Exporter {
     }
 
     /** Compressed size in bytes, for the size meter. */
-    fun tgsSize(doc: LottieDocument): Int = tgs(doc).size
+    fun tgsSize(doc: LottieDocument): Int = TgsCodec.writeTgs(TgsPrepare.repaired(doc).first).size
 }

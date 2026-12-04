@@ -135,9 +135,9 @@ fun ExportDialog(
                             Text(issueText(i), color = StudioColors.TextPrimary, fontSize = 13.sp)
                         }
                     }
-                    if (errors > 0) Text(tr("Telegram will probably reject this file. You can still export it.", "تلگرام احتمالاً این فایل را نمی‌پذیرد. باز هم می‌توانید خروجی بگیرید."), color = StudioColors.TextMuted, fontSize = 12.sp)
+                    if (errors > 0) Text(tr("TGS export is blocked until these Telegram requirements are fixed.", "تا رفع این موارد و سازگارشدن با محدودیت‌های تلگرام، خروجی TGS غیرفعال است."), color = StudioColors.Danger, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                        SmallButton("TGS", { onExport(ExportKind.TGS) }, primary = errors == 0, ic = Ic.Export)
+                        SmallButton("TGS", { onExport(ExportKind.TGS) }, primary = errors == 0, enabled = errors == 0, ic = Ic.Export)
                         SmallButton("Lottie JSON", { onExport(ExportKind.JSON) })
                         SmallButton(tr("SVG (frame)", "SVG (فریم)"), { onExport(ExportKind.SVG) })
                     }
