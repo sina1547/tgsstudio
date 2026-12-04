@@ -171,7 +171,12 @@ private fun allLayerTargets(state: EditorState): List<Target> {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun LayersPanel(state: EditorState, onReplacePathFromSvg: (ShapeRef) -> Unit = {}) {
+fun LayersPanel(
+    state: EditorState,
+    onReplacePathFromSvg: (ShapeRef) -> Unit = {},
+    onAddTextToTarget: (Target) -> Unit = {},
+    onImportSvgToTarget: (Target) -> Unit = {},
+) {
     val tick = state.tick
     val expanded = remember { mutableStateListOf<String>() }
     val rows = remember(tick, expanded.toList()) { buildRows(state, expanded.toSet()) }
@@ -252,6 +257,8 @@ fun LayersPanel(state: EditorState, onReplacePathFromSvg: (ShapeRef) -> Unit = {
                         DropdownMenu(menuFor == row.key, { menuFor = null }, containerColor = StudioColors.PanelRaised) {
                             @Composable fun item(label: String, onClick: () -> Unit) = DropdownMenuItem(text = { Text(label, color = StudioColors.TextPrimary) }, onClick = { menuFor = null; onClick() })
                             item(tr("Rename", "تغییر نام")) { renaming = row.target }
+                            item(tr("Add text inside", "افزودن متن داخل این مورد")) { onAddTextToTarget(row.target) }
+                            item(tr("Import SVG inside", "واردکردن SVG داخل این مورد")) { onImportSvgToTarget(row.target) }
                             if (row.target is LayerTarget) {
                                 item(tr("Copy layer + sublayers", "کپی لایه و زیرلایه‌ها")) {
                                     val copied = state.act { copyLayer(row.target.layer) }
