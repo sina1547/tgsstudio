@@ -58,4 +58,13 @@ class GeometryTest {
         assertEquals(3, c.segments.size) // closed triangle
         near(0.0, c.segments.last().x3); near(0.0, c.segments.last().y3)
     }
+
+    @Test fun independentlyRoundedRectangleCornersKeepTheirOwnRadii() {
+        val c = Shapes.rectCorners(0.0, 0.0, 100.0, 60.0, 5.0, 10.0, 15.0, 20.0)
+        assertTrue(c.closed)
+        assertEquals(8, c.segments.size)
+        near(20.0, c.segments[0].y0)
+        near(15.0, c.segments[1].x3 - c.segments[1].x0)
+        near(5.0, c.segments[7].y3 - c.segments[7].y0)
+    }
 }
