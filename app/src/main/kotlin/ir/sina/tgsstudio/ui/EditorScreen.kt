@@ -831,14 +831,17 @@ private fun ToolSettingsWindow(state: EditorState) {
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         var measuredWindow by remember { mutableStateOf(IntSize.Zero) }
-        val availableWidth = (maxWidth - 24.dp).coerceAtLeast(1.dp)
-        val availableHeight = (maxHeight - 24.dp).coerceAtLeast(120.dp)
-        val windowWidth = minOf(360.dp, availableWidth)
+        val availableWidth = (maxWidth - 20.dp).coerceAtLeast(1.dp)
+        val availableHeight = (maxHeight - 20.dp).coerceAtLeast(120.dp)
+        val windowWidth = minOf(280.dp, availableWidth)
         val maxLeft = (constraints.maxWidth - measuredWindow.width).coerceAtLeast(0)
         val maxTop = (constraints.maxHeight - measuredWindow.height).coerceAtLeast(0)
-        val left = (maxLeft / 2 + state.toolSettingsOffset.x.roundToInt()).coerceIn(0, maxLeft)
-        val top = (maxTop / 2 + state.toolSettingsOffset.y.roundToInt()).coerceIn(0, maxTop)
-        val contentMaxHeight = (availableHeight - 116.dp).coerceAtLeast(88.dp)
+        val baseLeft = maxLeft
+        val baseTop = with(LocalDensity.current) { 10.dp.roundToPx() }.coerceAtMost(maxTop)
+        val left = (baseLeft + state.toolSettingsOffset.x.roundToInt()).coerceIn(0, maxLeft)
+        val top = (baseTop + state.toolSettingsOffset.y.roundToInt()).coerceIn(0, maxTop)
+        val compactMaxHeight = minOf(availableHeight * 0.48f, 340.dp)
+        val contentMaxHeight = (compactMaxHeight - 92.dp).coerceAtLeast(72.dp)
         val toolIcon = when (state.tool) {
             Tool.SELECT -> Ic.Select
             Tool.HAND -> Ic.Hand
@@ -859,7 +862,7 @@ private fun ToolSettingsWindow(state: EditorState) {
                 .absoluteOffset { IntOffset(left, top) }
                 .onSizeChanged { measuredWindow = it }
                 .width(windowWidth)
-                .heightIn(max = availableHeight)
+                .heightIn(max = compactMaxHeight)
                 .zIndex(1000f)
                 .clip(RoundedCornerShape(18.dp))
                 .background(StudioColors.Panel.copy(alpha = 0.99f))
@@ -871,76 +874,55 @@ private fun ToolSettingsWindow(state: EditorState) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()
                             state.toolSettingsOffset = state.toolSettingsOffset.copy(
-                                x = (state.toolSettingsOffset.x + dragAmount.x).coerceIn(-maxLeft / 2f, maxLeft / 2f),
-                                y = (state.toolSettingsOffset.y + dragAmount.y).coerceIn(-maxTop / 2f, maxTop / 2f),
+                                x = (state.toolSettingsOffset.x + dragAmount.x).coerceIn(-baseLeft.toFloat(), (maxLeft - baseLeft).toFloat()),
+                                y = (state.toolSettingsOffset.y + dragAmount.y).coerceIn(-baseTop.toFloat(), (maxTop - baseTop).toFloat()),
                             )
                         }
                     }
                     .background(StudioColors.PanelRaised)
-                    .padding(start = 12.dp, end = 7.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 9.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.width(36.dp).height(36.dp)
+                    Modifier.width(28.dp).height(28.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(StudioColors.AccentSoft),
                     contentAlignment = Alignment.Center,
                 ) { Icon(toolIcon, StudioColors.Accent, 21.dp) }
                 Column(
-                    Modifier.weight(1f).padding(start = 10.dp),
+                    Modifier.weight(1f).padding(start = 7.dp),
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Text(
                         toolName,
                         color = StudioColors.TextPrimary,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         maxLines = 1,
                     )
                     Text(
-                        tr("TOOL INSPECTOR · DRAG TO MOVE", "تنظیمات ابزار · برای جابه‌جایی بکشید"),
+                        tr("DRAG TO MOVE", "برای جابه‌جایی بکشید"),
                         color = StudioColors.TextMuted,
-                        fontSize = 9.sp,
+                        fontSize = 8.sp,
                         maxLines = 1,
                     )
                 }
-                IconBtn(Ic.Close, { state.cancelToolSettings() }, size = 36.dp, iconSize = 18.dp)
+                IconBtn(Ic.Close, { state.cancelToolSettings() }, size = 30.dp, iconSize = 16.dp)
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
             Column(
                 Modifier.fillMaxWidth().heightIn(max = contentMaxHeight)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        tr("PROPERTIES", "ویژگی‌ها"),
-                        color = StudioColors.Accent,
-                        fontSize = 10.sp,
-                    )
-                    Box(Modifier.weight(1f).padding(start = 8.dp).height(1.dp).background(StudioColors.Divider))
-                    Text(
-                        tr("LIVE", "زنده"),
-                        color = StudioColors.TextMuted,
-                        fontSize = 9.sp,
-                    )
-                }
                 ContextBars(state, Modifier.fillMaxWidth())
-                Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("OBJECT", "شیء انتخاب‌شده"), color = StudioColors.Accent, fontSize = 10.sp)
-                    Box(Modifier.weight(1f).padding(start = 8.dp).height(1.dp).background(StudioColors.Divider))
-                }
                 ToolWindowProperties(state)
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
             Row(
                 Modifier.fillMaxWidth()
                     .background(StudioColors.PanelRaised)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
