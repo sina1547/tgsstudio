@@ -60,10 +60,11 @@ class History(private val root: JsonObj, private val limit: Int = 100) {
     /** Abandons the open gesture and restores the document to how it was at [begin]. */
     fun cancel() {
         val p = pending ?: return
+        val changed = p.snapshot != root
         pending = null
         pendingDepth = 0
         restore(p.snapshot)
-        revision++
+        if (changed) revision++
     }
 
     /** Runs [block] as one undoable step. If it throws, the document is restored and the exception rethrown. */
