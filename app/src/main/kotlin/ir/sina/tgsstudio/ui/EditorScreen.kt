@@ -195,7 +195,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     var showText by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
     var showLeave by remember { mutableStateOf(false) }
-    var showCanvasSize by remember { mutableStateOf(false) }
+    var showCanvasSettings by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var pendingSelectedLayer by remember { mutableStateOf<LayerRef?>(null) }
     var pendingAnimationSettings by remember { mutableStateOf(AnimationExportSettings()) }
@@ -494,7 +494,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         // The dock gets a stable, larger share of the portrait viewport so layer clips remain usable.
         val workspacePanelHeight = remember(maxWidth, maxHeight) { (maxHeight * 0.48f).coerceIn(300.dp, 440.dp) }
         Column(Modifier.fillMaxSize()) {
-            if (!state.previewMode) Ltr { TopBar(state, { if (state.dirty) showLeave = true else onExit() }, ::save, { showExport = true }, { menu = true }, menu, { menu = false }, { state.previewMode = true }, { showRename = true }, { showCanvasSize = true }) }
+            if (!state.previewMode) Ltr { TopBar(state, { if (state.dirty) showLeave = true else onExit() }, ::save, { showExport = true }, { menu = true }, menu, { menu = false }, { state.previewMode = true }, { showRename = true }, { showCanvasSettings = true }) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 CanvasArea(state, { showText = true }, { showMediaChooser = true })
 
@@ -518,8 +518,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                                 svgPathReplaceTarget = target
                                 svgPathReplacePicker.launch(arrayOf("image/svg+xml", "image/svg", "application/xml", "text/xml", "*/*"))
                             }
-                            PanelTab.PROPERTIES -> PropertiesPanel(state)
-                        }
+                                                    }
                     }
                 }
             }
@@ -680,16 +679,40 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             onDismiss = { showExport = false },
         )
     }
-    if (showCanvasSize) CanvasSizeDialog(
-        doc.width,
-        doc.height,
-        onApply = { width, height ->
-            state.act { setCanvasSize(width, height) }
+    if (showCanvasSettings) CanvasWorkspaceDialog(
+        currentWidth = doc.width,
+        currentHeight = doc.height,
+        showGrid = state.showGrid,
+        showRulers = state.showRulers,
+        snapToGrid = state.snapToGrid,
+        gridSpacing = state.gridSpacing,
+        backgroundHex = doc.root.string("bg"),
+        workspace = state.workspace,
+        onApply = { width, height, grid, rulers, snap, spacing, background, workspace ->
+            state.act {
+                beginGesture("Canvas settings")
+                try {
+                    setCanvasSize(width, height)
+                    edit("Canvas background") {
+                        if (background == null) doc.root.fields.remove("bg")
+                        else doc.root.putString("bg", background)
+                    }
+                    endGesture()
+                } catch (error: Throwable) {
+                    cancelGesture()
+                    throw error
+                }
+            }
+            state.persistShowGrid(grid)
+            state.persistShowRulers(rulers)
+            state.persistSnapToGrid(snap)
+            state.persistGridSpacing(spacing)
+            state.setWorkspaceMode(workspace)
             state.viewFitted = false
             state.fit(state.fitSize.x, state.fitSize.y)
-            showCanvasSize = false
+            showCanvasSettings = false
         },
-        onDismiss = { showCanvasSize = false },
+        onDismiss = { showCanvasSettings = false },
     )
     if (showText) TextDialog(state, { fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream")) }) { showText = false }
     if (showRename) NameDialog(tr("Project name", "نام پروژه"), state.projectName, { n -> state.projectName = n; store.rename(state.projectId, n); doc.name = n; showRename = false; state.changed() }, { showRename = false })
@@ -702,7 +725,6 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
 @Composable
 private fun CanvasArea(state: EditorState, onText: () -> Unit, onSvg: () -> Unit) {
     val toolsOpen = state.toolsDrawerOpen
-    var showUtilities by remember { mutableStateOf(false) }
     var expandedToolGroups by remember { mutableStateOf(setOf("selection", "paths", "shapes", "drawing")) }
     fun toggleToolGroup(key: String) { expandedToolGroups = if (key in expandedToolGroups) expandedToolGroups - key else expandedToolGroups + key }
     val doc = state.session.doc
@@ -710,7 +732,6 @@ private fun CanvasArea(state: EditorState, onText: () -> Unit, onSvg: () -> Unit
     val centerY = doc.height / 2.0
     fun finishAdd() {
         state.tool = Tool.SELECT
-        state.updatePanel(PanelTab.PROPERTIES)
     }
     fun addObject(block: ir.sina.tgsstudio.editor.EditorSession.() -> Unit) {
         state.act(block)
@@ -786,28 +807,6 @@ private fun CanvasArea(state: EditorState, onText: () -> Unit, onSvg: () -> Unit
                         ToolDrawerItem(state, Tool.DRAW, Ic.Draw, tr("Freehand", "طراحی آزاد"), { state.toolsDrawerOpen = false })
                         ToolDrawerItem(state, Tool.ERASE, Ic.Eraser, tr("Stroke Eraser", "پاک‌کن خطوط"), { state.toolsDrawerOpen = false })
                     }
-                    SmallButton(tr(if (showUtilities) "Hide workspace options" else "Workspace & canvas options", if (showUtilities) "بستن امکانات محیط" else "تنظیمات محیط و بوم"), { showUtilities = !showUtilities }, primary = showUtilities, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 5.dp))
-                    if (showUtilities) {
-                    ToolDrawerAction(Ic.Fit, tr("Fit canvas", "برازش بوم")) { state.fit(state.fitSize.x, state.fitSize.y) }
-                    ToolGroupLabel(tr("Canvas guides", "راهنماهای بوم"))
-                    SmallButton(tr(if (state.showGrid) "Grid ✓" else "Grid", if (state.showGrid) "شبکه ✓" else "شبکه"), { state.persistShowGrid(!state.showGrid) }, primary = state.showGrid, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
-                    SmallButton(tr(if (state.showRulers) "Rulers ✓" else "Rulers", if (state.showRulers) "خط‌کش ✓" else "خط‌کش"), { state.persistShowRulers(!state.showRulers) }, primary = state.showRulers, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
-                    SmallButton(tr(if (state.snapToGrid) "Snap ✓" else "Snap to grid", if (state.snapToGrid) "چسبیدن ✓" else "چسبیدن به شبکه"), { state.persistSnapToGrid(!state.snapToGrid) }, primary = state.snapToGrid, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        SmallButton("−", { state.persistGridSpacing(state.gridSpacing / 2f) }, modifier = Modifier.weight(1f))
-                        SmallButton("${state.gridSpacing.toInt()} px", {}, modifier = Modifier.weight(2f))
-                        SmallButton("+", { state.persistGridSpacing(state.gridSpacing * 2f) }, modifier = Modifier.weight(1f))
-                    }
-                    Text(
-                        "${(state.viewScale / (minOf(state.fitSize.x / state.session.doc.width, state.fitSize.y / state.session.doc.height).coerceAtLeast(0.0001f) * 0.92f) * 100).toInt()}%",
-                        color = StudioColors.TextMuted, fontSize = 11.sp,
-                        modifier = Modifier.align(Alignment.End).padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                    ToolGroupLabel(tr("Workspace", "محیط کاری"))
-                    listOf(Workspace.DESIGN to tr("Design", "طراحی"), Workspace.ANIMATION to tr("Animation", "انیمیشن"), Workspace.ADVANCED to tr("Advanced", "پیشرفته")).forEach { (w, label) ->
-                        SmallButton(label, { state.setWorkspaceMode(w); state.toolsDrawerOpen = false }, primary = state.workspace == w, modifier = Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 2.dp))
-                    }
-                    }
                     Box(Modifier.fillMaxWidth().padding(vertical = 5.dp).height(1.dp).background(StudioColors.Divider))
                 }
             } else {
@@ -828,6 +827,9 @@ private fun CanvasArea(state: EditorState, onText: () -> Unit, onSvg: () -> Unit
 @Composable
 private fun ToolSettingsWindow(state: EditorState) {
     if (!state.toolSettingsOpen) return
+    LaunchedEffect(state.toolSettingsOpen) {
+        if (state.toolSettingsOpen) state.beginToolSettingsTransaction()
+    }
     val toolName = when (state.tool) {
         Tool.SELECT -> tr("Selection", "انتخاب")
         Tool.HAND -> tr("Hand / Navigation", "دست / ناوبری")
@@ -848,54 +850,87 @@ private fun ToolSettingsWindow(state: EditorState) {
         Tool.ERASE -> tr("Stroke Eraser", "پاک‌کن خطوط")
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    val density = LocalDensity.current
-    var measuredWindow by remember { mutableStateOf(IntSize.Zero) }
-    val maxLeft = (constraints.maxWidth - measuredWindow.width).coerceAtLeast(0)
-    val maxTop = (constraints.maxHeight - measuredWindow.height).coerceAtLeast(0)
-    val left = (maxLeft + state.toolSettingsOffset.x.roundToInt()).coerceIn(0, maxLeft)
-    val topInset = with(density) { 10.dp.roundToPx() }
-    val top = (topInset + state.toolSettingsOffset.y.roundToInt()).coerceIn(0, maxTop)
-    Column(
-        Modifier.align(Alignment.TopStart)
-            .absoluteOffset { IntOffset(left, top) }
-            .onSizeChanged { measuredWindow = it }
-            .width(310.dp)
-            .heightIn(max = maxHeight)
-            .zIndex(100f)
-            .clip(RoundedCornerShape(16.dp))
-            .background(StudioColors.Panel.copy(alpha = 0.98f))
-            .border(1.dp, StudioColors.Divider, RoundedCornerShape(16.dp)),
-    ) {
-        Row(
-            Modifier.fillMaxWidth()
-                .background(StudioColors.PanelRaised)
-                .pointerInput(Unit) {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
-                        state.toolSettingsOffset = state.toolSettingsOffset + dragAmount
-                    }
-                }
-                .padding(start = 12.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Ic.Tools, StudioColors.Accent, 19.dp)
-            Text(tr("Tool settings", "تنظیمات ابزار") + " · " + toolName, color = StudioColors.TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(start = 8.dp), maxLines = 1)
-            IconBtn(Ic.Close, { state.toolSettingsOpen = false }, size = 34.dp, iconSize = 17.dp)
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
+        val density = LocalDensity.current
+        var measuredWindow by remember { mutableStateOf(IntSize.Zero) }
+        val maxLeft = (constraints.maxWidth - measuredWindow.width).coerceAtLeast(0)
+        val maxTop = (constraints.maxHeight - measuredWindow.height).coerceAtLeast(0)
+        val topInset = with(density) { 10.dp.roundToPx() }
+        val left = (maxLeft + state.toolSettingsOffset.x.roundToInt()).coerceIn(0, maxLeft)
+        val top = (topInset + state.toolSettingsOffset.y.roundToInt()).coerceIn(0, maxTop)
+        val contentMaxHeight = (maxHeight - 58.dp).coerceAtLeast(120.dp)
         Column(
-            Modifier.fillMaxWidth().heightIn(max = 380.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+            Modifier.align(Alignment.TopStart)
+                .absoluteOffset { IntOffset(left, top) }
+                .onSizeChanged { measuredWindow = it }
+                .width(310.dp)
+                .heightIn(max = maxHeight)
+                .zIndex(100f)
+                .clip(RoundedCornerShape(16.dp))
+                .background(StudioColors.Panel.copy(alpha = 0.98f))
+                .border(1.dp, StudioColors.Divider, RoundedCornerShape(16.dp)),
         ) {
-            ContextBars(state, Modifier.fillMaxWidth())
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(StudioColors.PanelRaised)
+                    .padding(start = 7.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.width(34.dp).height(34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                state.toolSettingsOffset = state.toolSettingsOffset.copy(
+                                    x = (state.toolSettingsOffset.x + dragAmount.x).coerceIn(-maxLeft.toFloat(), 0f),
+                                    y = (state.toolSettingsOffset.y + dragAmount.y).coerceIn(-topInset.toFloat(), (maxTop - topInset).toFloat()),
+                                )
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Ic.Tools, StudioColors.Accent, 20.dp) }
+                Text(
+                    tr("Tool settings", "تنظیمات ابزار") + " · " + toolName,
+                    color = StudioColors.TextPrimary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f).padding(start = 7.dp),
+                    maxLines = 1,
+                )
+                IconBtn(Ic.Close, { state.cancelToolSettingsTransaction() }, size = 34.dp, iconSize = 17.dp)
+            }
             Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
-            ToolWindowProperties(state)
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = contentMaxHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
+            ) {
+                if (state.tool in PATH_TOUCHPAD_TOOLS) {
+                    PathTouchpad(state, Modifier.fillMaxWidth().padding(bottom = 5.dp))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
+                }
+                ContextBars(state, Modifier.fillMaxWidth())
+                Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
+                ToolWindowProperties(state)
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SmallButton(tr("Cancel", "انصراف"), { state.cancelToolSettingsTransaction() }, modifier = Modifier.weight(1f))
+                SmallButton(
+                    tr("Confirm", "تأیید"),
+                    {
+                        state.commitToolSettingsTransaction()
+                        state.toolSettingsOpen = false
+                    },
+                    primary = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
-    }
     }
 }
-
 @Composable
 private fun ToolGroupHeader(label: String, expanded: Boolean, onClick: () -> Unit) {
     Row(
@@ -981,7 +1016,7 @@ private fun TopBar(state: EditorState, onBack: () -> Unit, onSave: () -> Unit, o
                 DropdownMenuItem(text = { Text(tr("Preview", "پیش‌نمایش"), color = StudioColors.TextPrimary) }, onClick = { onMenuClose(); onPreview() })
                 DropdownMenuItem(text = { Text(tr("Rename project", "تغییر نام پروژه"), color = StudioColors.TextPrimary) }, onClick = { onMenuClose(); onRename() })
                 DropdownMenuItem(text = { Text(tr("Fit to screen", "جای‌دهی در صفحه"), color = StudioColors.TextPrimary) }, onClick = { onMenuClose(); state.fit(state.fitSize.x, state.fitSize.y) })
-                DropdownMenuItem(text = { Text(tr("Canvas size…", "اندازه بوم…"), color = StudioColors.TextPrimary) }, onClick = { onMenuClose(); onCanvasSize() })
+                DropdownMenuItem(text = { Text(tr("Canvas & workspace…", "محیط کار و تنظیمات بوم…"), color = StudioColors.TextPrimary) }, onClick = { onMenuClose(); state.commitToolSettingsTransaction(); state.toolSettingsOpen = false; onCanvasSize() })
             }
         }
     }
@@ -1046,9 +1081,6 @@ private fun ToolBar(state: EditorState, onText: () -> Unit, onSvg: () -> Unit) {
             color = StudioColors.TextMuted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 2.dp),
         )
         Box(Modifier.width(1.dp).height(28.dp).background(StudioColors.Divider))
-        listOf(Workspace.DESIGN to tr("Design", "طراحی"), Workspace.ANIMATION to tr("Animation", "انیمیشن"), Workspace.ADVANCED to tr("Advanced", "پیشرفته")).forEach { (w, label) ->
-            SmallButton(label, { state.setWorkspaceMode(w) }, primary = state.workspace == w, modifier = Modifier.padding(horizontal = 1.dp))
-        }
     }
 }
 
@@ -1176,7 +1208,6 @@ private fun ContextBars(state: EditorState, modifier: Modifier) {
                 IconBtn(Ic.Copy, { state.act { duplicateSelection() } }, size = 40.dp, iconSize = 20.dp)
                 IconBtn(Ic.Up, { sel.singleOrNull()?.let { t -> state.act { move(t, -1) } } }, enabled = sel.size == 1, size = 40.dp, iconSize = 20.dp)
                 IconBtn(Ic.Down, { sel.singleOrNull()?.let { t -> state.act { move(t, 1) } } }, enabled = sel.size == 1, size = 40.dp, iconSize = 20.dp)
-                IconBtn(Ic.Props, { state.updatePanel(PanelTab.PROPERTIES) }, size = 40.dp, iconSize = 20.dp)
                 IconBtn(Ic.Trash, { state.act { deleteSelection() }; state.message = if (state.isFa) "حذف شد — با Undo برمی‌گردد" else "Deleted — Undo brings it back" }, size = 40.dp, iconSize = 20.dp, tint = StudioColors.Danger)
             }
         }
@@ -1198,8 +1229,7 @@ private fun QuickActionBar(state: EditorState, onText: () -> Unit, onMedia: () -
         QuickAction(Ic.Rect, tr("Shape", "شکل"), state.tool in setOf(Tool.RECT, Tool.ELLIPSE, Tool.STAR, Tool.POLYGON), Modifier.weight(1f)) {
             state.tool = Tool.RECT
             state.toolsDrawerOpen = false
-            state.updatePanel(PanelTab.PROPERTIES)
-            state.changed()
+                state.changed()
         }
         QuickAction(Ic.Effects, tr("Effects", "افکت"), state.panel == PanelTab.EFFECTS, Modifier.weight(1f)) {
             state.updatePanel(PanelTab.EFFECTS)
@@ -1281,7 +1311,6 @@ private fun PanelTabBar(state: EditorState) {
         DockItem(PanelTab.TIMELINE, Ic.Timeline, tr("Timeline", "تایم‌لاین")),
         DockItem(PanelTab.EFFECTS, Ic.Effects, tr("Effects", "افکت‌ها")),
         DockItem(PanelTab.LAYERS, Ic.Layers, tr("Layers", "لایه‌ها")),
-        DockItem(PanelTab.PROPERTIES, Ic.Props, tr("Properties", "ویژگی‌ها")),
     )
     Row(
         Modifier.fillMaxWidth().height(54.dp).background(StudioColors.Panel)
