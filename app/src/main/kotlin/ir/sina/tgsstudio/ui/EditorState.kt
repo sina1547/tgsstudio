@@ -168,7 +168,7 @@ class EditorState(val projectId: String, var projectName: String, val session: E
                     Bezier(false, doubleArrayOf(cx - width / 2.0, cy - height / 2.0, cx + width / 2.0, cy + height / 2.0), DoubleArray(4), DoubleArray(4)),
                     filled = false,
                 )
-                Tool.RECT -> addRect(cx, cy, width, height, roundness = rectRoundness.toDouble())
+                Tool.RECT -> addRect(cx, cy, width, height, roundness = 0.0)
                 Tool.ELLIPSE -> addEllipse(cx, cy, width, height)
                 Tool.STAR -> addStar(cx, cy, radius, points = starPoints)
                 Tool.POLYGON -> addPolygon(cx, cy, radius, points = polygonSides)

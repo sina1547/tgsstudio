@@ -1165,13 +1165,6 @@ private fun ContextBars(state: EditorState, modifier: Modifier) {
                         updateSelectedShapeValue("points", state.polygonSides.toDouble())
                     }, { state.session.endGesture() })
                 }
-                Tool.RECT -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelRaised).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Text(tr("Corner radius: ${state.rectRoundness.toInt()} px", "گردی گوشه: ${state.rectRoundness.toInt()} پیکسل"), color = StudioColors.TextMuted, fontSize = 11.sp)
-                    GestureSlider(state.rectRoundness, 0f..120f, { state.session.beginGesture("Adjust rectangle radius") }, { value ->
-                        state.rectRoundness = value.coerceIn(0f, 120f)
-                        updateSelectedShapeValue("roundness", state.rectRoundness.toDouble())
-                    }, { state.session.endGesture() })
-                }
                 Tool.ARC -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelRaised).padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(tr("Arc angle: ${state.arcDegrees}°", "زاویه کمان: ${state.arcDegrees}°"), color = StudioColors.TextMuted, fontSize = 11.sp)
                     GestureSlider(state.arcDegrees.toFloat(), 30f..360f, { state.session.beginGesture("Adjust arc angle") }, { value ->

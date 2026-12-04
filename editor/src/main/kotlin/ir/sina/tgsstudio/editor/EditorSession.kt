@@ -390,9 +390,92 @@ class EditorSession(val doc: LottieDocument) {
         val item = StyleOps.firstOf(index, t, ShapeKind.STROKE) ?: group(t)?.let { StyleOps.ensureStroke(it) }
         item?.let { StyleOps.setWidth(it, lf(t), w) }
     }
+    private val cornerRadiusKeys = listOf("appCornerTL", "appCornerTR", "appCornerBR", "appCornerBL")
+
+    /** Reads the editable radii from a native rectangle or the app's standard Bezier rectangle representation. */
+    fun rectangleCornerRadii(t: Target): DoubleArray? {
+        val items = group(t)?.arr("it")?.items ?: return null
+        val raw = items.filterIsInstance<JsonObj>().firstOrNull {
+            it.string("ty") == "rc" || it.string("appCornerRect") == "1"
+        } ?: return null
+        if (raw.string("ty") == "rc") {
+            val radius = PropEval.number(raw.obj("r"), lf(t), 0.0)
+            return DoubleArray(4) { radius }
+        }
+        return DoubleArray(4) { i -> raw.double(cornerRadiusKeys[i]) ?: 0.0 }
+    }
+
+    /** Converts a rectangle to a standard Lottie Bezier path so four independent radii survive TGS export. */
+    fun setRectangleCornerRadii(t: Target, radii: DoubleArray) = edit("Rectangle corner radii") {
+        if (radii.size < 4) return@edit
+        val items = group(t)?.arr("it")?.items ?: return@edit
+        val at = items.indexOfFirst { item ->
+            val raw = item as? JsonObj ?: return@indexOfFirst false
+            raw.string("ty") == "rc" || raw.string("appCornerRect") == "1"
+        }
+        if (at < 0) return@edit
+        val raw = items[at] as? JsonObj ?: return@edit
+        val width: Double
+        val height: Double
+        val px: Double
+        val py: Double
+        if (raw.string("ty") == "rc") {
+            val size = PropEval.values(raw.obj("s"), lf(t)) ?: return@edit
+            val pos = PropEval.values(raw.obj("p"), lf(t)) ?: doubleArrayOf(0.0, 0.0)
+            if (size.size < 2) return@edit
+            width = size[0]; height = size[1]; px = pos.getOrElse(0) { 0.0 }; py = pos.getOrElse(1) { 0.0 }
+        } else {
+            width = raw.double("appRectWidth") ?: return@edit
+            height = raw.double("appRectHeight") ?: return@edit
+            px = raw.double("appRectX") ?: 0.0; py = raw.double("appRectY") ?: 0.0
+        }
+        val bounded = DoubleArray(4) { radii[it].takeIf { value -> value.isFinite() }?.coerceIn(0.0, minOf(width, height) / 2.0) ?: 0.0 }
+        val contour = ir.sina.tgsstudio.renderer.Shapes.rectCorners(px, py, width, height, bounded[0], bounded[1], bounded[2], bounded[3])
+        val bezier = PathOps.fromContour(contour) ?: return@edit
+        val path = Creator.pathItem(bezier, raw.string("nm") ?: "Rectangle Path")
+        path.putString("appCornerRect", "1")
+        path.putDouble("appRectWidth", width); path.putDouble("appRectHeight", height)
+        path.putDouble("appRectX", px); path.putDouble("appRectY", py)
+        bounded.forEachIndexed { index, value -> path.putDouble(cornerRadiusKeys[index], value) }
+        items[at] = path
+    }
+
+    fun supportsPolygonRoundness(t: Target): Boolean {
+        val shapeGroup = group(t) ?: return false
+        val name = shapeGroup.string("nm")?.lowercase().orEmpty()
+        return name.contains("star") || name.contains("polygon") ||
+            shapeGroup.arr("it")?.items?.filterIsInstance<JsonObj>()?.any { it.string("ty") == "sr" } == true
+    }
+
+    fun shapeRoundness(t: Target): Double {
+        val item = group(t)?.arr("it")?.items?.filterIsInstance<JsonObj>()
+            ?.firstOrNull { it.string("ty") == "rd" } ?: return 0.0
+        return PropEval.number(item.obj("r"), lf(t), 0.0)
+    }
+
+    fun setShapeRoundness(t: Target, radius: Double) = edit("Shape corner roundness") {
+        val items = group(t)?.arr("it")?.items ?: return@edit
+        val item = items.filterIsInstance<JsonObj>().firstOrNull { it.string("ty") == "rd" } ?: run {
+            val created = Creator.roundCorners(radius)
+            val paintIndex = items.indexOfFirst { raw ->
+                val type = (raw as? JsonObj)?.string("ty")
+                type == "fl" || type == "st" || type == "gf" || type == "gs"
+            }
+            items.add(if (paintIndex >= 0) paintIndex else items.size, created)
+            created
+        }
+        val property = item.obj("r") ?: return@edit
+        PropWrite.setValues(property, lf(t), doubleArrayOf(radius.coerceIn(0.0, 120.0)))
+    }
+
     fun setStrokeCap(t: Target, cap: Int) = edit("Stroke cap") {
         val item = StyleOps.firstOf(index, t, ShapeKind.STROKE) ?: group(t)?.let { StyleOps.ensureStroke(it) }
         item?.let { StyleOps.setStrokeCap(it, cap) }
+    }
+    fun strokeAlignment(t: Target): Int = StyleOps.strokeAlignment(index, t)
+    fun setStrokeAlignment(t: Target, alignment: Int) = edit("Stroke alignment") {
+        val item = StyleOps.firstOf(index, t, ShapeKind.STROKE) ?: group(t)?.let { StyleOps.ensureStroke(it) }
+        item?.let { StyleOps.setStrokeAlignment(it, alignment) }
     }
     fun setStrokeJoin(t: Target, join: Int) = edit("Stroke join") {
         val item = StyleOps.firstOf(index, t, ShapeKind.STROKE) ?: group(t)?.let { StyleOps.ensureStroke(it) }

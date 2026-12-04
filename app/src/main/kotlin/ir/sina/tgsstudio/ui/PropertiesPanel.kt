@@ -33,16 +33,20 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.sina.tgsstudio.editor.AnimatedProps
@@ -304,6 +308,7 @@ private fun AppearanceSection(state: EditorState, t: Target) {
     var picking by remember { mutableStateOf<String?>(null) }
     var pendingColor by remember { mutableStateOf<Rgba?>(null) }
     var selectedOpacityStop by remember { mutableStateOf<GradientOpacityStop?>(null) }
+    var selectedColorStop by remember { mutableIntStateOf(0) }
     val fill = state.session.fillColor(t)
     val stroke = state.session.strokeColor(t)
     val gradient = state.session.gradientOf(t)
@@ -373,7 +378,7 @@ private fun AppearanceSection(state: EditorState, t: Target) {
                     },
                     onDragStart = { state.session.beginGesture("Move gradient stop") },
                     onDragEnd = { state.session.endGesture(); state.changed() },
-                    onSelectColor = { index -> picking = "gradientStop:$index" },
+                    onSelectColor = { index -> selectedColorStop = index; picking = "gradientStop:$index" },
                     onSelectOpacity = { index -> selectedOpacityStop = opacityStops.getOrNull(index) },
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -397,6 +402,25 @@ private fun AppearanceSection(state: EditorState, t: Target) {
                     }, ic = Ic.Add)
                     SmallButton(tr("Linear", "خطی"), { state.act { setGradient(t, gradient.copy(radial = false)) } }, primary = !gradient.radial)
                     SmallButton(tr("Radial", "شعاعی"), { state.act { setGradient(t, gradient.copy(radial = true)) } }, primary = gradient.radial)
+                }
+                orderedColors.getOrNull(selectedColorStop.coerceIn(0, (orderedColors.size - 1).coerceAtLeast(0)))?.let { selected ->
+                    Row(Modifier.fillMaxWidth().padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text(tr("Color stop", "توقف رنگ"), color = StudioColors.TextMuted, fontSize = 11.sp)
+                        NumberField(selected.position * 100.0, { value ->
+                            val oldPosition = selected.position
+                            val nextPosition = (value / 100.0).coerceIn(0.0, 1.0)
+                            val updated = gradient.stops.map { stop ->
+                                if (kotlin.math.abs(stop.position - oldPosition) < 1e-8) stop.copy(position = nextPosition) else stop
+                            }.sortedBy { it.position }
+                            state.act { setGradient(t, gradient.copy(stops = updated)) }
+                        }, Modifier.weight(1f), decimals = 1, suffix = "%")
+                        if (orderedColors.size > 2) IconBtn(Ic.Trash, {
+                            val position = selected.position
+                            val updated = gradient.stops.filterNot { kotlin.math.abs(it.position - position) < 1e-8 }
+                            state.act { setGradient(t, gradient.copy(stops = updated)) }
+                            selectedColorStop = (selectedColorStop - 1).coerceAtLeast(0)
+                        }, size = 32.dp, iconSize = 16.dp)
+                    }
                 }
                 if (opacityStops.isNotEmpty()) {
                     val selected = selectedOpacityStop?.let { chosen -> opacityStops.firstOrNull { it == chosen } } ?: opacityStops.first()
@@ -424,19 +448,27 @@ private fun AppearanceSection(state: EditorState, t: Target) {
                 StepperField(width, { state.act { setStrokeWidth(t, it) } }, Modifier.fillMaxWidth(), decimals = 1, step = 0.5, min = 0.0, max = 60.0)
             }
             val cap = state.session.strokeCap(t)
-            Labeled(tr("Line cap", "انتهای خط")) {
+            Labeled(tr("Cap", "انتهای خط")) {
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    SmallButton(tr("Butt", "صاف"), { state.act { setStrokeCap(t, 1) } }, primary = cap == 1)
-                    SmallButton(tr("Round", "گرد"), { state.act { setStrokeCap(t, 2) } }, primary = cap == 2)
-                    SmallButton(tr("Square", "مربع"), { state.act { setStrokeCap(t, 3) } }, primary = cap == 3)
+                    IconBtn(Ic.CapButt, { state.act { setStrokeCap(t, 1) } }, active = cap == 1, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Butt cap" })
+                    IconBtn(Ic.CapRound, { state.act { setStrokeCap(t, 2) } }, active = cap == 2, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Round cap" })
+                    IconBtn(Ic.CapSquare, { state.act { setStrokeCap(t, 3) } }, active = cap == 3, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Square cap" })
                 }
             }
             val join = state.session.strokeJoin(t)
-            Labeled(tr("Line join", "اتصال خط")) {
+            Labeled(tr("Join", "اتصال گوشه")) {
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    SmallButton(tr("Miter", "گوشه‌دار"), { state.act { setStrokeJoin(t, 1) } }, primary = join == 1)
-                    SmallButton(tr("Round", "گرد"), { state.act { setStrokeJoin(t, 2) } }, primary = join == 2)
-                    SmallButton(tr("Bevel", "پخ"), { state.act { setStrokeJoin(t, 3) } }, primary = join == 3)
+                    IconBtn(Ic.JoinMiter, { state.act { setStrokeJoin(t, 1) } }, active = join == 1, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Miter join" })
+                    IconBtn(Ic.JoinRound, { state.act { setStrokeJoin(t, 2) } }, active = join == 2, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Round join" })
+                    IconBtn(Ic.JoinBevel, { state.act { setStrokeJoin(t, 3) } }, active = join == 3, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Bevel join" })
+                }
+            }
+            val alignment = state.session.strokeAlignment(t)
+            Labeled(tr("Stroke alignment", "تراز خط")) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    IconBtn(Ic.AlignCenter, { state.act { setStrokeAlignment(t, 0) } }, active = alignment == 0, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Center stroke" })
+                    IconBtn(Ic.AlignInside, { state.act { setStrokeAlignment(t, 1) } }, active = alignment == 1, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Inside stroke" })
+                    IconBtn(Ic.AlignOutside, { state.act { setStrokeAlignment(t, 2) } }, active = alignment == 2, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Outside stroke" })
                 }
             }
             Labeled(tr("Miter limit", "حد اتصال"),) {
@@ -450,9 +482,9 @@ private fun AppearanceSection(state: EditorState, t: Target) {
                 NumberField(dashOff, { value -> state.act { setStrokeDashPattern(t, dashOn, value, strokeDashOffset(t)) } }, Modifier.weight(1f), decimals = 1, label = tr("Gap", "فاصله"))
                 NumberField(state.session.strokeDashOffset(t), { value -> state.act { setStrokeDashPattern(t, dashOn, dashOff, value) } }, Modifier.weight(1f), decimals = 1, label = tr("Offset", "آفست"))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SmallButton(tr("Dashed line", "خط‌چین"), { state.act { setStrokeDashPattern(t, 12.0, 8.0, 0.0) } }, enabled = dashOn <= 0.0 || dashOff <= 0.0)
-                SmallButton(tr("Solid line", "خط پیوسته"), { state.act { setStrokeDashPattern(t, 0.0, 0.0, 0.0) } }, enabled = dashOn > 0.0 || dashOff > 0.0)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconBtn(Ic.DashLine, { state.act { setStrokeDashPattern(t, 12.0, 8.0, 0.0) } }, active = dashOn > 0.0 && dashOff > 0.0, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Dashed stroke" })
+                IconBtn(Ic.SolidLine, { state.act { setStrokeDashPattern(t, 0.0, 0.0, 0.0) } }, active = dashOn <= 0.0 || dashOff <= 0.0, size = 38.dp, modifier = Modifier.semantics { contentDescription = "Solid stroke" })
             }
         }
     }
@@ -500,6 +532,10 @@ private fun AppearanceSection(state: EditorState, t: Target) {
                     state.changed()
                 }
                 state.eyedropperActive = true
+                picking = null
+            },
+            onCancel = {
+                pendingColor = null
                 picking = null
             },
         )
@@ -570,59 +606,100 @@ private fun GradientEditorTrack(
 private fun ShapeSection(state: EditorState, t: Target?) {
     val entries = t?.let { target ->
         state.session.animatedProps(target).filter {
-            it.depth <= 3 && (it.key in SHAPE_KEYS || (it.key == "r" && it.owner.contains("rect", ignoreCase = true))) && it.kind != PropKind.COLOR && it.kind != PropKind.PATH
+            it.depth <= 3 && it.key in SHAPE_KEYS && it.kind != PropKind.COLOR && it.kind != PropKind.PATH
         }
     } ?: emptyList()
-    if (entries.isEmpty() && state.tool != Tool.RECT) return
-    val rectangleRadius = entries.firstOrNull {
-        it.key == "roundness" || (it.key == "r" && it.owner.contains("rect", ignoreCase = true))
-    }
-    Section(tr("Shape", "شکل")) {
-        // Creation default: available before drawing a rectangle.
-        if (state.tool == Tool.RECT && t == null) {
-            Text(tr("Corner radius (0 = square)", "گردی گوشه‌ها (صفر = مستطیل معمولی)"), color = StudioColors.TextMuted, fontSize = 12.sp)
-            StepperField(state.rectRoundness.toDouble(), { state.rectRoundness = it.toFloat().coerceIn(0f, 120f) }, Modifier.fillMaxWidth(), decimals = 0, suffix = "px", step = 1.0, min = 0.0, max = 120.0)
-        }
+    val rectangleRadii = t?.let { state.session.rectangleCornerRadii(it) }
+    val hasPolygonCorners = t?.let { state.session.supportsPolygonRoundness(it) } == true || entries.any { it.key in setOf("points", "outer", "inner") }
+    if (entries.isEmpty() && rectangleRadii == null && !hasPolygonCorners) return
 
-        // Selected rectangle: edit the actual Rectangle Path roundness property after creation.
-        if (t != null && rectangleRadius != null) {
-            val radius = (state.session.valueAt(rectangleRadius)?.firstOrNull() ?: 0.0).coerceIn(0.0, 120.0)
-            Labeled(tr("Corner radius", "گردی گوشه‌ها")) {
-                StepperField(
-                    radius,
-                    { value ->
-                        val next = value.coerceIn(0.0, 120.0)
-                        state.act {
-                            edit("Rectangle corner radius") {
-                                PropWrite.setValues(
-                                    rectangleRadius.prop,
-                                    Spaces.localFrame(index, t.layer.scope, frame),
-                                    doubleArrayOf(next),
+    Section(tr("Shape", "شکل")) {
+        if (t != null && rectangleRadii != null) {
+            var linked by rememberSaveable(t) { mutableStateOf(true) }
+            val labels = listOf("TL", "TR", "BL", "BR")
+            val order = listOf(0, 1, 3, 2)
+            Box(Modifier.fillMaxWidth().height(100.dp)) {
+                Column(Modifier.fillMaxWidth().align(Alignment.Center), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    listOf(0, 1).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            repeat(2) { col ->
+                                val displayIndex = row * 2 + col
+                                val cornerIndex = order[displayIndex]
+                                NumberField(
+                                    rectangleRadii[cornerIndex],
+                                    { value ->
+                                        val next = rectangleRadii.copyOf()
+                                        if (linked) next.indices.forEach { next[it] = value.coerceIn(0.0, 120.0) }
+                                        else next[cornerIndex] = value.coerceIn(0.0, 120.0)
+                                        state.act { setRectangleCornerRadii(t, next) }
+                                    },
+                                    Modifier.weight(1f).height(40.dp),
+                                    decimals = 0,
+                                    label = labels[displayIndex],
+                                    suffix = "px",
                                 )
                             }
                         }
+                    }
+                }
+                Box(
+                    Modifier.align(Alignment.Center).size(34.dp).clip(CircleShape)
+                        .background(StudioColors.Panel).padding(1.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    IconBtn(
+                        if (linked) Ic.Lock else Ic.Unlock,
+                        { linked = !linked },
+                        active = linked,
+                        size = 32.dp,
+                        iconSize = 17.dp,
+                        modifier = Modifier.semantics {
+                            contentDescription = if (linked) "Unlock corners" else "Link all corners"
+                        },
+                    )
+                }
+            }
+            Text(
+                tr("Four independent corner radii", "شعاع مستقل برای هر گوشه"),
+                color = StudioColors.TextMuted, fontSize = 10.sp,
+            )
+        }
+
+        if (t != null && rectangleRadii == null && hasPolygonCorners) {
+            val radius = state.session.shapeRoundness(t).toFloat().coerceIn(0f, 120f)
+            var gestureOpen by remember(t) { mutableStateOf(false) }
+            Labeled(tr("Round all vertices", "گردکردن همه رأس‌ها")) {
+                Slider(
+                    value = radius,
+                    onValueChange = { value ->
+                        if (!gestureOpen) {
+                            state.session.beginGesture("Polygon corner roundness")
+                            gestureOpen = true
+                        }
+                        state.act { setShapeRoundness(t, value.toDouble()) }
                     },
-                    Modifier.fillMaxWidth(),
-                    decimals = 0,
-                    suffix = "px",
-                    step = 1.0,
-                    min = 0.0,
-                    max = 120.0,
+                    onValueChangeFinished = {
+                        if (gestureOpen) state.session.endGesture()
+                        gestureOpen = false
+                        state.changed()
+                    },
+                    valueRange = 0f..120f,
                 )
+                Text("${radius.toInt()} px", color = StudioColors.TextMuted, fontSize = 11.sp)
             }
         }
 
         if (t != null) {
-            for (e in entries.filterNot { it === rectangleRadius }) {
-                val vals = state.session.valueAt(e) ?: continue
-                Labeled("${propLabel(e.key)}  ·  ${e.owner}") {
+            for (entry in entries.filterNot { rectangleRadii != null && it.key == "roundness" }) {
+                val vals = state.session.valueAt(entry) ?: continue
+                Labeled("${propLabel(entry.key)}  ·  ${entry.owner}") {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         vals.forEachIndexed { i, d ->
-                            if (i < 2 || e.kind == PropKind.NUMBER) NumberField(d, { nv ->
+                            if (i < 2 || entry.kind == PropKind.NUMBER) NumberField(d, { nv ->
                                 val copy = vals.copyOf(); copy[i] = nv
                                 state.act {
                                     edit("Shape property") {
-                                        PropWrite.setValues(e.prop, Spaces.localFrame(index, t.layer.scope, frame), copy)
+                                        PropWrite.setValues(entry.prop, Spaces.localFrame(index, t.layer.scope, frame), copy)
                                     }
                                 }
                             }, Modifier.weight(1f))

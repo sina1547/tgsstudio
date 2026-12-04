@@ -188,9 +188,16 @@ private fun DrawScope.drawItem(item: PaintItem) {
     )
     withTransform({ transform(item.matrix.toMatrix()) }) {
         val color = item.paint.color
-        if (color != null) {
-            drawPath(path, Color(color.r.toFloat().coerceIn(0f, 1f), color.g.toFloat().coerceIn(0f, 1f), color.b.toFloat().coerceIn(0f, 1f)), (color.a * item.paint.opacity).toFloat().coerceIn(0f, 1f), style)
-        } else item.paint.gradient?.let { g -> drawPath(path, brushOf(g), item.paint.opacity.toFloat().coerceIn(0f, 1f), style) }
+        val paintStroke: DrawScope.() -> Unit = {
+            if (color != null) {
+                drawPath(path, Color(color.r.toFloat().coerceIn(0f, 1f), color.g.toFloat().coerceIn(0f, 1f), color.b.toFloat().coerceIn(0f, 1f)), (color.a * item.paint.opacity).toFloat().coerceIn(0f, 1f), style)
+            } else item.paint.gradient?.let { g -> drawPath(path, brushOf(g), item.paint.opacity.toFloat().coerceIn(0f, 1f), style) }
+        }
+        when (st?.alignment) {
+            1 -> clipPath(path, ClipOp.Intersect) { paintStroke() } // inside
+            2 -> clipPath(path, ClipOp.Difference) { paintStroke() } // outside
+            else -> paintStroke()
+        }
     }
 }
 
