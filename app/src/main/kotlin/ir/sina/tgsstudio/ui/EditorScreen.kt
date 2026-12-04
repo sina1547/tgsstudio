@@ -103,6 +103,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+private const val MAX_SVG_IMPORT_CHARS = 8 * 1024 * 1024
+
 private data class SvgPathReplacementChoice(val label: String, val geometry: JsonObj)
 
 private fun parseSvgPathReplacementChoices(svg: String): List<SvgPathReplacementChoice> =
@@ -402,8 +404,14 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                 runCatching {
                     when {
                         name.endsWith(".svg", true) || mime.contains("svg") -> {
-                            val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream") }
-                            val result = state.act { addSvg(bytes.toString(Charsets.UTF_8), pendingImportParent) }
+                            val svgText = withContext(Dispatchers.IO) {
+                                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                                    val text = reader.readText()
+                                    require(text.length <= MAX_SVG_IMPORT_CHARS) { "SVG exceeds the 8 MB import limit." }
+                                    text
+                                } ?: error("no stream")
+                            }
+                            val result = state.act { addSvg(svgText, pendingImportParent) }
                             if (result == null || result.groups.isEmpty()) error("No supported vector paths in SVG")
                             svgImported++
                         }
