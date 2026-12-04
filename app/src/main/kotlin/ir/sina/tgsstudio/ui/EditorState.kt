@@ -44,7 +44,7 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     var tool: Tool
         get() = currentTool
         set(value) {
-            if (toolSettingsOpen) cancelToolSettings()
+            if (toolSettingsOpen) confirmToolSettings()
             currentTool = value
             if (value != Tool.SELECT) gradientEditTarget = null
             if (value != Tool.LINE) pathTouchLineStart = null
