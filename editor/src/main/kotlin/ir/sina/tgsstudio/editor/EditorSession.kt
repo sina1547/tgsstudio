@@ -448,14 +448,14 @@ class EditorSession(val doc: LottieDocument) {
 
     fun setShapeRoundness(t: Target, radius: Double) = edit("Shape corner roundness") {
         val items = group(t)?.arr("it")?.items ?: return@edit
-        var item = items.filterIsInstance<JsonObj>().firstOrNull { it.string("ty") == "rd" }
-        if (item == null) {
-            item = Creator.roundCorners(radius)
+        val item = items.filterIsInstance<JsonObj>().firstOrNull { it.string("ty") == "rd" } ?: run {
+            val created = Creator.roundCorners(radius)
             val paintIndex = items.indexOfFirst { raw ->
                 val type = (raw as? JsonObj)?.string("ty")
                 type == "fl" || type == "st" || type == "gf" || type == "gs"
             }
-            items.add(if (paintIndex >= 0) paintIndex else items.size, item)
+            items.add(if (paintIndex >= 0) paintIndex else items.size, created)
+            created
         }
         val property = item.obj("r") ?: return@edit
         PropWrite.setValues(property, lf(t), doubleArrayOf(radius.coerceIn(0.0, 120.0)))
