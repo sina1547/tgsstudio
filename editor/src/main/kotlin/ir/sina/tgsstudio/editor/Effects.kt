@@ -538,7 +538,7 @@ object EffectEngine {
         return ok
     }
 
-    /** Glow = translucent, thicker, stroked copies of the layer beneath it (adds two layers). Follows the layer because it copies its transform. */
+    /** Glow = translucent, thicker, stroked copies nested under one effect controller. Follows the layer because it copies its transform. */
     private fun glow(s: EditorSession, ref: LayerRef, p: EffectParams, tl: Timeline, notes: MutableSet<EffectNote>): Boolean {
         val layer = s.index.layer(ref) ?: return false
         if (layer.type != LayerType.SHAPE) { notes += EffectNote.NOT_A_SHAPE_LAYER; return false }
@@ -580,7 +580,7 @@ object EffectEngine {
         }
         if (p.loop) {
             for (k in 0 until copies.size) {
-                val raw = arr.items[ref.index + 1 + k] as JsonObj
+                val raw = arr.items[ref.index + 2 + k] as JsonObj
                 val ks = raw.obj("ks") ?: continue
                 val o = ks.obj("o") ?: staticProp(100.0).also { ks["o"] = it }
                 composeOpacity(o, cycleWindows(tl).flatMap { (t0, duration) -> listOf(t0 to 1.0, (t0 + duration / 2) to 0.4, (t0 + duration) to 1.0) }.distinctBy { it.first }, easeInOut)
