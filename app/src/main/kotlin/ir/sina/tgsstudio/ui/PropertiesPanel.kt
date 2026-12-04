@@ -610,7 +610,7 @@ private fun ShapeSection(state: EditorState, t: Target?) {
         }
     } ?: emptyList()
     val rectangleRadii = t?.let { state.session.rectangleCornerRadii(it) }
-    val hasPolygonCorners = entries.any { it.key in setOf("points", "outer", "inner") }
+    val hasPolygonCorners = t?.let { state.session.supportsPolygonRoundness(it) } == true || entries.any { it.key in setOf("points", "outer", "inner") }
     if (entries.isEmpty() && rectangleRadii == null && !hasPolygonCorners) return
 
     Section(tr("Shape", "شکل")) {
