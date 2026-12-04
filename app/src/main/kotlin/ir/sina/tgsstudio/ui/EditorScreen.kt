@@ -834,7 +834,6 @@ private fun ToolSettingsWindow(state: EditorState) {
         var measuredWindow by remember { mutableStateOf(IntSize.Zero) }
         val maxLeft = (constraints.maxWidth - measuredWindow.width).coerceAtLeast(0)
         val maxTop = (constraints.maxHeight - measuredWindow.height).coerceAtLeast(0)
-        val topInset = with(density) { 10.dp.roundToPx() }
         val left = (maxLeft / 2 + state.toolSettingsOffset.x.roundToInt()).coerceIn(0, maxLeft)
         val top = (maxTop / 2 + state.toolSettingsOffset.y.roundToInt()).coerceIn(0, maxTop)
         val contentMaxHeight = (maxHeight - 104.dp).coerceAtLeast(90.dp)
@@ -851,22 +850,22 @@ private fun ToolSettingsWindow(state: EditorState) {
         ) {
             Row(
                 Modifier.fillMaxWidth()
+                    .pointerInput(maxLeft, maxTop) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            state.toolSettingsOffset = state.toolSettingsOffset.copy(
+                                x = (state.toolSettingsOffset.x + dragAmount.x).coerceIn(-maxLeft / 2f, maxLeft / 2f),
+                                y = (state.toolSettingsOffset.y + dragAmount.y).coerceIn(-maxTop / 2f, maxTop / 2f),
+                            )
+                        }
+                    }
                     .background(StudioColors.PanelRaised)
                     .padding(start = 7.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     Modifier.width(34.dp).height(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .pointerInput(maxLeft, maxTop, topInset) {
-                            detectDragGestures { change, dragAmount ->
-                                change.consume()
-                                state.toolSettingsOffset = state.toolSettingsOffset.copy(
-                                    x = (state.toolSettingsOffset.x + dragAmount.x).coerceIn(-maxLeft / 2f, maxLeft / 2f),
-                                    y = (state.toolSettingsOffset.y + dragAmount.y).coerceIn(-maxTop / 2f, maxTop / 2f),
-                                )
-                            }
-                        },
+                        .clip(RoundedCornerShape(8.dp)),
                     contentAlignment = Alignment.Center,
                 ) { Text("⋮⋮", color = StudioColors.Accent, fontSize = 17.sp) }
                 Text(
