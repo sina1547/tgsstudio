@@ -542,9 +542,13 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
                 session.tap(startDoc.x.toDouble(), startDoc.y.toDouble(), (hitRadius / state.viewScale).toDouble(), false)
                 state.syncGradientEditingSelection()
                 state.changed()
-                state.openToolSettings()
-                longPressTriggered = true
-                mode = Mode.NONE
+                if (session.selection.isNotEmpty()) {
+                    state.openToolSettings()
+                    longPressTriggered = true
+                    mode = Mode.NONE
+                } else {
+                    mode = Mode.PAN
+                }
             }
 
             if (ch.changedToUp()) {
