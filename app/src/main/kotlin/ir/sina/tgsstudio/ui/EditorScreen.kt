@@ -498,6 +498,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         // Alight Motion-inspired workspace: a single preview surface above a continuous timeline dock.
         // The dock gets a stable, larger share of the portrait viewport so layer clips remain usable.
         val workspacePanelHeight = remember(maxWidth, maxHeight) { (maxHeight * 0.48f).coerceIn(300.dp, 440.dp) }
+        Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             if (!state.previewMode) Ltr { TopBar(state, { if (state.toolSettingsOpen) state.cancelToolSettings() else if (state.dirty) showLeave = true else onExit() }, ::save, { state.confirmToolSettings(); showExport = true }, { menu = true }, menu, { menu = false }, { state.confirmToolSettings(); state.previewMode = true }, { showRename = true }, { state.confirmToolSettings(); showCanvasSize = true }) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -527,6 +528,9 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                     }
                 }
             }
+        }
+        // Keep the floating inspector above the canvas, transport controls and timeline dock.
+        ToolSettingsWindow(state)
         }
     }
 
@@ -800,8 +804,6 @@ private fun CanvasArea(state: EditorState, onText: () -> Unit, onSvg: () -> Unit
             }
         }
 
-        ToolSettingsWindow(state)
-
     }
 }
 
@@ -834,7 +836,7 @@ private fun ToolSettingsWindow(state: EditorState) {
         val maxTop = (constraints.maxHeight - measuredWindow.height).coerceAtLeast(0)
         val topInset = with(density) { 10.dp.roundToPx() }
         val left = (maxLeft / 2 + state.toolSettingsOffset.x.roundToInt()).coerceIn(0, maxLeft)
-        val top = (topInset + state.toolSettingsOffset.y.roundToInt()).coerceIn(0, maxTop)
+        val top = (maxTop / 2 + state.toolSettingsOffset.y.roundToInt()).coerceIn(0, maxTop)
         val contentMaxHeight = (maxHeight - 104.dp).coerceAtLeast(90.dp)
         Column(
             Modifier.align(Alignment.TopStart)
@@ -861,7 +863,7 @@ private fun ToolSettingsWindow(state: EditorState) {
                                 change.consume()
                                 state.toolSettingsOffset = state.toolSettingsOffset.copy(
                                     x = (state.toolSettingsOffset.x + dragAmount.x).coerceIn(-maxLeft / 2f, maxLeft / 2f),
-                                    y = (state.toolSettingsOffset.y + dragAmount.y).coerceIn(-topInset.toFloat(), (maxTop - topInset).toFloat()),
+                                    y = (state.toolSettingsOffset.y + dragAmount.y).coerceIn(-maxTop / 2f, maxTop / 2f),
                                 )
                             }
                         },
