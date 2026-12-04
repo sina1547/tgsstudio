@@ -500,8 +500,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     BoxWithConstraints(Modifier.fillMaxSize().background(StudioColors.Background)) {
         // Alight Motion-inspired workspace: a single preview surface above a continuous timeline dock.
         // The dock gets a stable, larger share of the portrait viewport so layer clips remain usable.
-        val workspacePanelHeight = minOf(state.panelHeightDp.dp, maxHeight * 0.72f).coerceAtLeast(180.dp)
-        val screenDensity = LocalDensity.current.density
+        val workspacePanelHeight = (maxHeight * 0.48f).coerceIn(300.dp, 440.dp)
         Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             if (!state.previewMode) Ltr { TopBar(state, { if (state.toolSettingsOpen) state.cancelToolSettings() else if (state.dirty) showLeave = true else onExit() }, ::save, { state.confirmToolSettings(); showExport = true }, { menu = true }, menu, { menu = false }, { state.confirmToolSettings(); state.previewMode = true }, { showRename = true }, { state.confirmToolSettings(); showCanvasSize = true }) }
@@ -518,19 +517,6 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                 // One compact transport strip; timeline editing actions are kept in the timeline dock.
                 Ltr { PlaybackBar(state) }
                 Column(Modifier.fillMaxWidth().height(workspacePanelHeight).background(StudioColors.Panel)) {
-                    Box(
-                        Modifier.fillMaxWidth().height(12.dp).pointerInput(screenDensity) {
-                            detectVerticalDragGestures(
-                                onVerticalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    state.panelHeightDp = (state.panelHeightDp - dragAmount / screenDensity).coerceIn(180f, 620f)
-                                },
-                                onDragEnd = { state.savePanelHeight() },
-                                onDragCancel = { state.savePanelHeight() },
-                            )
-                        },
-                        contentAlignment = Alignment.Center,
-                    ) { Box(Modifier.width(38.dp).height(3.dp).clip(RoundedCornerShape(3.dp)).background(StudioColors.TextMuted.copy(alpha = 0.65f))) }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
                     PanelTabBar(state)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -542,11 +528,11 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                                 svgPathReplacePicker.launch(arrayOf("image/svg+xml", "image/svg", "application/xml", "text/xml", "*/*"))
                             }
                         }
-                        ToolSettingsWindow(state)
                     }
                 }
             }
         }
+        if (!state.previewMode) ToolSettingsWindow(state, maxHeight - workspacePanelHeight, workspacePanelHeight)
         }
     }
 
@@ -824,7 +810,7 @@ private fun CanvasArea(state: EditorState, onText: () -> Unit, onSvg: () -> Unit
 }
 
 @Composable
-private fun ToolSettingsWindow(state: EditorState) {
+private fun ToolSettingsWindow(state: EditorState, dockTop: androidx.compose.ui.unit.Dp, dockHeight: androidx.compose.ui.unit.Dp) {
     if (!state.toolSettingsOpen) return
     val toolName = when (state.tool) {
         Tool.SELECT -> tr("Selection", "انتخاب")
@@ -854,7 +840,9 @@ private fun ToolSettingsWindow(state: EditorState) {
         val maxLeft = (constraints.maxWidth - measuredWindow.width).coerceAtLeast(0)
         val maxTop = (constraints.maxHeight - measuredWindow.height).coerceAtLeast(0)
         val baseLeft = ((constraints.maxWidth - measuredWindow.width) / 2).coerceAtLeast(0)
-        val baseTop = ((constraints.maxHeight - measuredWindow.height) / 2).coerceAtLeast(0)
+        val dockTopPx = with(LocalDensity.current) { dockTop.roundToPx() }
+        val dockHeightPx = with(LocalDensity.current) { dockHeight.roundToPx() }
+        val baseTop = (dockTopPx + (dockHeightPx - measuredWindow.height) / 2).coerceIn(0, maxTop)
         val left = (baseLeft + state.toolSettingsOffset.x.roundToInt()).coerceIn(0, maxLeft)
         val top = (baseTop + state.toolSettingsOffset.y.roundToInt()).coerceIn(0, maxTop)
         val compactMaxHeight = minOf(availableHeight * 0.72f, 340.dp)
