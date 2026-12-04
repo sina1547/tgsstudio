@@ -102,6 +102,9 @@ fun TextDialog(
     var fontSize by remember(editingTarget) { mutableStateOf((existing?.double("sinaTextSize") ?: 220.0).toString()) }
     var color by remember(editingTarget) { mutableStateOf(Rgba(existing?.double("sinaTextColorR") ?: 1.0, existing?.double("sinaTextColorG") ?: 1.0, existing?.double("sinaTextColorB") ?: 1.0, existing?.double("sinaTextColorA") ?: 1.0)) }
     var picking by remember { mutableStateOf(false) }
+    var useSavedFont by remember(editingTarget) { mutableStateOf(editingTarget != null) }
+    val savedFontPath = existing?.string("sinaTextFont")?.takeIf { it.isNotBlank() }
+    val activeFontPath = if (useSavedFont) savedFontPath ?: state.fontPath else state.fontPath
     var error by remember { mutableStateOf<String?>(null) }
     val noText = tr("Couldn't turn this text into vectors.", "نتوانستم متن را به مسیر برداری تبدیل کنم.")
     AlertDialog(
@@ -111,8 +114,8 @@ fun TextDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(text, { text = it; error = null }, minLines = 2, maxLines = 4, label = { Text(tr("Text", "متن")) }, modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SmallButton(tr("Import TTF / OTF", "واردکردن فونت"), onImportFont)
-                    Text(state.fontPath?.substringAfterLast('/') ?: tr("System font", "فونت سیستم"), color = StudioColors.TextMuted, fontSize = 11.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                    SmallButton(tr("Import TTF / OTF", "واردکردن فونت"), { useSavedFont = false; onImportFont() })
+                    Text(activeFontPath?.substringAfterLast('/') ?: tr("System font", "فونت سیستم"), color = StudioColors.TextMuted, fontSize = 11.sp, maxLines = 1, modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(fontSize, { fontSize = it.filter { ch -> ch.isDigit() || ch == '.' } }, singleLine = true, label = { Text(tr("Size (px)", "اندازه (پیکسل)")) }, modifier = Modifier.weight(1f))
@@ -138,7 +141,7 @@ fun TextDialog(
             TextButton({
                 val px = fontSize.toFloatOrNull()?.coerceIn(12f, 600f) ?: 220f
                 val leading = lineSpacing.toFloatOrNull()?.coerceIn(0.8f, 2.5f) ?: 1f
-                val mask = TextRaster.mask(text, px, bold, state.fontPath, leading, italic)
+                val mask = TextRaster.mask(text, px, bold, activeFontPath, leading, italic)
                 if (mask == null) {
                     error = noText
                 } else {
@@ -147,7 +150,7 @@ fun TextDialog(
                     val added = if (filledOutline) {
                         val contours = TextRaster.outlines(mask)
                         if (contours.isEmpty()) false else if (editingTarget != null) {
-                            state.act { replaceOutlinedText(editingTarget, contours, scale, color, layerName, text, px.toDouble(), leading.toDouble(), state.fontPath, bold, italic) }
+                            state.act { replaceOutlinedText(editingTarget, contours, scale, color, layerName, text, px.toDouble(), leading.toDouble(), activeFontPath, bold, italic) }
                         } else {
                             state.act { addOutlinedText(contours, scale, color, layerName, parent, text, px.toDouble(), leading.toDouble(), state.fontPath, bold, italic) } != null
                         }
