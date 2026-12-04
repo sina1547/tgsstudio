@@ -20,7 +20,7 @@ enum class Ic {
     Select, Hand, Pen, Node, AddNode, DeleteNode, SmoothNode, CornerNode, Line, RoundedRect, Arc, Spiral, Rect, Ellipse, Star, Polygon, Text, Svg, Layers, Props, Timeline, Add,
     Close, Plus, Minus, Trash, Copy, Group, Ungroup, Up, Down, Check, Solo, Diamond, Folder, Shape, NullLayer, Precomp, Fit, Split,
     Chevron, ChevronDown, Settings, Info, Path, Key, Link, Draw, Eraser, Effects, Tools, Home, AudioWave, Video,
-    CapButt, CapRound, CapSquare, JoinMiter, JoinRound, JoinBevel, AlignCenter, AlignInside, AlignOutside, AlignLeft, AlignRight, AlignTop, AlignBottom, DistributeH, DistributeV, DashLine, SolidLine,
+    CapButt, CapRound, CapSquare, JoinMiter, JoinRound, JoinBevel, AlignCenter, AlignInside, AlignOutside, AlignLeft, AlignRight, AlignTop, AlignBottom, AlignVerticalCenter, DistributeH, DistributeV, DashLine, SolidLine,
 }
 
 /** Icons are drawn on a 24-unit grid so the whole set shares one stroke style. */
@@ -128,6 +128,7 @@ private fun DrawScope.drawIcon(ic: Ic, c: Color, u: Float) {
         Ic.AlignRight -> { rect(4f, 5f, 12f, 5f); rect(8f, 14f, 8f, 5f); line(21f, 3f, 21f, 21f) }
         Ic.AlignTop -> { rect(5f, 8f, 5f, 12f); rect(14f, 8f, 5f, 8f); line(3f, 3f, 21f, 3f) }
         Ic.AlignBottom -> { rect(5f, 4f, 5f, 12f); rect(14f, 8f, 5f, 8f); line(3f, 21f, 21f, 21f) }
+        Ic.AlignVerticalCenter -> { rect(5f, 4f, 5f, 7f); rect(14f, 13f, 5f, 7f); line(3f, 12f, 21f, 12f) }
         Ic.DistributeH -> { rect(3f, 7f, 4f, 10f); rect(10f, 7f, 4f, 10f); rect(17f, 7f, 4f, 10f); line(7f, 4f, 7f, 20f); line(17f, 4f, 17f, 20f) }
         Ic.DistributeV -> { rect(7f, 3f, 10f, 4f); rect(7f, 10f, 10f, 4f); rect(7f, 17f, 10f, 4f); line(4f, 7f, 20f, 7f); line(4f, 17f, 20f, 17f) }
         Ic.DashLine -> { line(2f, 12f, 6f, 12f); line(9f, 12f, 13f, 12f); line(16f, 12f, 22f, 12f) }
