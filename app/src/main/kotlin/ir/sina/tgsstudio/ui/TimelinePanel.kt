@@ -267,19 +267,11 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
     val rowPx = 42f * density
     val selectedRef = state.session.selection.firstOrNull()?.layer?.takeIf { it.scope == null }
     val selectedIndex = layerRows.indexOfFirst { it.ref == selectedRef }
-    val selectedAnimationLayerId = selectedRef?.index
-    val hasInlineProperties = selectedIndex >= 0 && selectedAnimationLayerId != null && selectedAnimationLayerId in state.expandedAnimationLayers && rows.isNotEmpty()
+    // Show each animated property on its own full-height lane as soon as its layer is selected.
+    // Keyframes are never compressed into the clip row: each diamond stays opposite its property.
+    val hasInlineProperties = selectedIndex >= 0 && rows.isNotEmpty()
     val propertyBlockDp = if (hasInlineProperties) 28.dp + ROW_H * rows.size else 0.dp
     val propertyBlockPx = with(LocalDensity.current) { propertyBlockDp.toPx() }
-    // Keep the composition track useful when property rows are collapsed: show every layer's
-    // keyframes as left-to-right diamonds and a numeric count on its clip.
-    val layerKeyframes = remember(state.session.history.revision, layerRows) {
-        layerRows.map { row ->
-            state.session.animatedProps(LayerTarget(row.ref)).map { property ->
-                property to KeyframeOps.times(property.prop)
-            }
-        }
-    }
     val insertTopDp = 28.dp + 42.dp * (selectedIndex + 1)
     val insertTopPx = rulerPx + (selectedIndex + 1) * rowPx
     fun selectLayer(ref: LayerRef, keepSelected: Boolean = false) {
@@ -501,26 +493,6 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                                         val layerRow = layerRows[row]
                                         val layer = layerRow.layer
                                         val ref = layerRow.ref
-                                        val markerTracks = layerKeyframes.getOrNull(row).orEmpty()
-                                        val markerHit = markerTracks.mapIndexedNotNull { propertyIndex, track ->
-                                            val rowTop = rulerPx + row * rowPx + if (hasInlineProperties && row > selectedIndex) propertyBlockPx else 0f
-                                            val laneY = rowTop + rowPx * ((propertyIndex + 1f) / (markerTracks.size + 1f))
-                                            val keyIndex = track.second.indexOfFirst { keyTime ->
-                                                val keyX = ((keyTime - doc.inPoint) * ppf).toFloat()
-                                                kotlin.math.abs(keyX - down.position.x) <= 14f * density &&
-                                                    kotlin.math.abs(laneY - down.position.y) <= 12f * density
-                                            }
-                                            if (keyIndex >= 0) propertyIndex else null
-                                        }.firstOrNull()
-                                        if (markerHit != null) {
-                                            selectLayer(ref)
-                                            layer.index?.let { id -> state.expandedAnimationLayers = state.expandedAnimationLayers + id }
-                                            state.selectedPropertyRow = markerHit
-                                            state.selectedKey = null
-                                            state.selectedKeys = emptySet()
-                                            state.changed()
-                                            return@awaitEachGesture
-                                        }
                                         val timing = state.session.layerTiming(ref)
                                         val xIn = ((layer.inPoint - doc.inPoint) * ppf).toFloat()
                                         val xOut = ((layer.outPoint - doc.inPoint) * ppf).toFloat()
@@ -628,43 +600,6 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
                             drawContext.canvas.nativeCanvas.clipRect(x0 + 6f * density, top + 3f * density, (x1 - 6f * density).coerceAtLeast(x0 + 6f * density), top + rowPx - 3f * density)
                             drawContext.canvas.nativeCanvas.drawText(clipName, x0 + 9f * density, top + rowPx * 0.64f, android.graphics.Paint(textPaint(density)).apply { color = android.graphics.Color.WHITE; textSize = 10f * density; typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD) })
                             drawContext.canvas.nativeCanvas.restore()
-                            val propertyTracks = layerKeyframes.getOrNull(index).orEmpty()
-                            val keyframeCount = propertyTracks.sumOf { it.second.size }
-                            if (keyframeCount > 0) {
-                                propertyTracks.forEachIndexed { propertyIndex, track ->
-                                    val (property, keyTimes) = track
-                                    val laneY = top + rowPx * ((propertyIndex + 1f) / (propertyTracks.size + 1f))
-                                    if (keyTimes.size >= 2) {
-                                        val firstX = ((keyTimes.first() - doc.inPoint) * ppf).toFloat()
-                                        val lastX = ((keyTimes.last() - doc.inPoint) * ppf).toFloat()
-                                        if (lastX > firstX) {
-                                            drawRoundBar(
-                                                Offset(firstX, laneY - 1.5f * density),
-                                                Offset(lastX, laneY + 1.5f * density),
-                                                barColor(property.key),
-                                            )
-                                        }
-                                    }
-                                    keyTimes.forEach { keyTime ->
-                                        val keyX = ((keyTime - doc.inPoint) * ppf).toFloat()
-                                        if (keyX >= x0 && keyX <= x1) {
-                                            drawDiamond(Offset(keyX, laneY), 6f * density, barColor(property.key), false)
-                                        }
-                                    }
-                                }
-                                val countPaint = android.graphics.Paint(textPaint(density)).apply {
-                                    color = android.graphics.Color.WHITE
-                                    textSize = 9f * density
-                                    typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-                                    textAlign = android.graphics.Paint.Align.RIGHT
-                                }
-                                drawContext.canvas.nativeCanvas.drawText(
-                                    keyframeCount.toString(),
-                                    (x1 - 7f * density).coerceAtLeast(x0 + 34f * density),
-                                    top + rowPx * 0.38f,
-                                    countPaint,
-                                )
-                            }
                         }
                     }
                     val px = ((state.frame - doc.inPoint) * ppf).toFloat()
