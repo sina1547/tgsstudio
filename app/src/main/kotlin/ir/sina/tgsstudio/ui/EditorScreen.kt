@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -62,7 +63,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -73,6 +77,8 @@ import ir.sina.tgsstudio.document.ShapeRef
 import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.editor.PathOps
+import ir.sina.tgsstudio.editor.PropWrite
+import ir.sina.tgsstudio.editor.Spaces
 import ir.sina.tgsstudio.editor.SvgImport
 import ir.sina.tgsstudio.editor.Creator
 import ir.sina.tgsstudio.editor.RasterFrameAsset
@@ -841,13 +847,21 @@ private fun ToolSettingsWindow(state: EditorState) {
         Tool.DRAW -> tr("Freehand Drawing", "طراحی آزاد")
         Tool.ERASE -> tr("Stroke Eraser", "پاک‌کن خطوط")
     }
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val density = LocalDensity.current
+    var measuredWindow by remember { mutableStateOf(IntSize.Zero) }
+    val maxLeft = (constraints.maxWidth - measuredWindow.width).coerceAtLeast(0)
+    val maxTop = (constraints.maxHeight - measuredWindow.height).coerceAtLeast(0)
+    val left = (maxLeft + state.toolSettingsOffset.x.roundToInt()).coerceIn(0, maxLeft)
+    val topInset = with(density) { 10.dp.roundToPx() }
+    val top = (topInset + state.toolSettingsOffset.y.roundToInt()).coerceIn(0, maxTop)
     Column(
-        Modifier.align(Alignment.TopEnd)
-            .offset { IntOffset(state.toolSettingsOffset.x.roundToInt(), state.toolSettingsOffset.y.roundToInt()) }
-            .padding(top = 10.dp, end = 10.dp)
+        Modifier.align(Alignment.TopStart)
+            .absoluteOffset { IntOffset(left, top) }
+            .onSizeChanged { measuredWindow = it }
             .width(310.dp)
-            .heightIn(max = 430.dp)
+            .heightIn(max = maxHeight)
+            .zIndex(100f)
             .clip(RoundedCornerShape(16.dp))
             .background(StudioColors.Panel.copy(alpha = 0.98f))
             .border(1.dp, StudioColors.Divider, RoundedCornerShape(16.dp)),
@@ -875,6 +889,8 @@ private fun ToolSettingsWindow(state: EditorState) {
                 .padding(horizontal = 10.dp, vertical = 8.dp),
         ) {
             ContextBars(state, Modifier.fillMaxWidth())
+            Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
+            ToolWindowProperties(state)
         }
     }
     }
@@ -1042,11 +1058,20 @@ private fun ContextBars(state: EditorState, modifier: Modifier) {
     val sel = state.session.selection
     Column(modifier.padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val pen = state.penPath
-        if (state.tool == Tool.SELECT) {
+        fun updateSelectedShapeValue(key: String, value: Double) {
+            val target = state.session.selection.singleOrNull() ?: return
+            val entry = state.session.animatedProps(target).firstOrNull { it.key == key } ?: return
+            state.act {
+                edit("Adjust shape $key") {
+                    PropWrite.setValues(entry.prop, Spaces.localFrame(index, target.layer.scope, frame), doubleArrayOf(value))
+                }
+            }
+        }
+        if (state.tool == Tool.SELECT || state.tool in setOf(Tool.LINE, Tool.RECT, Tool.ELLIPSE, Tool.STAR, Tool.POLYGON, Tool.ARC, Tool.SPIRAL)) {
             Row(Modifier.clip(RoundedCornerShape(14.dp)).background(StudioColors.PanelRaised).padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(tr("Selection", "انتخاب"), color = StudioColors.TextMuted, fontSize = 11.sp)
                 SmallButton(tr(if (state.multiSelect) "Multi-select ✓" else "Multi-select", if (state.multiSelect) "انتخاب چندگانه ✓" else "انتخاب چندگانه"), { state.multiSelect = !state.multiSelect }, primary = state.multiSelect)
-                SmallButton(tr(if (state.snapToGrid) "Snap ✓" else "Snap", if (state.snapToGrid) "چسبیدن ✓" else "چسبیدن"), { state.persistSnapToGrid(!state.snapToGrid) }, primary = state.snapToGrid)
+                if (state.tool == Tool.SELECT) SmallButton(tr(if (state.snapToGrid) "Snap ✓" else "Snap", if (state.snapToGrid) "چسبیدن ✓" else "چسبیدن"), { state.persistSnapToGrid(!state.snapToGrid) }, primary = state.snapToGrid)
             }
         }
         if (state.tool == Tool.SELECT && sel.isEmpty()) {
@@ -1067,23 +1092,38 @@ private fun ContextBars(state: EditorState, modifier: Modifier) {
             when (state.tool) {
                 Tool.STAR -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelRaised).padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(tr("Star points: ${state.starPoints}", "تعداد پره‌ها: ${state.starPoints}"), color = StudioColors.TextMuted, fontSize = 11.sp)
-                    GestureSlider(state.starPoints.toFloat(), 3f..20f, {}, { state.starPoints = it.toInt().coerceIn(3, 20) }, {})
+                    GestureSlider(state.starPoints.toFloat(), 3f..20f, {}, { value ->
+                        state.starPoints = value.toInt().coerceIn(3, 20)
+                        updateSelectedShapeValue("points", state.starPoints.toDouble())
+                    }, {})
                 }
                 Tool.POLYGON -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelRaised).padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(tr("Sides: ${state.polygonSides}", "تعداد اضلاع: ${state.polygonSides}"), color = StudioColors.TextMuted, fontSize = 11.sp)
-                    GestureSlider(state.polygonSides.toFloat(), 3f..20f, {}, { state.polygonSides = it.toInt().coerceIn(3, 20) }, {})
+                    GestureSlider(state.polygonSides.toFloat(), 3f..20f, {}, { value ->
+                        state.polygonSides = value.toInt().coerceIn(3, 20)
+                        updateSelectedShapeValue("points", state.polygonSides.toDouble())
+                    }, {})
                 }
                 Tool.RECT -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelRaised).padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(tr("Corner radius: ${state.rectRoundness.toInt()} px", "گردی گوشه: ${state.rectRoundness.toInt()} پیکسل"), color = StudioColors.TextMuted, fontSize = 11.sp)
-                    GestureSlider(state.rectRoundness, 0f..120f, {}, { state.rectRoundness = it.coerceIn(0f, 120f) }, {})
+                    GestureSlider(state.rectRoundness, 0f..120f, {}, { value ->
+                        state.rectRoundness = value.coerceIn(0f, 120f)
+                        updateSelectedShapeValue("roundness", state.rectRoundness.toDouble())
+                    }, {})
                 }
                 Tool.ARC -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelRaised).padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(tr("Arc angle: ${state.arcDegrees}°", "زاویه کمان: ${state.arcDegrees}°"), color = StudioColors.TextMuted, fontSize = 11.sp)
-                    GestureSlider(state.arcDegrees.toFloat(), 30f..360f, {}, { state.arcDegrees = it.toInt().coerceIn(30, 360) }, {})
+                    GestureSlider(state.arcDegrees.toFloat(), 30f..360f, {}, { value ->
+                        state.arcDegrees = value.toInt().coerceIn(30, 360)
+                        state.updateParametricToolPath(Tool.ARC)
+                    }, {})
                 }
                 Tool.SPIRAL -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelRaised).padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(tr("Turns: ${state.spiralTurns}", "تعداد دور: ${state.spiralTurns}"), color = StudioColors.TextMuted, fontSize = 11.sp)
-                    GestureSlider(state.spiralTurns.toFloat(), 1f..6f, {}, { state.spiralTurns = it.toInt().coerceIn(1, 6) }, {})
+                    GestureSlider(state.spiralTurns.toFloat(), 1f..6f, {}, { value ->
+                        state.spiralTurns = value.toInt().coerceIn(1, 6)
+                        state.updateParametricToolPath(Tool.SPIRAL)
+                    }, {})
                 }
                 else -> Unit
             }

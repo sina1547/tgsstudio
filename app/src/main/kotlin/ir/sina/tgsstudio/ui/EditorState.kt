@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import ir.sina.tgsstudio.data.AppPrefs
 import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.editor.EditorSession
+import ir.sina.tgsstudio.editor.PathOps
 import ir.sina.tgsstudio.renderer.Bezier
 import ir.sina.tgsstudio.renderer.Rgba
 import ir.sina.tgsstudio.editor.Target
@@ -78,7 +79,7 @@ class EditorState(val projectId: String, var projectName: String, val session: E
         val cy = session.doc.height / 2.0
         val radius = minOf(width, height) / 2.0
         act {
-            when (value) {
+            val created = when (value) {
                 Tool.LINE -> addFreeform(
                     Bezier(false, doubleArrayOf(cx - width / 2.0, cy - height / 2.0, cx + width / 2.0, cy + height / 2.0), DoubleArray(4), DoubleArray(4)),
                     filled = false,
@@ -89,10 +90,35 @@ class EditorState(val projectId: String, var projectName: String, val session: E
                 Tool.POLYGON -> addPolygon(cx, cy, radius, points = polygonSides)
                 Tool.ARC -> addFreeform(defaultParametricPath(cx, cy, radius, arcDegrees, 1, false), filled = false)
                 Tool.SPIRAL -> addFreeform(defaultParametricPath(cx, cy, radius, 360 * spiralTurns, spiralTurns, true), filled = false)
-                else -> Unit
+                else -> null
             }
+            created?.let { select(listOf(it)) }
         }
     }
+
+    /** Rebuilds the selected generated arc/spiral path as its live tool slider changes. */
+    fun updateParametricToolPath(value: Tool) {
+        if (value != Tool.ARC && value != Tool.SPIRAL) return
+        val target = session.selection.singleOrNull() as? ir.sina.tgsstudio.editor.LayerTarget ?: return
+        val layer = session.index.layerRaw(target.layer) ?: return
+        val shapes = layer.arr("shapes")?.items.orEmpty()
+        val groupIndex = shapes.indexOfFirst { item ->
+            val group = item as? JsonObj ?: return@indexOfFirst false
+            group.string("ty") == "gr" && group.arr("it")?.items?.any { (it as? JsonObj)?.string("ty") == "sh" } == true
+        }
+        if (groupIndex < 0) return
+        val group = shapes[groupIndex] as? JsonObj ?: return
+        val pathIndex = group.arr("it")?.items?.indexOfFirst { (it as? JsonObj)?.string("ty") == "sh" } ?: -1
+        if (pathIndex < 0) return
+        val ref = ir.sina.tgsstudio.document.ShapeRef(target.layer, listOf(groupIndex, pathIndex))
+        val cx = session.doc.width / 2.0
+        val cy = session.doc.height / 2.0
+        val radius = minOf(session.doc.width, session.doc.height) * 0.25
+        val path = defaultParametricPath(cx, cy, radius, if (value == Tool.ARC) arcDegrees else 360 * spiralTurns, spiralTurns, value == Tool.SPIRAL)
+        val local = PathOps.translateAll(path, -cx, -cy)
+        act { edit("Adjust ${value.name.lowercase()}") { writePath(ref, local) } }
+    }
+
     var showGrid by mutableStateOf(prefs.showGrid)
     var showRulers by mutableStateOf(prefs.showRulers)
     var snapToGrid by mutableStateOf(prefs.snapToGrid)
