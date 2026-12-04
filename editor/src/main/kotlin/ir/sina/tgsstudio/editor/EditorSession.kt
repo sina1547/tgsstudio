@@ -1241,22 +1241,86 @@ class EditorSession(val doc: LottieDocument) {
         return LayerTarget(ref).also { select(listOf(it)) }
     }
 
-    fun addSvg(svg: String): SvgImportResult? {
-        val r = SvgImport.parse(svg)
-        if (r.groups.isEmpty()) return r
-        val w = doc.width / 2.0; val h = doc.height / 2.0
-        addLayer("SVG", w, h, null, *r.groups.toTypedArray())
-        return r
+    fun addSvg(svg: String, parent: Target? = null): SvgImportResult? {
+        val result = SvgImport.parse(svg)
+        if (result.groups.isEmpty()) return result
+        if (parent == null) {
+            addLayer("SVG", doc.width / 2.0, doc.height / 2.0, null, *result.groups.toTypedArray())
+        } else {
+            insertGroupsAtTarget("SVG", result.groups, parent)
+        }
+        return result
+    }
+
+    /**
+     * Adds imported vector groups inside the selected shape/layer hierarchy.
+     * Shape groups receive native child groups; precompositions receive a new shape layer
+     * in their own composition; other layer types receive a zero-offset child layer.
+     */
+    private fun insertGroupsAtTarget(name: String, groups: List<JsonObj>, parent: Target): LayerTarget? {
+        if (groups.isEmpty() || !isLive(parent)) return null
+        var created: LayerTarget? = null
+        edit("Add $name inside selection") {
+            when (parent) {
+                is ShapeTarget -> {
+                    val raw = index.shapeRaw(parent.ref) ?: return@edit
+                    val destination = if (raw.string("ty") == "gr") raw.arr("it") else {
+                        val parentPath = parent.ref.path.dropLast(1)
+                        if (parentPath.isNotEmpty()) index.shapeRaw(ShapeRef(parent.layer, parentPath))?.arr("it")
+                        else index.layerRaw(parent.layer)?.arr("shapes")
+                    } ?: return@edit
+                    destination.items.addAll(groups)
+                    created = LayerTarget(parent.layer)
+                }
+                is LayerTarget -> {
+                    val raw = index.layerRaw(parent.layer) ?: return@edit
+                    val type = raw.int("ty") ?: -1
+                    if (type == 4) {
+                        val shapes = raw.arr("shapes") ?: return@edit
+                        shapes.items.addAll(groups)
+                        created = LayerTarget(parent.layer)
+                    } else if (type == 0) {
+                        val compId = raw.string("refId") ?: return@edit
+                        val comp = doc.root.arr("assets")?.items?.filterIsInstance<JsonObj>()?.firstOrNull { it.string("id") == compId }
+                        val width = comp?.int("w") ?: doc.width
+                        val height = comp?.int("h") ?: doc.height
+                        val layer = Creator.shapeLayer(doc, index.layerArray(compId), name, width / 2.0, height / 2.0, *groups.toTypedArray())
+                        created = Creator.insertLayer(doc, compId, layer)?.let(::LayerTarget)
+                    } else {
+                        val parentId = raw.int("ind") ?: return@edit
+                        val scope = parent.layer.scope
+                        val layers = index.layerArray(scope) ?: return@edit
+                        fun isDescendant(candidate: JsonObj): Boolean {
+                            var id = candidate.int("parent")
+                            var depth = 0
+                            while (id != null && depth++ < 64) {
+                                if (id == parentId) return true
+                                id = layers.items.filterIsInstance<JsonObj>().firstOrNull { it.int("ind") == id }?.int("parent")
+                            }
+                            return false
+                        }
+                        val lastChild = layers.items.filterIsInstance<JsonObj>().mapIndexedNotNull { i, candidate ->
+                            i.takeIf { isDescendant(candidate) }
+                        }.maxOrNull() ?: parent.layer.index
+                        val layer = Creator.shapeLayer(doc, layers, name, 0.0, 0.0, *groups.toTypedArray()).also { it.putInt("parent", parentId) }
+                        created = Creator.insertLayer(doc, scope, layer, lastChild + 1)?.let(::LayerTarget)
+                    }
+                }
+            }
+        }
+        created?.let { select(listOf(it)) }
+        return created
     }
 
     /** Adds text as hand-drawn centerline strokes ([lines] extracted from a rendered mask by [Skeleton]). */
-    fun addCenterlineText(lines: Centerline, scale: Double, color: Rgba, name: String = "Text"): LayerTarget? {
+    fun addCenterlineText(lines: Centerline, scale: Double, color: Rgba, name: String = "Text", parent: Target? = null): LayerTarget? {
         val (g, _) = CenterlineShape.group(lines, scale, color, name) ?: return null
-        return addLayer(name, doc.width / 2.0, doc.height / 2.0, color, g)
+        return if (parent == null) addLayer(name, doc.width / 2.0, doc.height / 2.0, color, g)
+        else insertGroupsAtTarget(name, listOf(g), parent)
     }
 
     /** Adds imported/system font glyphs as filled, editable vector contours. */
-    fun addOutlinedText(contours: List<Bezier>, scale: Double, color: Rgba, name: String = "Text"): LayerTarget? {
+    fun addOutlinedText(contours: List<Bezier>, scale: Double, color: Rgba, name: String = "Text", parent: Target? = null): LayerTarget? {
         if (contours.isEmpty()) return null
         var minX = Double.MAX_VALUE; var minY = Double.MAX_VALUE
         var maxX = -Double.MAX_VALUE; var maxY = -Double.MAX_VALUE
@@ -1275,7 +1339,8 @@ class EditorSession(val doc: LottieDocument) {
             Creator.pathItem(Bezier(true, vertices, DoubleArray(vertices.size), DoubleArray(vertices.size)), "Glyph contour ${index + 1}")
         } + Creator.fill(color)
         val group = Creator.group(name, *items.toTypedArray())
-        return addLayer(name, doc.width / 2.0, doc.height / 2.0, color, group)
+        return if (parent == null) addLayer(name, doc.width / 2.0, doc.height / 2.0, color, group)
+        else insertGroupsAtTarget(name, listOf(group), parent)
     }
 
     // ---- path (node) editing -----------------------------------------------------------------------
