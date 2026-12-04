@@ -1,15 +1,19 @@
 package ir.sina.tgsstudio.editor
 
+import ir.sina.tgsstudio.document.json.JsonArr
+import ir.sina.tgsstudio.document.json.JsonNum
 import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonStr
+import ir.sina.tgsstudio.document.json.JsonValue
 import ir.sina.tgsstudio.document.json.deepCopy
 
 /**
- * Undo/redo by whole-document snapshots. Documents are small (a TGS is capped at 64 KB compressed),
- * so snapshots are simpler and safer than per-operation inverses: undo can never corrupt the document.
- * Drags use [begin]/[commit] so a whole gesture becomes one step.
+ * Undo/redo by whole-document snapshots. Snapshot retention is memory-budgeted because imported
+ * TGS documents can expand far beyond their compressed file size. Drags use begin/commit so a
+ * whole gesture becomes one step.
  */
 class History(private val root: JsonObj, private val limit: Int = 100) {
-    private class Entry(val label: String, val snapshot: JsonObj)
+    private class Entry(val label: String, val snapshot: JsonObj?, val weight: Long)
 
     private val undoStack = ArrayDeque<Entry>()
     private val redoStack = ArrayDeque<Entry>()
@@ -26,13 +30,64 @@ class History(private val root: JsonObj, private val limit: Int = 100) {
     val redoLabel: String? get() = redoStack.lastOrNull()?.label
     val isGestureOpen: Boolean get() = pending != null
 
+    /**
+     * Estimate retained heap cost without serializing the document (which would itself allocate a
+     * second full JSON string). The estimate deliberately includes per-node/map/list overhead.
+     */
+    private fun estimateWeight(value: JsonValue): Long {
+        val work = ArrayDeque<JsonValue>()
+        work.addLast(value)
+        var bytes = 0L
+        while (work.isNotEmpty()) {
+            when (val item = work.removeLast()) {
+                is JsonObj -> {
+                    bytes += 112L
+                    item.fields.forEach { (key, child) ->
+                        bytes += 40L + key.length * 2L
+                        work.addLast(child)
+                    }
+                }
+                is JsonArr -> {
+                    bytes += 64L + item.items.size * 8L
+                    item.items.forEach(work::addLast)
+                }
+                is JsonStr -> bytes += 40L + item.value.length * 2L
+                is JsonNum -> bytes += 32L
+                else -> bytes += 16L
+            }
+            if (bytes > MAX_SNAPSHOT_BYTES) return bytes
+        }
+        return bytes
+    }
+
+    private fun retainedWeight(): Long =
+        undoStack.sumOf { it.weight } + redoStack.sumOf { it.weight } + (pending?.weight ?: 0L)
+
+    private fun makeRoom(weight: Long) {
+        while (undoStack.isNotEmpty() && retainedWeight() + weight > MAX_RETAINED_BYTES) {
+            undoStack.removeFirst()
+        }
+        while (redoStack.isNotEmpty() && retainedWeight() + weight > MAX_RETAINED_BYTES) {
+            redoStack.removeFirst()
+        }
+    }
+
     fun begin(label: String) {
         if (pending == null) {
-            pending = Entry(label, root.deepCopy() as JsonObj)
+            val weight = estimateWeight(root)
+            // For exceptionally large documents, avoid cloning the whole tree just to create an
+            // undo snapshot. The edit still proceeds; old snapshots are discarded to release heap.
+            if (weight > MAX_SNAPSHOT_BYTES) {
+                undoStack.clear()
+                redoStack.clear()
+                pending = Entry(label, null, 0L)
+            } else {
+                makeRoom(weight)
+                redoStack.clear()
+                pending = Entry(label, root.deepCopy() as JsonObj, weight)
+            }
             pendingDepth = 1
         } else {
-            // Nested gestures (for example a slider drag inside the tool-settings transaction)
-            // must not commit the outer transaction when their pointer is released.
             pendingDepth++
         }
     }
@@ -41,9 +96,9 @@ class History(private val root: JsonObj, private val limit: Int = 100) {
         val p = pending ?: return
         pending = null
         pendingDepth = 0
-        if (p.snapshot == root) return // nothing changed
+        if (p.snapshot == null || p.snapshot == root) return
         undoStack.addLast(p)
-        while (undoStack.size > limit) undoStack.removeFirst()
+        while (undoStack.size > limit || retainedWeight() > MAX_RETAINED_BYTES) undoStack.removeFirst()
         redoStack.clear()
         revision++
     }
@@ -57,17 +112,17 @@ class History(private val root: JsonObj, private val limit: Int = 100) {
         commitPending()
     }
 
-    /** Abandons the open gesture and restores the document to how it was at [begin]. */
+    /** Abandons the open gesture and restores the document when a bounded snapshot exists. */
     fun cancel() {
         val p = pending ?: return
-        val changed = p.snapshot != root
+        val changed = p.snapshot != null && p.snapshot != root
         pending = null
         pendingDepth = 0
-        restore(p.snapshot)
+        p.snapshot?.let(::restore)
         if (changed) revision++
     }
 
-    /** Runs [block] as one undoable step. If it throws, the document is restored and the exception rethrown. */
+    /** Runs [block] as one undoable step. If it throws, the document is restored when possible. */
     fun <T> perform(label: String, block: () -> T): T {
         val nested = pending != null
         if (!nested) begin(label)
@@ -84,8 +139,9 @@ class History(private val root: JsonObj, private val limit: Int = 100) {
     fun undo(): Boolean {
         if (pending != null) commitPending()
         val e = undoStack.removeLastOrNull() ?: return false
-        redoStack.addLast(Entry(e.label, root.deepCopy() as JsonObj))
-        restore(e.snapshot)
+        val currentWeight = estimateWeight(root)
+        redoStack.addLast(Entry(e.label, root.deepCopy() as JsonObj, currentWeight))
+        restore(e.snapshot ?: return false)
         revision++
         return true
     }
@@ -93,8 +149,9 @@ class History(private val root: JsonObj, private val limit: Int = 100) {
     fun redo(): Boolean {
         if (pending != null) commitPending()
         val e = redoStack.removeLastOrNull() ?: return false
-        undoStack.addLast(Entry(e.label, root.deepCopy() as JsonObj))
-        restore(e.snapshot)
+        val currentWeight = estimateWeight(root)
+        undoStack.addLast(Entry(e.label, root.deepCopy() as JsonObj, currentWeight))
+        restore(e.snapshot ?: return false)
         revision++
         return true
     }
@@ -106,4 +163,10 @@ class History(private val root: JsonObj, private val limit: Int = 100) {
     }
 
     fun clear() { undoStack.clear(); redoStack.clear(); pending = null; pendingDepth = 0; revision++ }
+
+    private companion object {
+        // Conservative bounds: snapshot node overhead can be several times the compact JSON size.
+        const val MAX_SNAPSHOT_BYTES = 4L * 1024L * 1024L
+        const val MAX_RETAINED_BYTES = 8L * 1024L * 1024L
+    }
 }
