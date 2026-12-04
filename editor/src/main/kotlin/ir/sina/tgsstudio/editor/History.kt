@@ -14,6 +14,7 @@ class History(private val root: JsonObj, private val limit: Int = 100) {
     private val undoStack = ArrayDeque<Entry>()
     private val redoStack = ArrayDeque<Entry>()
     private var pending: Entry? = null
+    private var pendingDepth: Int = 0
 
     /** Bumped on every change so observers know to re-read the document. */
     var revision: Int = 0
@@ -26,12 +27,20 @@ class History(private val root: JsonObj, private val limit: Int = 100) {
     val isGestureOpen: Boolean get() = pending != null
 
     fun begin(label: String) {
-        if (pending == null) pending = Entry(label, root.deepCopy() as JsonObj)
+        if (pending == null) {
+            pending = Entry(label, root.deepCopy() as JsonObj)
+            pendingDepth = 1
+        } else {
+            // Nested gestures (for example a slider drag inside the tool-settings transaction)
+            // must not commit the outer transaction when their pointer is released.
+            pendingDepth++
+        }
     }
 
-    fun commit() {
+    private fun commitPending() {
         val p = pending ?: return
         pending = null
+        pendingDepth = 0
         if (p.snapshot == root) return // nothing changed
         undoStack.addLast(p)
         while (undoStack.size > limit) undoStack.removeFirst()
@@ -39,10 +48,20 @@ class History(private val root: JsonObj, private val limit: Int = 100) {
         revision++
     }
 
+    fun commit() {
+        if (pending == null) return
+        if (pendingDepth > 1) {
+            pendingDepth--
+            return
+        }
+        commitPending()
+    }
+
     /** Abandons the open gesture and restores the document to how it was at [begin]. */
     fun cancel() {
         val p = pending ?: return
         pending = null
+        pendingDepth = 0
         restore(p.snapshot)
         revision++
     }
@@ -62,7 +81,7 @@ class History(private val root: JsonObj, private val limit: Int = 100) {
     }
 
     fun undo(): Boolean {
-        if (pending != null) commit()
+        if (pending != null) commitPending()
         val e = undoStack.removeLastOrNull() ?: return false
         redoStack.addLast(Entry(e.label, root.deepCopy() as JsonObj))
         restore(e.snapshot)
@@ -85,5 +104,5 @@ class History(private val root: JsonObj, private val limit: Int = 100) {
         root.fields.putAll(snapshot.fields)
     }
 
-    fun clear() { undoStack.clear(); redoStack.clear(); pending = null; revision++ }
+    fun clear() { undoStack.clear(); redoStack.clear(); pending = null; pendingDepth = 0; revision++ }
 }
