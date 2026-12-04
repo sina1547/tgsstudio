@@ -447,11 +447,14 @@ class SessionTest {
         assertNull(s.setParent(listOf(childRef), parentRef, keepPosition = false).refused)
         s.select(listOf(LayerTarget(parentRef), LayerTarget(childRef)))
         val before = Hit.bounds(s.scene(), parentRef)!!
+        val beforeChild = Hit.bounds(s.scene(), childRef)!!
         s.beginGesture("Move selected hierarchy")
         s.dragBy(12.0, 0.0)
         s.endGesture()
         val after = Hit.bounds(s.scene(), parentRef)!!
+        val afterChild = Hit.bounds(s.scene(), childRef)!!
         assertEquals(12.0, after.centerX - before.centerX, 0.001)
+        assertEquals(12.0, afterChild.centerX - beforeChild.centerX, 0.001)
     }
 
     @Test fun editableTextSourceCanBeReopenedUpdatedAndConvertedToShapes() {
