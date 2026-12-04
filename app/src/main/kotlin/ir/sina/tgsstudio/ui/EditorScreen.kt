@@ -86,6 +86,7 @@ import ir.sina.tgsstudio.editor.SvgImport
 import ir.sina.tgsstudio.editor.Creator
 import ir.sina.tgsstudio.editor.RasterFrameAsset
 import ir.sina.tgsstudio.export.Exporter
+import ir.sina.tgsstudio.export.Validator
 import ir.sina.tgsstudio.parser.TgsCodec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
