@@ -1246,8 +1246,8 @@ class EditorSession(val doc: LottieDocument) {
         if (result.groups.isEmpty()) return result
         if (parent == null) {
             addLayer("SVG", doc.width / 2.0, doc.height / 2.0, null, *result.groups.toTypedArray())
-        } else {
-            insertGroupsAtTarget("SVG", result.groups, parent)
+        } else if (insertGroupsAtTarget("SVG", result.groups, parent) == null) {
+            return null
         }
         return result
     }
