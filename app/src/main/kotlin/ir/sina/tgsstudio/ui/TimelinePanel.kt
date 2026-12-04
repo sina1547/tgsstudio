@@ -271,7 +271,6 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
     // Keyframes are never compressed into the clip row: each diamond stays opposite its property.
     val hasInlineProperties = selectedIndex >= 0 && rows.isNotEmpty()
     val propertyBlockDp = if (hasInlineProperties) 28.dp + ROW_H * rows.size else 0.dp
-    val propertyBlockPx = with(LocalDensity.current) { propertyBlockDp.toPx() }
     val insertTopDp = 28.dp + 42.dp * (selectedIndex + 1)
     val insertTopPx = rulerPx + (selectedIndex + 1) * rowPx
     fun selectLayer(ref: LayerRef, keepSelected: Boolean = false) {
