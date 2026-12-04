@@ -680,10 +680,9 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             onDismiss = { showExport = false },
         )
     }
-    if (showCanvasSize) CanvasSizeDialog(
-        doc.width,
-        doc.height,
-        onApply = { width, height ->
+    if (showCanvasSize) CanvasWorkspaceDialog(
+        state = state,
+        onApplySize = { width, height ->
             state.act { setCanvasSize(width, height) }
             state.viewFitted = false
             state.fit(state.fitSize.x, state.fitSize.y)
