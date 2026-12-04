@@ -143,7 +143,11 @@ class EffectsTest {
     @Test fun fadesAndOpacityAnimation() {
         val (s, _) = session(); apply(s, EffectKind.FADE_IN, EffectParams(20.0, 30.0))
         near(0.0, s.alpha(0.0), 1e-6); near(0.0, s.alpha(20.0), 1e-6); near(1.0, s.alpha(50.0), 1e-6); near(1.0, s.alpha(170.0), 1e-6); assertTrue(s.alpha(35.0) in 0.2..0.99)
-        assertTrue(nullsOf(s).isEmpty(), "opacity effects animate the layer itself")
+        assertEquals(1, nullsOf(s).size, "fade effects keep an editable controller around the original layer")
+        assertEquals("Fx: Fade In", s.doc.layers[nullsOf(s).single().index].name)
+        val fadeController = nullsOf(s).single()
+        assertTrue(s.removeEffectNull(fadeController))
+        near(1.0, s.alpha(0.0), 1e-6, "removing a fade restores the original opacity")
         val (o, _) = session(); apply(o, EffectKind.FADE_OUT, EffectParams(20.0, 30.0))
         near(1.0, o.alpha(10.0), 1e-6); near(0.0, o.alpha(50.0), 1e-6); near(0.0, o.alpha(170.0), 1e-6)
         val (b, _) = session(); apply(b, EffectKind.OPACITY, EffectParams(0.0, 40.0, loop = true))
@@ -165,12 +169,13 @@ class EffectsTest {
         val (s, _) = session(); val rest = s.world("box", 0.0)
         apply(s, EffectKind.ZOOM_IN, EffectParams(0.0, 30.0)); apply(s, EffectKind.ROTATE, EffectParams(0.0, 40.0))
         apply(s, EffectKind.FADE_IN, EffectParams(0.0, 20.0))
-        val nulls = nullsOf(s); assertEquals(2, nulls.size)
-        assertEquals(listOf("Fx: Rotation", "Fx: Zoom In"), nulls.map { s.doc.layers[it.index].name })      // innermost first
-        near(20.0, s.bounds(0.0)!!.width, 0.5, "both effects stack: zoomed to 20% with the rotation still at 0")
+        val nulls = nullsOf(s); assertEquals(3, nulls.size)
+        assertEquals(listOf("Fx: Fade In", "Fx: Rotation", "Fx: Zoom In"), nulls.map { s.doc.layers[it.index].name }) // innermost first
+        near(20.0, s.bounds(0.0)!!.width, 0.5, "transform effects stack beneath the fade controller")
         near(0.0, s.alpha(0.0), 1e-6)
         clean(s)
-        assertTrue(s.removeEffectNull(nulls[0]))                                // drop the rotation
+        assertTrue(s.removeEffectNull(nulls[1]))                                // drop the rotation
+        assertTrue(s.removeEffectNull(nullsOf(s).first()))                     // drop the fade
         assertEquals(1, nullsOf(s).size); s.select(listOf(LayerTarget(s.box())))
         near(20.0, s.bounds(0.0)!!.width, 0.5)                                  // zoom-in still there
         assertTrue(s.removeEffectNull(nullsOf(s).single()))
