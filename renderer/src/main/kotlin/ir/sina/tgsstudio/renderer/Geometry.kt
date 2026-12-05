@@ -77,17 +77,37 @@ class Contour(val segments: List<Cubic>, val closed: Boolean) {
     val length: Double by lazy { segments.sumOf { it.length } }
     fun transformed(m: Affine) = Contour(segments.map { it.transformed(m) }, closed)
 
-    /** Applies an editable Lottie Round Corners modifier without flattening the original curves. */
+    /** Angle-aware, tangent-aligned Round Corners modifier; source curves remain editable. */
     fun rounded(radius: Double): Contour {
-        val r = radius.coerceAtLeast(0.0)
+        val requested = radius.coerceAtLeast(0.0)
         val n = segments.size
-        if (r <= 0.0 || n < 2) return this
+        if (requested <= 0.0 || n < 2) return this
         val cornerCount = if (closed) n else n - 1
         val trims = DoubleArray(n)
+        val handles = DoubleArray(n)
+        fun unit(x: Double, y: Double): Pair<Double, Double> {
+            val len = hypot(x, y).coerceAtLeast(1e-12)
+            return (x / len) to (y / len)
+        }
+        fun startTangent(c: Cubic): Pair<Double, Double> {
+            val dx = c.x1 - c.x0; val dy = c.y1 - c.y0
+            return if (hypot(dx, dy) > 1e-9) unit(dx, dy) else unit(c.x3 - c.x0, c.y3 - c.y0)
+        }
+        fun endTangent(c: Cubic): Pair<Double, Double> {
+            val dx = c.x3 - c.x2; val dy = c.y3 - c.y2
+            return if (hypot(dx, dy) > 1e-9) unit(dx, dy) else unit(c.x3 - c.x0, c.y3 - c.y0)
+        }
         for (vertex in 0 until cornerCount) {
             val prev = segments[vertex]
             val next = segments[(vertex + 1) % n]
-            trims[vertex] = min(r, min(prev.length * 0.49, next.length * 0.49))
+            val incoming = endTangent(prev)
+            val outgoing = startTangent(next)
+            val dot = (-incoming.first * outgoing.first - incoming.second * outgoing.second).coerceIn(-1.0, 1.0)
+            val angle = kotlin.math.acos(dot).coerceIn(1e-4, Math.PI - 1e-4)
+            val factor = kotlin.math.tan(angle / 2.0).coerceAtLeast(1e-6)
+            val trim = min(requested / factor, min(prev.length * 0.49, next.length * 0.49))
+            trims[vertex] = trim
+            handles[vertex] = (4.0 / 3.0) * kotlin.math.tan((Math.PI - angle) / 4.0) * trim * factor
         }
         val out = ArrayList<Cubic>(n * 2)
         if (!closed) out += segments.first().slice(0.0, (segments.first().length - trims[0]).coerceAtLeast(0.0))
@@ -96,26 +116,20 @@ class Contour(val segments: List<Cubic>, val closed: Boolean) {
             val prevIndex = (vertex - 1 + n) % n
             val prev = segments[prevIndex]
             val next = segments[vertex]
-            val d = trims[prevIndex]
-            val e = d
             val startTrim = if (closed || prevIndex > 0) trims[(prevIndex - 1 + n) % n] else 0.0
-            val before = prev.slice(startTrim, (prev.length - d).coerceAtLeast(startTrim))
-            val after = next.slice(e, next.length)
-            val vx = prev.x3
-            val vy = prev.y3
-            val x0 = before.x3; val y0 = before.y3
-            val x3 = after.x0; val y3 = after.y0
-            out += Cubic(
-                x0, y0,
-                x0 + (vx - x0) * (2.0 / 3.0), y0 + (vy - y0) * (2.0 / 3.0),
-                x3 + (vx - x3) * (2.0 / 3.0), y3 + (vy - y3) * (2.0 / 3.0),
-                x3, y3,
-            )
+            val before = prev.slice(startTrim, (prev.length - trims[prevIndex]).coerceAtLeast(startTrim))
+            val after = next.slice(trims[prevIndex], next.length)
+            val inDir = endTangent(before)
+            val outDir = startTangent(after)
+            val h = handles[prevIndex]
+            out += Cubic(before.x3, before.y3,
+                before.x3 + inDir.first * h, before.y3 + inDir.second * h,
+                after.x0 - outDir.first * h, after.y0 - outDir.second * h,
+                after.x0, after.y0)
             val endTrim = if (closed || vertex < n - 1) trims[vertex] else 0.0
-            out += next.slice(e, (next.length - endTrim).coerceAtLeast(e))
+            out += next.slice(trims[prevIndex], (next.length - endTrim).coerceAtLeast(trims[prevIndex]))
         }
-        if (closed) return Contour(out, true)
-        return Contour(out, false)
+        return Contour(out, closed)
     }
 }
 
