@@ -42,6 +42,19 @@ class GeometryTest {
         assertTrue(rounded.length < sharp.length)
     }
 
+    @Test fun roundedCornersKeepFiniteTangentAlignedObliqueGeometry() {
+        val line = Contour(listOf(
+            Cubic(0.0, 0.0, 0.0, 0.0, 50.0, 0.0, 50.0, 0.0),
+            Cubic(50.0, 0.0, 50.0, 0.0, 75.0, 43.3012701892, 75.0, 43.3012701892),
+        ), false)
+        val result = line.rounded(8.0)
+        assertEquals(3, result.segments.size)
+        assertTrue(result.segments.all { it.length.isFinite() })
+        val arc = result.segments[1]
+        assertTrue(arc.x1 >= arc.x0)
+        assertTrue(arc.y2 <= arc.y3)
+    }
+
     @Test fun roundedCornersClampToShortSegments() {
         val line = Contour(listOf(
             Cubic(0.0, 0.0, 0.0, 0.0, 5.0, 0.0, 5.0, 0.0),
