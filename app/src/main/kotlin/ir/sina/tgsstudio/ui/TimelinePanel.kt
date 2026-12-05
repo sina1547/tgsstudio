@@ -239,7 +239,7 @@ fun TimelinePanel(state: EditorState) {
             LayerTracks(state, contentWidthDp, hScroll, rows, scope)
 
             if (selEntry != null && sk != null) {
-                CompositionLocalProvider(LocalLayoutDirection provides if (state.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     KeyframeBar(state, selEntry, sk.second)
                 }
             }
