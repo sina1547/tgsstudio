@@ -587,6 +587,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             }
         }
         if (!state.previewMode) ToolSettingsWindow(state, screenHeight - workspacePanelHeight, workspacePanelHeight)
+        if (!state.previewMode && state.touchpadWindowOpen) PathTouchpadWindow(state)
         }
     }
 
@@ -972,6 +973,7 @@ private fun ToolSettingsWindow(state: EditorState, dockTop: androidx.compose.ui.
                         maxLines = 1,
                     )
                 }
+                SmallButton(tr("Touchpad", "تاچ‌پد"), { state.touchpadWindowOpen = !state.touchpadWindowOpen })
                 IconBtn(Ic.Close, { state.cancelToolSettings() }, size = 30.dp, iconSize = 16.dp)
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))

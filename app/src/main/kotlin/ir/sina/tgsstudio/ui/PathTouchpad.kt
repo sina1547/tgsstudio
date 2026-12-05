@@ -6,6 +6,9 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
@@ -37,7 +41,7 @@ internal val PATH_TOUCHPAD_TOOLS = setOf(
 )
 
 @Composable
-internal fun PathTouchpad(state: EditorState, modifier: Modifier = Modifier) {
+internal fun PathTouchpad(state: EditorState, modifier: Modifier = Modifier, showHeader: Boolean = true) {
     val fa = state.isFa
     val toolLabel = when (state.tool) {
         Tool.PEN -> if (fa) "قلم بزیه · لمس: افزودن گره" else "Bezier Pen · tap to add anchor"
@@ -58,6 +62,7 @@ internal fun PathTouchpad(state: EditorState, modifier: Modifier = Modifier) {
         modifier.clip(RoundedCornerShape(14.dp)).background(StudioColors.Panel.copy(alpha = 0.97f)).padding(horizontal = 10.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
+        if (showHeader) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (fa) "تاچ‌پد ابزار" else "Tool touchpad", color = StudioColors.TextPrimary, fontSize = 12.sp)
             Text(toolLabel, color = StudioColors.TextMuted, fontSize = 9.sp, maxLines = 1, modifier = Modifier.weight(1f).padding(start = 9.dp))
@@ -70,6 +75,7 @@ internal fun PathTouchpad(state: EditorState, modifier: Modifier = Modifier) {
                 }
                 Text(handleLabel, color = StudioColors.Accent, fontSize = 9.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { state.pathTouchHandleMode = (state.pathTouchHandleMode + 1) % 3 }.padding(horizontal = 6.dp, vertical = 3.dp))
             }
+        }
         }
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))
@@ -136,6 +142,45 @@ internal fun PathTouchpad(state: EditorState, modifier: Modifier = Modifier) {
             Text("${"%.2f".format(state.pathTouchSensitivity)}×", color = StudioColors.Accent, fontSize = 10.sp)
         }
 
+    }
+}
+
+@Composable
+internal fun PathTouchpadWindow(state: EditorState) {
+    val fa = state.isFa
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.align(Alignment.TopStart)
+                .padding(start = 10.dp, top = 58.dp)
+                .offset { androidx.compose.ui.unit.IntOffset(state.touchpadWindowOffset.x.toInt(), state.touchpadWindowOffset.y.toInt()) }
+                .width(280.dp)
+                .zIndex(1200f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(StudioColors.Panel.copy(alpha = 0.98f))
+                .border(1.dp, StudioColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+        ) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, amount ->
+                            change.consume()
+                            state.touchpadWindowOffset = state.touchpadWindowOffset + Offset(amount.x, amount.y)
+                        }
+                    }
+                    .background(StudioColors.PanelRaised)
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(if (fa) "پنجره تاچ‌پد" else "Touchpad window", color = StudioColors.TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                SmallButton(
+                    if (state.touchpadMoveMode) (if (fa) "حرکت ✓" else "Move ✓") else (if (fa) "حرکت" else "Move"),
+                    { state.touchpadMoveMode = !state.touchpadMoveMode },
+                    primary = state.touchpadMoveMode,
+                )
+                IconBtn(Ic.Close, { state.touchpadWindowOpen = false }, size = 30.dp, iconSize = 16.dp)
+            }
+            PathTouchpad(state, Modifier.fillMaxWidth(), showHeader = false)
+        }
     }
 }
 

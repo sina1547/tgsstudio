@@ -239,7 +239,7 @@ fun TimelinePanel(state: EditorState) {
             LayerTracks(state, contentWidthDp, hScroll, rows, scope)
 
             if (selEntry != null && sk != null) {
-                CompositionLocalProvider(LocalLayoutDirection provides if (state.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     KeyframeBar(state, selEntry, sk.second)
                 }
             }
@@ -299,7 +299,7 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
     val nothingSelectedMessage = tr("Nothing selected", "چیزی انتخاب نشده")
 
     Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-        CompositionLocalProvider(LocalLayoutDirection provides if (state.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
             Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -326,9 +326,9 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
             }, enabled = selectedLayer?.let { state.session.canPasteLayerProperties(it) } == true)
         }
         }
-        CompositionLocalProvider(LocalLayoutDirection provides if (state.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(Modifier.fillMaxWidth().heightIn(max = 168.dp).verticalScroll(rememberScrollState())) {
-            CompositionLocalProvider(LocalLayoutDirection provides if (state.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Column(Modifier.width(LABEL_W).background(StudioColors.PanelRaised)) {
                 Box(Modifier.height(28.dp))
                 layerRows.forEachIndexed { index, row ->
