@@ -47,6 +47,11 @@ internal fun PathTouchpad(state: EditorState, modifier: Modifier = Modifier) {
         Tool.SMOOTH_NODE -> if (fa) "نرم‌کردن گره · نشانگر را روی گره ببرید و لمس کنید" else "Smooth point · position cursor on a node and tap"
         Tool.CORNER_NODE -> if (fa) "گوشه‌کردن گره · نشانگر را روی گره ببرید و لمس کنید" else "Corner point · position cursor on a node and tap"
         Tool.LINE -> if (fa) "خط · دو بار لمس برای تعیین ابتدا و انتها" else "Line · tap twice to set start and end"
+        Tool.SELECT -> if (state.touchpadMoveMode) {
+            if (fa) "جابه‌جایی همه اشیای انتخاب‌شده" else "Move all selected objects"
+        } else {
+            if (fa) "انتخاب · برای جابه‌جایی، حالت حرکت را فعال کنید" else "Select · enable Move to move selected objects"
+        }
         else -> ""
     }
     Column(
