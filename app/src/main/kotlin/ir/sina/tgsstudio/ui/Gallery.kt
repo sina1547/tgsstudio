@@ -407,7 +407,7 @@ private fun NewProjectDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int,
                     listOf("transparent", "#000000", "#FFFFFF", "#202124", "#101820", "#1B263B").forEach { color ->
                         Box(
                             Modifier.size(30.dp).clip(CircleShape)
-                                .background(if (color == "transparent") Brush.linearGradient(listOf(StudioColors.CheckerA, StudioColors.CheckerB)) else {
+                                .background(if (color == "transparent") Color.Transparent else {
                                     val argb = android.graphics.Color.parseColor(color)
                                     Color(
                                         red = android.graphics.Color.red(argb) / 255f,
