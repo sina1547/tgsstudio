@@ -407,7 +407,15 @@ private fun NewProjectDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int,
                     listOf("transparent", "#000000", "#FFFFFF", "#202124", "#101820", "#1B263B").forEach { color ->
                         Box(
                             Modifier.size(30.dp).clip(CircleShape)
-                                .background(if (color == "transparent") Brush.linearGradient(listOf(StudioColors.CheckerA, StudioColors.CheckerB)) else Color(android.graphics.Color.parseColor(color)))
+                                .background(if (color == "transparent") Brush.linearGradient(listOf(StudioColors.CheckerA, StudioColors.CheckerB)) else {
+                                    val argb = android.graphics.Color.parseColor(color)
+                                    Color(
+                                        red = android.graphics.Color.red(argb) / 255f,
+                                        green = android.graphics.Color.green(argb) / 255f,
+                                        blue = android.graphics.Color.blue(argb) / 255f,
+                                        alpha = android.graphics.Color.alpha(argb) / 255f,
+                                    )
+                                })
                                 .border(if (background == color) 2.dp else 1.dp, if (background == color) StudioColors.Accent else StudioColors.Divider, CircleShape)
                                 .clickable { background = color },
                             contentAlignment = Alignment.Center,
