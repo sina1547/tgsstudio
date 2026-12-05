@@ -536,6 +536,13 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             if (!state.previewMode) Ltr { TopBar(state, { if (state.toolSettingsOpen) state.cancelToolSettings() else if (state.dirty) showLeave = true else onExit() }, ::save, { state.confirmToolSettings(); showExport = true }, { menu = true }, menu, { menu = false }, { state.confirmToolSettings(); state.previewMode = true }, { showRename = true }, { state.confirmToolSettings(); showCanvasSize = true }) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 CanvasArea(state, { pendingImportParent = null; editingTextTarget = null; showText = true }, { showMediaChooser = true })
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(8.dp).width(38.dp).height(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(if (state.viewportControlMode) StudioColors.Accent else StudioColors.Panel.copy(alpha = 0.94f))
+                        .clickable { state.viewportControlMode = !state.viewportControlMode },
+                    contentAlignment = Alignment.Center,
+                ) { Text("⌕", color = Color.White, fontSize = 24.sp) }
 
                 state.message?.let { m ->
                     Text(m, color = Color.White, fontSize = 13.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp, start = 12.dp, end = 12.dp).clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelHigh).padding(horizontal = 14.dp, vertical = 8.dp))

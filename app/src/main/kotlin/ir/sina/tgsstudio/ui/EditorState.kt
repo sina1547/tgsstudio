@@ -262,15 +262,12 @@ class EditorState(val projectId: String, var projectName: String, val session: E
         viewFitted = true
     }
     fun zoomPan(centroid: Offset, zoom: Float, pan: Offset) {
-        // Keep the document canvas centered in the workspace; pinch changes scale only.
-        val ns = (viewScale * zoom).coerceIn(0.1f, 40f)
-        val k = ns / viewScale
-        val center = Offset(fitSize.x / 2f, fitSize.y / 2f)
-        viewOffset = Offset(
-            center.x - (center.x - viewOffset.x) * k,
-            center.y - (center.y - viewOffset.y) * k,
-        )
-        viewScale = ns
+        // Viewport-only transform around the gesture centroid.
+        val oldScale = viewScale.coerceAtLeast(0.0001f)
+        val nextScale = (oldScale * zoom).coerceIn(0.1f, 40f)
+        val factor = nextScale / oldScale
+        viewOffset = centroid - (centroid - viewOffset) * factor + pan
+        viewScale = nextScale
     }
     var fitSize by mutableStateOf(Offset.Zero)
 
@@ -301,6 +298,8 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     var pathTouchSensitivity by mutableFloatStateOf(1f)
     var pathTouchHandleMode by mutableIntStateOf(0)
     var pathTouchLineStart by mutableStateOf<Offset?>(null)
+    var touchpadMoveMode by mutableStateOf(false)
+    var viewportControlMode by mutableStateOf(false)
 
     // timeline
     var selectedKey by mutableStateOf<Pair<Int, Int>?>(null)   // focused (row, keyframe index)

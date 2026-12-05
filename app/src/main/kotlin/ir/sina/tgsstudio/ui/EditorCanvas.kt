@@ -386,7 +386,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
     val hitRadius = 22f * density
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
-        val tool = if (state.fxPreviewing) Tool.HAND else state.tool   // while an effect preview is open the canvas only pans
+        val tool = if (state.viewportControlMode || state.fxPreviewing) Tool.HAND else state.tool
         val session = state.session
         var mode = Mode.NONE
         var last = down.position
@@ -526,8 +526,10 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
             val event = awaitPointerEvent()
             val pressed = event.changes.count { it.pressed }
             if (pressed >= 2) {
-                if (mode != Mode.PINCH) { endCanvasGesture(); state.dragRect = null; state.drawPoints = emptyList(); mode = Mode.PINCH }
-                state.zoomPan(event.calculateCentroid(), event.calculateZoom(), event.calculatePan())
+                if (state.viewportControlMode) {
+                    if (mode != Mode.PINCH) { endCanvasGesture(); state.dragRect = null; state.drawPoints = emptyList(); mode = Mode.PINCH }
+                    state.zoomPan(event.calculateCentroid(), event.calculateZoom(), event.calculatePan())
+                }
                 event.changes.forEach { it.consume() }
                 continue
             }
@@ -591,7 +593,9 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
             }
 
             when (mode) {
-                Mode.PAN -> { state.viewOffset = state.viewOffset + d } // Hand tool pans the viewport without changing document coordinates.
+                Mode.PAN -> if (state.viewportControlMode || state.fxPreviewing) {
+                    state.viewOffset = state.viewOffset + d
+                } // Normal editing keeps the viewport fixed.
                 Mode.MOVE -> {
                     val dx = if (state.snapToGrid) {
                         val step = state.gridSpacing.coerceAtLeast(5f)

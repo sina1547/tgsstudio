@@ -3,6 +3,7 @@ package ir.sina.tgsstudio.ui
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -351,14 +352,15 @@ private fun BottomNavItem(icon: Ic, title: String, selected: Boolean, onClick: (
 private fun NewProjectDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int, Double, String) -> Unit) {
     val defaultName = tr("Untitled", "بدون‌نام")
     var name by remember { mutableStateOf(defaultName) }
-    var preset by remember { mutableStateOf("9:16") }
-    var width by remember { mutableStateOf("1080") }
-    var height by remember { mutableStateOf("1920") }
+    var preset by remember { mutableStateOf("1:1") }
+    var width by remember { mutableStateOf("512") }
+    var height by remember { mutableStateOf("512") }
+    var ratioLocked by remember { mutableStateOf(false) }
     var fps by remember { mutableStateOf("60") }
     var background by remember { mutableStateOf("transparent") }
     val presets = listOf(
-        "1:1" to (1080 to 1080), "4:3" to (1440 to 1080), "4:5" to (1080 to 1350),
-        "9:16" to (1080 to 1920), "16:9" to (1920 to 1080),
+        "1:1" to (512 to 512), "4:3" to (512 to 384), "4:5" to (512 to 640),
+        "9:16" to (288 to 512), "16:9" to (512 to 288),
     )
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -379,22 +381,48 @@ private fun NewProjectDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int,
                     }
                     SmallButton("Custom", { preset = "Custom" }, primary = preset == "Custom")
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(width, { width = it.filter(Char::isDigit); preset = "Custom" }, singleLine = true, label = { Text("Width") }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(height, { height = it.filter(Char::isDigit); preset = "Custom" }, singleLine = true, label = { Text("Height") }, modifier = Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(width, { value ->
+                        val next = value.filter(Char::isDigit)
+                        val oldW = width.toDoubleOrNull(); val oldH = height.toDoubleOrNull()
+                        width = next; preset = "Custom"
+                        if (ratioLocked && oldW != null && oldW > 0.0 && oldH != null && next.toDoubleOrNull() != null) {
+                            height = (next.toDouble() * oldH / oldW).toInt().coerceAtLeast(16).toString()
+                        }
+                    }, singleLine = true, label = { Text("Width") }, modifier = Modifier.weight(1f))
+                    Text(if (ratioLocked) "🔒" else "🔓", color = StudioColors.Accent,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { ratioLocked = !ratioLocked }.padding(7.dp))
+                    OutlinedTextField(height, { value ->
+                        val next = value.filter(Char::isDigit)
+                        val oldH = height.toDoubleOrNull(); val oldW = width.toDoubleOrNull()
+                        height = next; preset = "Custom"
+                        if (ratioLocked && oldH != null && oldH > 0.0 && oldW != null && next.toDoubleOrNull() != null) {
+                            width = (next.toDouble() * oldW / oldH).toInt().coerceAtLeast(16).toString()
+                        }
+                    }, singleLine = true, label = { Text("Height") }, modifier = Modifier.weight(1f))
                 }
                 OutlinedTextField(fps, { fps = it.filter { c -> c.isDigit() || c == '.' } }, singleLine = true, label = { Text(tr("Custom FPS (1–120)", "نرخ فریم دلخواه (۱ تا ۱۲۰)")) }, modifier = Modifier.fillMaxWidth())
                 Text(tr("Background", "پس‌زمینه"), color = StudioColors.TextMuted, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf("transparent", "#000000", "#FFFFFF").forEach { color ->
-                        SmallButton(if (color == "transparent") tr("Transparent", "شفاف") else color, { background = color }, primary = background == color)
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf("transparent", "#000000", "#FFFFFF", "#202124", "#101820", "#1B263B").forEach { color ->
+                        Box(
+                            Modifier.size(30.dp).clip(CircleShape)
+                                .background(if (color == "transparent") Color.Transparent else {
+                                    val argb = android.graphics.Color.parseColor(color)
+                                    Color(
+                                        red = android.graphics.Color.red(argb) / 255f,
+                                        green = android.graphics.Color.green(argb) / 255f,
+                                        blue = android.graphics.Color.blue(argb) / 255f,
+                                        alpha = android.graphics.Color.alpha(argb) / 255f,
+                                    )
+                                })
+                                .border(if (background == color) 2.dp else 1.dp, if (background == color) StudioColors.Accent else StudioColors.Divider, CircleShape)
+                                .clickable { background = color },
+                            contentAlignment = Alignment.Center,
+                        ) { if (color == "transparent") Text("∅", color = StudioColors.TextPrimary, fontSize = 12.sp) }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf("#202124", "#101820", "#1B263B").forEach { color ->
-                        SmallButton(color, { background = color }, primary = background == color)
-                    }
-                }
+                Text(tr("HEX entry remains available in advanced color settings.", "ورود HEX در تنظیمات پیشرفته رنگ باقی می‌ماند."), color = StudioColors.TextMuted, fontSize = 10.sp)
                 Text(tr("Transparent is the default. TGS export remains transparent; a solid background is stored as composition metadata.", "شفافیت پیش‌فرض است. خروجی TGS همچنان شفاف می‌ماند؛ پس‌زمینهٔ رنگی به‌عنوان مشخصات کامپوزیشن ذخیره می‌شود."), color = StudioColors.TextMuted, fontSize = 11.sp)
             }
         },
