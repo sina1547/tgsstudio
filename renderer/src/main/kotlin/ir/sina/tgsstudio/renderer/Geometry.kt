@@ -77,59 +77,98 @@ class Contour(val segments: List<Cubic>, val closed: Boolean) {
     val length: Double by lazy { segments.sumOf { it.length } }
     fun transformed(m: Affine) = Contour(segments.map { it.transformed(m) }, closed)
 
-    /** Angle-aware, tangent-aligned Round Corners modifier; source curves remain editable. */
+    /** Round each genuine corner with a tangent-aligned cubic approximation of a circular fillet. */
     fun rounded(radius: Double): Contour {
-        val requested = radius.coerceAtLeast(0.0)
+        val requestedRadius = radius.coerceAtLeast(0.0)
         val n = segments.size
-        if (requested <= 0.0 || n < 2) return this
+        if (requestedRadius <= 0.0 || n < 2) return this
         val cornerCount = if (closed) n else n - 1
-        val trims = DoubleArray(n)
-        val handles = DoubleArray(n)
-        fun unit(x: Double, y: Double): Pair<Double, Double> {
-            val len = hypot(x, y).coerceAtLeast(1e-12)
+        val trims = DoubleArray(cornerCount)
+        val handles = DoubleArray(cornerCount)
+
+        fun unit(x: Double, y: Double): Pair<Double, Double>? {
+            val len = hypot(x, y)
+            if (len <= 1e-10) return null
             return (x / len) to (y / len)
         }
-        fun startTangent(c: Cubic): Pair<Double, Double> {
-            val dx = c.x1 - c.x0; val dy = c.y1 - c.y0
-            return if (hypot(dx, dy) > 1e-9) unit(dx, dy) else unit(c.x3 - c.x0, c.y3 - c.y0)
+        fun startTangent(c: Cubic): Pair<Double, Double>? =
+            unit(c.x1 - c.x0, c.y1 - c.y0) ?: unit(c.x3 - c.x0, c.y3 - c.y0)
+        fun endTangent(c: Cubic): Pair<Double, Double>? =
+            unit(c.x3 - c.x2, c.y3 - c.y2) ?: unit(c.x3 - c.x0, c.y3 - c.y0)
+
+        for (corner in 0 until cornerCount) {
+            val incoming = endTangent(segments[corner]) ?: continue
+            val outgoing = startTangent(segments[(corner + 1) % n]) ?: continue
+            val dot = (incoming.first * outgoing.first + incoming.second * outgoing.second).coerceIn(-1.0, 1.0)
+            val turn = kotlin.math.acos(dot)
+            if (turn < 1e-4 || Math.PI - turn < 1e-3) continue
+
+            val tangentFactor = kotlin.math.tan(turn / 2.0)
+            if (!tangentFactor.isFinite() || tangentFactor <= 1e-8) continue
+            val incomingLength = segments[corner].length
+            val outgoingLength = segments[(corner + 1) % n].length
+            val trim = min(requestedRadius * tangentFactor, min(incomingLength * 0.49, outgoingLength * 0.49))
+            if (trim <= 1e-8) continue
+
+            val effectiveRadius = trim / tangentFactor
+            trims[corner] = trim
+            handles[corner] = (4.0 / 3.0) * kotlin.math.tan(turn / 4.0) * effectiveRadius
         }
-        fun endTangent(c: Cubic): Pair<Double, Double> {
-            val dx = c.x3 - c.x2; val dy = c.y3 - c.y2
-            return if (hypot(dx, dy) > 1e-9) unit(dx, dy) else unit(c.x3 - c.x0, c.y3 - c.y0)
+
+        val out = ArrayList<Cubic>(n + cornerCount)
+        if (!closed) {
+            out += segments[0].slice(0.0, (segments[0].length - trims[0]).coerceAtLeast(0.0))
+            for (corner in 0 until cornerCount) {
+                val incoming = segments[corner]
+                val outgoingIndex = corner + 1
+                val outgoing = segments[outgoingIndex]
+                val trim = trims[corner]
+                if (trim > 0.0) {
+                    val before = incoming.slice(
+                        if (corner == 0) 0.0 else trims[corner - 1],
+                        (incoming.length - trim).coerceAtLeast(0.0),
+                    )
+                    val afterEndTrim = if (outgoingIndex < cornerCount) trims[outgoingIndex] else 0.0
+                    val after = outgoing.slice(trim, (outgoing.length - afterEndTrim).coerceAtLeast(trim))
+                    val inDir = endTangent(before)
+                    val outDir = startTangent(after)
+                    if (inDir != null && outDir != null) {
+                        val h = handles[corner]
+                        out += Cubic(before.x3, before.y3,
+                            before.x3 + inDir.first * h, before.y3 + inDir.second * h,
+                            after.x0 - outDir.first * h, after.y0 - outDir.second * h,
+                            after.x0, after.y0)
+                    }
+                }
+                val nextEndTrim = if (outgoingIndex < cornerCount) trims[outgoingIndex] else 0.0
+                out += outgoing.slice(trim, (outgoing.length - nextEndTrim).coerceAtLeast(trim))
+            }
+        } else {
+            // Start at the join between the last and first segments; emit each source segment once.
+            for (step in 0 until n) {
+                val corner = (n - 1 + step) % n
+                val outgoingIndex = (corner + 1) % n
+                val incoming = segments[corner]
+                val outgoing = segments[outgoingIndex]
+                val trim = trims[corner]
+                if (trim > 0.0) {
+                    val beforeStartTrim = trims[(corner - 1 + n) % n]
+                    val before = incoming.slice(beforeStartTrim, (incoming.length - trim).coerceAtLeast(beforeStartTrim))
+                    val after = outgoing.slice(trim, (outgoing.length - trims[outgoingIndex]).coerceAtLeast(trim))
+                    val inDir = endTangent(before)
+                    val outDir = startTangent(after)
+                    if (inDir != null && outDir != null) {
+                        val h = handles[corner]
+                        out += Cubic(before.x3, before.y3,
+                            before.x3 + inDir.first * h, before.y3 + inDir.second * h,
+                            after.x0 - outDir.first * h, after.y0 - outDir.second * h,
+                            after.x0, after.y0)
+                    }
+                }
+                out += outgoing.slice(trim, (outgoing.length - trims[outgoingIndex]).coerceAtLeast(trim))
+            }
         }
-        for (vertex in 0 until cornerCount) {
-            val prev = segments[vertex]
-            val next = segments[(vertex + 1) % n]
-            val incoming = endTangent(prev)
-            val outgoing = startTangent(next)
-            val dot = (-incoming.first * outgoing.first - incoming.second * outgoing.second).coerceIn(-1.0, 1.0)
-            val angle = kotlin.math.acos(dot).coerceIn(1e-4, Math.PI - 1e-4)
-            val factor = kotlin.math.tan(angle / 2.0).coerceAtLeast(1e-6)
-            val trim = min(requested / factor, min(prev.length * 0.49, next.length * 0.49))
-            trims[vertex] = trim
-            handles[vertex] = (4.0 / 3.0) * kotlin.math.tan((Math.PI - angle) / 4.0) * trim * factor
-        }
-        val out = ArrayList<Cubic>(n * 2)
-        if (!closed) out += segments.first().slice(0.0, (segments.first().length - trims[0]).coerceAtLeast(0.0))
-        val firstVertex = if (closed) 0 else 1
-        for (vertex in firstVertex until n) {
-            val prevIndex = (vertex - 1 + n) % n
-            val prev = segments[prevIndex]
-            val next = segments[vertex]
-            val startTrim = if (closed || prevIndex > 0) trims[(prevIndex - 1 + n) % n] else 0.0
-            val before = prev.slice(startTrim, (prev.length - trims[prevIndex]).coerceAtLeast(startTrim))
-            val after = next.slice(trims[prevIndex], next.length)
-            val inDir = endTangent(before)
-            val outDir = startTangent(after)
-            val h = handles[prevIndex]
-            out += Cubic(before.x3, before.y3,
-                before.x3 + inDir.first * h, before.y3 + inDir.second * h,
-                after.x0 - outDir.first * h, after.y0 - outDir.second * h,
-                after.x0, after.y0)
-            val endTrim = if (closed || vertex < n - 1) trims[vertex] else 0.0
-            out += next.slice(trims[prevIndex], (next.length - endTrim).coerceAtLeast(trims[prevIndex]))
-        }
-        return Contour(out, closed)
+        return if (out.isEmpty()) this else Contour(out, closed)
     }
 }
 
