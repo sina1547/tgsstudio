@@ -537,7 +537,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 CanvasArea(state, { pendingImportParent = null; editingTextTarget = null; showText = true }, { showMediaChooser = true })
                 Box(
-                    Modifier.align(Alignment.TopEnd).padding(8.dp).size(38.dp)
+                    Modifier.align(Alignment.TopEnd).padding(8.dp).width(38.dp).height(38.dp)
                         .clip(RoundedCornerShape(11.dp))
                         .background(if (state.viewportControlMode) StudioColors.Accent else StudioColors.Panel.copy(alpha = 0.94f))
                         .clickable { state.viewportControlMode = !state.viewportControlMode },
