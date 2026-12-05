@@ -28,14 +28,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,10 +85,11 @@ fun ToolWindowProperties(state: EditorState) {
     @Suppress("UNUSED_VARIABLE")
     val sessionRevision = state.tick
 
-    if (state.tool in PATH_TOUCHPAD_TOOLS) {
+    val selection = state.session.selection
+    // One shared touch surface handles path precision and selected-object movement.
+    if (state.tool in PATH_TOUCHPAD_TOOLS || selection.isNotEmpty()) {
         PathTouchpad(state, Modifier.fillMaxWidth().padding(bottom = 6.dp))
     }
-    val selection = state.session.selection
     val target = selection.firstOrNull() ?: return
     val maskTarget = selection.filterIsInstance<LayerTarget>().firstOrNull()
         ?: LayerTarget(target.layer)
@@ -286,13 +285,8 @@ private fun Section(name: String, defaultOpen: Boolean = true, content: @Composa
 private fun TransformSection(state: EditorState, t: Target) {
     val v = state.session.transformOf(t) ?: return
     var linked by rememberSaveable { mutableStateOf(true) }
-    var showMovePad by rememberSaveable { mutableStateOf(false) }
     val box = state.session.let { s -> if (t is LayerTarget) ir.sina.tgsstudio.editor.Hit.bounds(s.scene(), t.layer) else ir.sina.tgsstudio.editor.Hit.bounds(s.scene(), t.layer, (t as ShapeTarget).ref.path) }
     Section(tr("Transform", "تبدیل")) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SmallButton(tr("Touchpad", "تاچ‌پد حرکت"), { showMovePad = true }, ic = Ic.Hand, enabled = state.session.selection.isNotEmpty())
-            Text(tr("${state.session.selection.size} selected", "${state.session.selection.size} انتخاب"), color = StudioColors.TextMuted, fontSize = 10.sp)
-        }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             NumberField(v.x, { state.act { setPosition(t, it, v.y) } }, Modifier.weight(1f), label = "X")
             NumberField(v.y, { state.act { setPosition(t, v.x, it) } }, Modifier.weight(1f), label = "Y")
@@ -321,7 +315,6 @@ private fun TransformSection(state: EditorState, t: Target) {
         }
         AlignmentControls(state)
     }
-    if (showMovePad) TransformTouchpadDialog(state, onDismiss = { showMovePad = false })
 }
 
 @Composable
@@ -355,85 +348,6 @@ private fun AlignmentControls(state: EditorState) {
             IconBtn(Ic.DistributeV, { state.act { distributeSelectionVertically() } }, enabled = count >= 3, size = 34.dp, iconSize = 19.dp, modifier = Modifier.semantics { contentDescription = "Distribute vertically" })
         }
     }
-}
-
-@Composable
-private fun TransformTouchpadDialog(state: EditorState, onDismiss: () -> Unit) {
-    var sensitivity by rememberSaveable { mutableStateOf(1f) }
-    var step by rememberSaveable { mutableStateOf(1f) }
-    var movedX by remember { mutableStateOf(0.0) }
-    var movedY by remember { mutableStateOf(0.0) }
-    var active by remember { mutableStateOf(true) }
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        state.session.beginGesture("Touchpad move selection")
-        onDispose {
-            if (active && state.session.history.isGestureOpen) state.session.cancelGesture()
-            state.changed()
-        }
-    }
-    fun move(dx: Float, dy: Float) {
-        if (!active) return
-        val scale = state.viewScale.coerceAtLeast(0.05f)
-        val x = dx.toDouble() * sensitivity / scale
-        val y = dy.toDouble() * sensitivity / scale
-        state.session.dragBy(x, y)
-        movedX += x
-        movedY += y
-        state.changed()
-    }
-    fun finish(apply: Boolean) {
-        if (!active) return
-        if (state.session.history.isGestureOpen) {
-            if (apply) state.session.endGesture() else state.session.cancelGesture()
-        }
-        active = false
-        state.changed()
-        onDismiss()
-    }
-    AlertDialog(
-        onDismissRequest = { finish(false) },
-        containerColor = StudioColors.Panel,
-        title = { Text(tr("Move selection", "جابه‌جایی انتخاب"), color = StudioColors.TextPrimary) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("X  ${if (movedX >= 0) "+" else ""}${fmt(movedX, 2)}     Y  ${if (movedY >= 0) "+" else ""}${fmt(movedY, 2)}", color = StudioColors.Accent, fontSize = 12.sp)
-                Box(
-                    Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(12.dp))
-                        .background(StudioColors.PanelRaised)
-                        .pointerInput(sensitivity, active) {
-                            detectDragGestures { change, amount ->
-                                change.consume()
-                                move(amount.x, amount.y)
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(tr("Drag in any direction", "برای حرکت در هر جهت بکشید"), color = StudioColors.TextMuted, fontSize = 11.sp)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Sensitivity", "حساسیت"), color = StudioColors.TextMuted, fontSize = 10.sp)
-                    Slider(value = sensitivity, onValueChange = { sensitivity = it }, valueRange = 0.1f..3f, modifier = Modifier.weight(1f))
-                    Text("${"%.1f".format(sensitivity)}×", color = StudioColors.Accent, fontSize = 10.sp)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Step", "گام"), color = StudioColors.TextMuted, fontSize = 10.sp)
-                    Slider(value = step, onValueChange = { step = it }, valueRange = 0.25f..20f, modifier = Modifier.weight(1f))
-                    Text(fmt(step.toDouble(), 2), color = StudioColors.Accent, fontSize = 10.sp)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    SmallButton("←", { move(-step, 0f) })
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        SmallButton("↑", { move(0f, -step) })
-                        SmallButton("↓", { move(0f, step) })
-                    }
-                    SmallButton("→", { move(step, 0f) })
-                }
-                Text(tr("All selected layers and shapes keep their relative offsets.", "فاصله نسبی لایه‌ها و شکل‌های انتخاب‌شده حفظ می‌شود."), color = StudioColors.TextMuted, fontSize = 10.sp)
-            }
-        },
-        confirmButton = { TextButton({ finish(true) }) { Text(tr("Apply", "تأیید"), color = StudioColors.Accent) } },
-        dismissButton = { TextButton({ finish(false) }) { Text(tr("Cancel", "انصراف"), color = StudioColors.TextMuted) } },
-    )
 }
 
 @Composable
