@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
@@ -52,8 +54,9 @@ internal fun PathTouchpad(state: EditorState, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (fa) "پنل لمسی مسیر" else "Path touchpad", color = StudioColors.TextPrimary, fontSize = 12.sp)
+            Text(if (fa) "تاچ‌پد ابزار" else "Tool touchpad", color = StudioColors.TextPrimary, fontSize = 12.sp)
             Text(toolLabel, color = StudioColors.TextMuted, fontSize = 9.sp, maxLines = 1, modifier = Modifier.weight(1f).padding(start = 9.dp))
+            SmallButton(if (state.touchpadMoveMode) (if (fa) "حرکت ✓" else "Move ✓") else (if (fa) "حرکت" else "Move"), { state.touchpadMoveMode = !state.touchpadMoveMode }, primary = state.touchpadMoveMode)
             if (state.tool == Tool.NODE) {
                 val handleLabel = when (state.pathTouchHandleMode) {
                     1 -> if (fa) "دسته خروجی" else "Out"
@@ -64,24 +67,25 @@ internal fun PathTouchpad(state: EditorState, modifier: Modifier = Modifier) {
             }
         }
         Box(
-            Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(10.dp))
+            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))
                 .background(StudioColors.PanelRaised)
-                .pointerInput(state.tool, state.pathTouchSensitivity, state.nodeIndex) {
+                .border(1.5.dp, StudioColors.Accent.copy(alpha = 0.8f), RoundedCornerShape(10.dp))
+                .pointerInput(state.tool, state.pathTouchSensitivity, state.nodeIndex, state.touchpadMoveMode) {
                     var movingNode = false
                     detectDragGestures(
                         onDragStart = {
-                            movingNode = state.tool == Tool.NODE && state.nodeIndex >= 0
-                            if (movingNode) state.session.beginGesture("Touchpad move node")
+                            movingNode = !state.touchpadMoveMode && state.tool == Tool.NODE && state.nodeIndex >= 0
+                            if (movingNode || state.touchpadMoveMode) state.session.beginGesture(if (state.touchpadMoveMode) "Touchpad move selection" else "Touchpad move node")
                         },
                         onDragEnd = {
-                            if (movingNode && state.session.history.isGestureOpen) {
+                            if ((movingNode || state.touchpadMoveMode) && state.session.history.isGestureOpen) {
                                 state.session.endGesture()
                                 state.changed()
                             }
                             movingNode = false
                         },
                         onDragCancel = {
-                            if (movingNode && state.session.history.isGestureOpen) {
+                            if ((movingNode || state.touchpadMoveMode) && state.session.history.isGestureOpen) {
                                 state.session.endGesture()
                                 state.changed()
                             }
@@ -91,7 +95,12 @@ internal fun PathTouchpad(state: EditorState, modifier: Modifier = Modifier) {
                             change.consume()
                             val dx = amount.x * state.pathTouchSensitivity / state.viewScale.coerceAtLeast(0.05f)
                             val dy = amount.y * state.pathTouchSensitivity / state.viewScale.coerceAtLeast(0.05f)
-                            if (movingNode) {
+                            if (state.touchpadMoveMode) {
+                                if (state.session.selection.isNotEmpty()) {
+                                    state.session.dragBy(dx.toDouble(), dy.toDouble())
+                                    state.changed()
+                                }
+                            } else if (movingNode) {
                                 moveSelectedPathNode(state, dx.toDouble(), dy.toDouble())
                             } else {
                                 movePathTouchCursor(state, dx, dy)
@@ -121,20 +130,8 @@ internal fun PathTouchpad(state: EditorState, modifier: Modifier = Modifier) {
             )
             Text("${"%.2f".format(state.pathTouchSensitivity)}×", color = StudioColors.Accent, fontSize = 10.sp)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            SmallButton("←", { nudgePathTouchCursor(state, -1f, 0f) })
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                SmallButton("↑", { nudgePathTouchCursor(state, 0f, -1f) })
-                SmallButton("↓", { nudgePathTouchCursor(state, 0f, 1f) })
-            }
-            SmallButton("→", { nudgePathTouchCursor(state, 1f, 0f) })
-        }
-    }
-}
 
-private fun nudgePathTouchCursor(state: EditorState, dx: Float, dy: Float) {
-    val step = (4f * state.pathTouchSensitivity / state.viewScale.coerceAtLeast(0.05f)).coerceAtLeast(1f)
-    movePathTouchCursor(state, dx * step, dy * step)
+    }
 }
 
 private fun movePathTouchCursor(state: EditorState, dx: Float, dy: Float) {
