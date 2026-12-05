@@ -247,9 +247,9 @@ object Shapes {
             Cubic(x0, y0, x0 + dx0 * K, y0 + dy0 * K, x3 - dx3 * K, y3 - dy3 * K, x3, y3)
         return Contour(listOf(
             line(rt, t + tr, rt, b - br),
-            arc(rt, b - br, rt - br, b, 0.0, br, br, 0.0),
+            arc(rt, b - br, rt - br, b, 0.0, br, -br, 0.0),
             line(rt - br, b, l + bl, b),
-            arc(l + bl, b, l, b - bl, -bl, 0.0, 0.0, bl),
+            arc(l + bl, b, l, b - bl, -bl, 0.0, 0.0, -bl),
             line(l, b - bl, l, t + tl),
             arc(l, t + tl, l + tl, t, 0.0, -tl, tl, 0.0),
             line(l + tl, t, rt - tr, t),
