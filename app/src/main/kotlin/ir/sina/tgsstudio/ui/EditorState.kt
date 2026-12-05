@@ -83,6 +83,8 @@ class EditorState(val projectId: String, var projectName: String, val session: E
     var toolsDrawerOpen by mutableStateOf(false)
     var toolSettingsOpen by mutableStateOf(false)
     var toolSettingsOffset by mutableStateOf(Offset.Zero)
+    var touchpadWindowOpen by mutableStateOf(false)
+    var touchpadWindowOffset by mutableStateOf(Offset.Zero)
 
     private var toolSettingsSnapshot: ToolSettingsSnapshot? = null
 
@@ -96,6 +98,8 @@ class EditorState(val projectId: String, var projectName: String, val session: E
             pathTouchSensitivity, pathTouchHandleMode, nodeIndex,
         )
         toolSettingsOffset = Offset.Zero
+        touchpadWindowOffset = Offset.Zero
+        touchpadWindowOpen = session.selection.isNotEmpty() || currentTool in PATH_TOUCHPAD_TOOLS
         toolSettingsOpen = true
         session.beginGesture("Tool settings")
     }
