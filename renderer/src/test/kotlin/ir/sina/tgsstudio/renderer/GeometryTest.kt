@@ -102,6 +102,18 @@ class GeometryTest {
         near(0.0, c.segments.last().x3); near(0.0, c.segments.last().y3)
     }
 
+    @Test fun standardRoundedRectangleBottomCornersKeepCorrectTangentsBeforeIndependentEditing() {
+        val c = Shapes.rect(0.0, 0.0, 100.0, 60.0, 10.0)
+        val bottomRight = c.segments[1]
+        val bottomLeft = c.segments[3]
+
+        assertTrue(bottomRight.x2 > bottomRight.x3)
+        near(bottomRight.y3, bottomRight.y2)
+        assertTrue(bottomLeft.x1 < bottomLeft.x0)
+        near(bottomLeft.y0, bottomLeft.y1)
+        assertTrue(bottomLeft.y2 > bottomLeft.y3)
+    }
+
     @Test fun independentlyRoundedRectangleBottomCornersHaveCorrectBezierTangents() {
         val c = Shapes.rectCorners(0.0, 0.0, 100.0, 60.0, 0.0, 0.0, 10.0, 10.0)
         val bottomRight = c.segments[1]
