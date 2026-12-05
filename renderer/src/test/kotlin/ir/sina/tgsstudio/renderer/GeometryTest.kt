@@ -112,7 +112,7 @@ class GeometryTest {
         near(bottomRight.y3, bottomRight.y2)
 
         // Bottom-left starts travelling left and ends travelling up.
-        assertTrue(bottomLeft.x1 > bottomLeft.x0)
+        assertTrue(bottomLeft.x1 < bottomLeft.x0)
         near(bottomLeft.y0, bottomLeft.y1)
         assertTrue(bottomLeft.y2 > bottomLeft.y3)
     }
