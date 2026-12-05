@@ -86,10 +86,6 @@ fun ToolWindowProperties(state: EditorState) {
     val sessionRevision = state.tick
 
     val selection = state.session.selection
-    // One shared touch surface handles path precision and selected-object movement.
-    if (state.tool in PATH_TOUCHPAD_TOOLS || selection.isNotEmpty()) {
-        PathTouchpad(state, Modifier.fillMaxWidth().padding(bottom = 6.dp))
-    }
     val target = selection.firstOrNull() ?: return
     val maskTarget = selection.filterIsInstance<LayerTarget>().firstOrNull()
         ?: LayerTarget(target.layer)
