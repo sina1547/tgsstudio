@@ -55,6 +55,36 @@ class GeometryTest {
         assertTrue(arc.y2 <= arc.y3)
     }
 
+    @Test fun roundedCornersDoNotDuplicateSegmentsAndStayContinuousOnClosedPaths() {
+        val sharp = Shapes.rect(0.0, 0.0, 120.0, 80.0, 0.0)
+        val rounded = sharp.rounded(12.0)
+        assertEquals(8, rounded.segments.size)
+        assertTrue(rounded.length < sharp.length)
+        for (i in rounded.segments.indices) {
+            val current = rounded.segments[i]
+            val next = rounded.segments[(i + 1) % rounded.segments.size]
+            near(current.x3, next.x0, 1e-5, "closed x continuity at $i")
+            near(current.y3, next.y0, 1e-5, "closed y continuity at $i")
+        }
+    }
+
+    @Test fun roundedCornersRespectAcuteAndObtusePolylineJoins() {
+        fun path(endX: Double, endY: Double) = Contour(listOf(
+            Cubic(0.0, 0.0, 0.0, 0.0, 60.0, 0.0, 60.0, 0.0),
+            Cubic(60.0, 0.0, 60.0, 0.0, endX, endY, endX, endY),
+        ), false)
+        for ((x, y) in listOf(45.0 to 45.0, 90.0 to 24.0, 35.0 to 85.0)) {
+            val source = path(x, y)
+            val rounded = source.rounded(9.0)
+            assertEquals(3, rounded.segments.size)
+            near(rounded.segments[0].x3, rounded.segments[1].x0, 1e-5)
+            near(rounded.segments[1].x3, rounded.segments[2].x0, 1e-5)
+            near(rounded.segments[1].y3, rounded.segments[2].y0, 1e-5)
+            assertTrue(rounded.segments.all { it.length.isFinite() })
+            assertTrue(rounded.length < source.length)
+        }
+    }
+
     @Test fun roundedCornersClampToShortSegments() {
         val line = Contour(listOf(
             Cubic(0.0, 0.0, 0.0, 0.0, 5.0, 0.0, 5.0, 0.0),
