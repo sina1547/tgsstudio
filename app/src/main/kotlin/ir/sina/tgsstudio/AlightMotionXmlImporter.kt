@@ -88,6 +88,21 @@ internal object AlightMotionXmlImporter {
             }
         }
 
+        fun countOwnEffects(layer: Element): Int {
+            var count = 0
+            fun visit(parent: Element) {
+                parent.elements().forEach { child ->
+                    // Effects belong to the nearest layer; do not count nested scene layers
+                    // here because each one is visited independently by buildSceneLayers.
+                    if (child.localTag() in layerTags) return@forEach
+                    if (child.localTag() == "effect") count++
+                    visit(child)
+                }
+            }
+            visit(layer)
+            return count
+        }
+
         fun buildSceneLayers(container: Element, canvasWidth: Int, canvasHeight: Int, endMs: Double): JsonArr {
             val result = JsonArr()
             fun collectLayerElements(parent: Element): List<Element> = parent.elements().flatMap { child ->
@@ -180,7 +195,7 @@ internal object AlightMotionXmlImporter {
                     snapshotFields.remove("_amXml")
                     snapshotFields.remove("_amSnapshot")
                     layer.putString("_amSnapshot", JsonObj(snapshotFields).toString())
-                    effects += element.descendants().count { it.localTag() == "effect" }
+                    effects += countOwnEffects(element)
                     result.items += layer
                     imported++
                 }
