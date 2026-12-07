@@ -210,24 +210,34 @@ internal object AlightMotionXmlImporter {
         val items = mutableListOf<JsonObj>()
         if (pathItems.isNotEmpty()) items += pathItems else geometry?.let { items += it }
         items.forEachIndexed { i, item -> if (item.string("nm") == "Path") item.putString("nm", "Path ${i + 1}") }
-        val gradient = e.descendants().firstOrNull { it.localTag() == "gradient" }
-        val fillElement = e.descendants().firstOrNull { it.localTag() in setOf("fillColor", "fill", "color") }
-        val fill = fillElement?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
-        if (gradient != null) {
-            val first = parseColor(gradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)
-            val last = parseColor(gradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
-            items += Creator.gradientFill(first, last)
-        } else if (fill != null || e.getAttribute("fillType") == "color") {
-            items += Creator.fill(fill ?: Rgba(1.0, 1.0, 1.0, 1.0))
-        }
+        // In native Alight Motion XML, a stroke's <color> is nested below
+        // <path-stroke>. It must never be mistaken for the shape's fill color.
         val strokeElement = e.descendants().firstOrNull { it.localTag() in setOf("path-stroke", "stroke", "border") }
+        val fillType = e.getAttribute("fillType").trim().lowercase()
+        val fillElement = e.descendants().firstOrNull { it.localTag() in setOf("fillColor", "fill") }
+            ?: e.descendants().firstOrNull { it.localTag() == "color" && strokeElement == null }
+        val fill = fillElement?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
+        val gradient = e.descendants().firstOrNull { it.localTag() == "gradient" }
+        if (fillType !in setOf("none", "stroke")) {
+            if (gradient != null) {
+                val first = parseColor(gradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)
+                val last = parseColor(gradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
+                items += Creator.gradientFill(first, last)
+            } else if (fill != null || fillType == "color") {
+                items += Creator.fill(fill ?: Rgba(1.0, 1.0, 1.0, 1.0))
+            }
+        }
         if (strokeElement != null && strokeElement.getAttribute("enabled") != "false") {
-            val color = strokeElement.elements().firstOrNull { it.localTag() in setOf("color", "fillColor") }
+            val color = strokeElement.descendants(includeSelf = true)
+                .firstOrNull { it.localTag() in setOf("color", "fillColor") }
                 ?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
                 ?: parseColor(strokeElement.getAttribute("color")) ?: Rgba(0.0, 0.0, 0.0, 1.0)
-            val strokeWidth = strokeElement.elements().firstOrNull { it.localTag() == "size" }
-                ?.doubleAttr("value", 2.0) ?: strokeElement.doubleAttr("width", 2.0)
-            items += Creator.stroke(color, strokeWidth.coerceIn(0.1, 256.0))
+            // Alight Motion exports stroke thickness as end-size, not width.
+            val strokeWidth = strokeElement.doubleAttr(
+                "end-size",
+                strokeElement.doubleAttr("width", 2.0),
+            ).coerceIn(0.1, 256.0)
+            items += Creator.stroke(color, strokeWidth)
         }
         val group = Creator.group(label, *items.toTypedArray())
         val layer = baseLayer(index, 4, label, ip, op, ks)
