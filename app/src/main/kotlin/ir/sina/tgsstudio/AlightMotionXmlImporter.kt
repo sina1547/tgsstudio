@@ -284,8 +284,6 @@ internal object AlightMotionXmlImporter {
     private fun primitivePath(shape: String, props: Map<String, Element>, width: Double, height: Double): JsonObj? {
         fun number(name: String, fallback: Double): Double =
             props[name]?.getAttribute("value")?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: fallback
-        fun vector(name: String, fallback: DoubleArray): DoubleArray =
-            props[name]?.getAttribute("value")?.numbers()?.takeIf { it.isNotEmpty() } ?: fallback
         val w = width.coerceAtLeast(1.0)
         val h = height.coerceAtLeast(1.0)
         val d = when (shape) {
