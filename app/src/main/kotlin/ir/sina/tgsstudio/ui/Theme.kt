@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.Color
@@ -92,7 +93,7 @@ fun StudioTheme(theme: String = "dark", accentHex: String = "1E7BFF", content: @
     MaterialTheme(colorScheme = c) {
         val density = LocalDensity.current
         androidx.compose.runtime.CompositionLocalProvider(
-            LocalDensity provides density.copy(fontScale = StudioTextSettings.fontScale),
+            LocalDensity provides Density(density.density, StudioTextSettings.fontScale),
             LocalTextStyle provides MaterialTheme.typography.bodyMedium.copy(fontFamily = StudioTextSettings.fontFamily),
             content = content,
         )
