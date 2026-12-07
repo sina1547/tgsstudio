@@ -84,7 +84,13 @@ fun EditorCanvas(state: EditorState, modifier: Modifier = Modifier) {
     val scene = remember(tick, frame) { state.session.scene(frame) }
     val box = remember(tick, frame, state.tool) { if (state.tool == Tool.SELECT) state.session.selectionBox() else null }
     val docW = state.session.doc.width.toFloat(); val docH = state.session.doc.height.toFloat()
-    val useLottiePreview = requiresLottieRendererForCanvasPreview(state.session.doc, scene.unsupported.isNotEmpty())
+    // Native AM XML is represented as nested precompositions. Prefer the native
+    // scene renderer whenever that tree already contains drawable vector/media
+    // content; unsupported text/effects must not blank otherwise visible shapes.
+    val hasNativeXmlContent = state.session.doc.root.has("_amXmlRootAttrs") &&
+        scene.hasNativeRenderableContent()
+    val useLottiePreview = !hasNativeXmlContent &&
+        requiresLottieRendererForCanvasPreview(state.session.doc, scene.unsupported.isNotEmpty())
     val rendererResult: Result<LottieFrameRenderer?> = remember(
         state.session, state.session.history.revision, state.session.soloLayers,
         useLottiePreview, docW, docH,
