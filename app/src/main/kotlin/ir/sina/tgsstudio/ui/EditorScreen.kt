@@ -565,6 +565,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                         when (state.panel ?: PanelTab.TIMELINE) {
                             PanelTab.TIMELINE -> TimelinePanel(state)
                             PanelTab.EFFECTS -> EffectsPanel(state)
+                            PanelTab.PROPERTIES -> PropertiesPanel(state)
                             PanelTab.LAYERS -> LayersPanel(
                                 state,
                                 onReplacePathFromSvg = { target ->
@@ -1426,8 +1427,9 @@ private fun PanelTabBar(state: EditorState) {
     data class DockItem(val tab: PanelTab?, val icon: Ic, val label: String)
     val items = listOf(
         DockItem(PanelTab.TIMELINE, Ic.Timeline, tr("Timeline", "تایم‌لاین")),
-        DockItem(PanelTab.EFFECTS, Ic.Effects, tr("Effects", "افکت‌ها")),
         DockItem(PanelTab.LAYERS, Ic.Layers, tr("Layers", "لایه‌ها")),
+        DockItem(PanelTab.PROPERTIES, Ic.Props, tr("Properties", "ویژگی‌ها")),
+        DockItem(PanelTab.EFFECTS, Ic.Effects, tr("Effects", "افکت‌ها")),
     )
     Row(
         Modifier.fillMaxWidth().height(54.dp).background(StudioColors.Panel)
@@ -1442,7 +1444,7 @@ private fun PanelTabBar(state: EditorState) {
                     .background(if (active) StudioColors.AccentSoft else Color.Transparent)
                     .clickable {
                         state.toolsDrawerOpen = false
-                        if (item.tab == PanelTab.EFFECTS) state.confirmToolSettings()
+                        state.confirmToolSettings()
                         item.tab?.let(state::updatePanel)
                     }.padding(vertical = 3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
