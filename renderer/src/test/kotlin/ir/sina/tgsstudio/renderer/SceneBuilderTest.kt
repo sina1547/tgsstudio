@@ -139,8 +139,10 @@ class SceneBuilderTest {
         val rep = """{"ty":"rp","c":${p("3")}}"""
         val d = doc("[${shapeLayer(1, "L", ks(), group(rect, fill, rep, tr))}]")
         assertTrue("repeater" in SceneBuilder(d).build(0.0).unsupported)
-        val text = """{"ind":2,"ty":5,"nm":"t","ks":${ks()},"ip":0,"op":60}"""
-        assertTrue("text layers" in SceneBuilder(doc("[$text]")).build(0.0).unsupported)
+        val text = """{"ind":2,"ty":5,"nm":"t","ks":${ks()},"t":{"d":{"k":[{"s":{"t":"hello","s":40,"f":"Roboto","j":0,"lh":48,"ls":0,"fc":[1,1,1],"sz":[512,0]}}]}},"ip":0,"op":60}"""
+        val textScene = SceneBuilder(doc("[$text]")).build(0.0)
+        assertEquals("hello", textScene.layers.single().text?.text)
+        assertTrue("text layers" !in textScene.unsupported)
     }
 
     @Test fun roundedCornersModifierChangesSceneGeometry() {
@@ -222,7 +224,9 @@ class SceneBuilderTest {
         val d = LottieDocument(JsonParser.parse(javaClass.getResourceAsStream("/sample.json")!!.readBytes().toString(Charsets.UTF_8)) as JsonObj)
         val s = SceneBuilder(d).build(30.0)
         assertTrue(s.layers.isNotEmpty())
-        assertTrue("text layers" in s.unsupported); assertTrue(s.unsupported.any { it.startsWith("layer type 99") })
+        assertTrue(s.layers.any { it.text?.text == "سلام" })
+        assertTrue("text layers" !in s.unsupported)
+        assertTrue(s.unsupported.any { it.startsWith("layer type 99") })
         assertTrue(s.unsupported.any { it.contains("zz_future") })
     }
 }
