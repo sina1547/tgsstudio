@@ -29,6 +29,14 @@ class AppPrefs(context: Context) {
         get() = sp.getString("themeAccent", "1E7BFF") ?: "1E7BFF"
         set(v) { sp.edit().putString("themeAccent", v.filter { it.isDigit() || it.lowercaseChar() in 'a'..'f' }.take(6)).apply() }
 
+    var uiFontScale: Float
+        get() = sp.getFloat("uiFontScale", 1.0f).coerceIn(0.8f, 1.4f)
+        set(v) { sp.edit().putFloat("uiFontScale", v.coerceIn(0.8f, 1.4f)).apply() }
+
+    var uiFontFamily: String
+        get() = sp.getString("uiFontFamily", "sans") ?: "sans"
+        set(v) { sp.edit().putString("uiFontFamily", v).apply() }
+
     var importedFontPath: String?
         get() = sp.getString("fontPath", null)
         set(v) { sp.edit().putString("fontPath", v).apply() }
