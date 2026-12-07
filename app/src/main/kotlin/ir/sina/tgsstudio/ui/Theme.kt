@@ -4,6 +4,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.Color
 
 private data class StudioPalette(
@@ -22,6 +29,21 @@ private fun palette(
     Color(violet), Color(green), Color(primary), Color(muted), Color(divider), Color(danger),
     Color(warning), Color(checkerA), Color(checkerB),
 )
+
+object StudioTextSettings {
+    var fontScale by mutableFloatStateOf(1.0f)
+    var fontFamilyName by mutableStateOf("sans")
+    fun configure(scale: Float, family: String) {
+        fontScale = scale.coerceIn(0.8f, 1.4f)
+        fontFamilyName = family
+    }
+    val fontFamily: FontFamily get() = when (fontFamilyName) {
+        "serif" -> FontFamily.Serif
+        "mono" -> FontFamily.Monospace
+        "cursive" -> FontFamily.Cursive
+        else -> FontFamily.SansSerif
+    }
+}
 
 /** Theme tokens are read by every existing screen, so theme changes apply app-wide. */
 object StudioColors {
@@ -67,5 +89,12 @@ fun StudioTheme(theme: String = "dark", accentHex: String = "1E7BFF", content: @
         onBackground = StudioColors.TextPrimary, surface = StudioColors.Panel, onSurface = StudioColors.TextPrimary,
         surfaceVariant = StudioColors.PanelRaised, onSurfaceVariant = StudioColors.TextMuted, error = StudioColors.Danger,
     )
-    MaterialTheme(colorScheme = c, content = content)
+    MaterialTheme(colorScheme = c) {
+        val density = LocalDensity.current
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalDensity provides density.copy(fontScale = StudioTextSettings.fontScale),
+            LocalTextStyle provides MaterialTheme.typography.bodyMedium.copy(fontFamily = StudioTextSettings.fontFamily),
+            content = content,
+        )
+    }
 }
