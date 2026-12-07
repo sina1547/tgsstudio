@@ -77,9 +77,12 @@ internal object AlightMotionXmlImporter {
         fun buildSceneLayers(container: Element, canvasWidth: Int, canvasHeight: Int, endMs: Double): JsonArr {
             val result = JsonArr()
             fun collectLayerElements(parent: Element): List<Element> = parent.elements().flatMap { child ->
+                val tag = child.localTag()
                 when {
-                    child.localTag() in setOf("layers", "group", "layer") -> collectLayerElements(child)
-                    child.localTag() in layerTags -> listOf(child)
+                    tag in setOf("layers", "group", "layer") -> collectLayerElements(child)
+                    // A nested color node inside a generic wrapper is styling, not a full-canvas layer.
+                    tag == "color" && parent.localTag() in setOf("layer", "group") -> emptyList()
+                    tag in layerTags -> listOf(child)
                     else -> emptyList()
                 }
             }
