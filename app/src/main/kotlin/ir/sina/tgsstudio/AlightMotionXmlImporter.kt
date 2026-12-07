@@ -115,13 +115,17 @@ internal object AlightMotionXmlImporter {
                     else -> emptyList()
                 }
             }
-            val children = collectLayerElements(container)
+            // Alight Motion stores siblings bottom-to-top; Lottie stores them top-to-bottom.
+            // Reverse once here so the native renderer's bottom-first traversal reproduces AM's
+            // original compositing order. The same reordered indices are used by parent links.
+            val children = collectLayerElements(container).asReversed()
             require(children.size <= 2000) { "XML scene contains more than 2000 direct layers." }
             // Alight Motion's parent attribute references the source layer ID, while
             // Lottie expects the imported sibling's numeric ind. Resolve it per scene.
             val sourceIds = children.mapIndexedNotNull { childIndex, child ->
                 child.getAttribute("id").takeIf { it.isNotBlank() }?.let { it to (childIndex + 1) }
             }.toMap()
+            var pendingMatteType: Int? = null
             children.forEachIndexed { index, element ->
                 val tag = element.localTag()
                 val startMs = element.doubleAttr("startTime", element.doubleAttr("start", 0.0)).coerceAtLeast(0.0)
@@ -180,16 +184,30 @@ internal object AlightMotionXmlImporter {
                 if (layer == null) {
                     if (tag !in setOf("media", "image", "embedscene")) skipped++
                 } else {
-                    // Preserve source visibility, parent hierarchy and native blend mode.
+                    // The preceding AM sibling in document order is above this one. After the
+                    // bottom-to-top -> top-to-bottom reversal, a mask layer is therefore the
+                    // immediately preceding Lottie layer and the following imported layer is
+                    // its target (Lottie's tt/td track-matte convention).
+                    pendingMatteType?.let { matteType ->
+                        layer.putInt("tt", matteType)
+                        pendingMatteType = null
+                    }
+                    val blending = element.getAttribute("blending").trim().lowercase()
+                    if (blending == "mask") {
+                        layer.putInt("td", 1)
+                        pendingMatteType = 1 // alpha matte
+                    } else {
+                        // "exclude" remains the Exclusion blend mode (11); it is distinct from
+                        // the alpha-inverted matte type in Lottie and is covered by regression tests.
+                        blendingMode(blending)?.let { blend ->
+                            if (blend == 16) layer.putInt("sinaBlend", blend) else layer.putInt("bm", blend)
+                        }
+                    }
+                    // Preserve source visibility and parent hierarchy.
                     if (element.getAttribute("hidden").equals("true", true) || element.getAttribute("hidden") == "1") {
                         layer["hd"] = JsonBool(true)
                     }
                     sourceIds[element.getAttribute("parent")]?.let { layer.putInt("parent", it) }
-                    element.getAttribute("blending").takeIf { it.isNotBlank() }?.let { mode ->
-                        blendingMode(mode)?.let { blend ->
-                            if (blend == 16) layer.putInt("sinaBlend", blend) else layer.putInt("bm", blend)
-                        }
-                    }
                     if (!layer.has("_amXml")) layer.putString("_amXml", element.toXml())
                     val snapshotFields = LinkedHashMap(layer.fields)
                     snapshotFields.remove("_amXml")
