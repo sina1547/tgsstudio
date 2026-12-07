@@ -91,6 +91,11 @@ internal object AlightMotionXmlImporter {
             }
             val children = collectLayerElements(container)
             require(children.size <= 2000) { "XML scene contains more than 2000 direct layers." }
+            // Alight Motion's parent attribute references the source layer ID, while
+            // Lottie expects the imported sibling's numeric ind. Resolve it per scene.
+            val sourceIds = children.mapIndexedNotNull { childIndex, child ->
+                child.getAttribute("id").takeIf { it.isNotBlank() }?.let { it to (childIndex + 1) }
+            }.toMap()
             children.forEachIndexed { index, element ->
                 val tag = element.localTag()
                 val startMs = element.doubleAttr("startTime", element.doubleAttr("start", 0.0)).coerceAtLeast(0.0)
@@ -144,6 +149,14 @@ internal object AlightMotionXmlImporter {
                 if (layer == null) {
                     if (tag !in setOf("media", "image", "embedscene")) skipped++
                 } else {
+                    // Preserve source visibility, parent hierarchy and native blend mode.
+                    if (element.getAttribute("hidden").equals("true", true) || element.getAttribute("hidden") == "1") {
+                        layer["hd"] = JsonBool(true)
+                    }
+                    sourceIds[element.getAttribute("parent")]?.let { layer.putInt("parent", it) }
+                    element.getAttribute("blending").takeIf { it.isNotBlank() }?.let { mode ->
+                        blendingMode(mode)?.let { layer.putInt("bm", it) }
+                    }
                     if (!layer.has("_amXml")) layer.putString("_amXml", element.toXml())
                     val snapshotFields = LinkedHashMap(layer.fields)
                     snapshotFields.remove("_amXml")
@@ -220,7 +233,7 @@ internal object AlightMotionXmlImporter {
             "star" -> Creator.starPath(points, maxOf(w, h) / 2.0, inner)
             "poly", "penta" -> Creator.polygonPath(points, maxOf(w, h) / 2.0)
             "triangle" -> Creator.polygonPath(3, maxOf(w, h) / 2.0)
-            else -> null
+            else -> primitivePath(shape, props, w, h)
         }
         if (pathItems.isEmpty() && geometry == null) return null
 
@@ -263,6 +276,91 @@ internal object AlightMotionXmlImporter {
         return layer
     }
 
+
+    /**
+     * Native Alight Motion primitives that do not have a standard Lottie equivalent.
+     * Build real editable Bezier geometry instead of silently dropping their layer.
+     */
+    private fun primitivePath(shape: String, props: Map<String, Element>, width: Double, height: Double): JsonObj? {
+        fun number(name: String, fallback: Double): Double =
+            props[name]?.getAttribute("value")?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: fallback
+        fun vector(name: String, fallback: DoubleArray): DoubleArray =
+            props[name]?.getAttribute("value")?.numbers()?.takeIf { it.isNotEmpty() } ?: fallback
+        val w = width.coerceAtLeast(1.0)
+        val h = height.coerceAtLeast(1.0)
+        val d = when (shape) {
+            "plus" -> {
+                val stem = number("stemSize", minOf(w, h) * 0.32).coerceIn(1.0, minOf(w, h))
+                val x = w / 2.0; val y = h / 2.0; val t = stem / 2.0
+                "M ${-t} ${-y} L $t ${-y} L $t ${-t} L $x ${-t} L $x $t L $t $t L $t $y L ${-t} $y L ${-t} $t L ${-x} $t L ${-x} ${-t} L ${-t} ${-t} Z"
+            }
+            "arrow" -> {
+                val line = number("lineWidth", h * 0.28).coerceIn(1.0, h)
+                val headWidth = number("headWidth", h * 0.62).coerceIn(line, h)
+                val headLength = number("headLength", w * 0.28).coerceIn(1.0, w)
+                val x = w / 2.0; val y = line / 2.0; val hy = headWidth / 2.0
+                val hx = x - headLength
+                "M ${-x} ${-y} L $hx ${-y} L $hx ${-hy} L $x 0 L $hx $hy L $hx $y L ${-x} $y Z"
+            }
+            "multifoil" -> {
+                val count = number("pointCount", 8.0).toInt().coerceIn(3, 64)
+                val outer = number("outerRadius", minOf(w, h) / 2.0).coerceAtLeast(1.0)
+                val inner = number("innerRadius", outer * 0.72).coerceIn(0.0, outer)
+                val offset = Math.toRadians(number("offsetAngle", -90.0))
+                buildString {
+                    repeat(count * 2) { i ->
+                        val radius = if (i % 2 == 0) outer else inner
+                        val angle = offset + Math.PI * i / count
+                        val x = kotlin.math.cos(angle) * radius
+                        val y = kotlin.math.sin(angle) * radius
+                        append(if (i == 0) "M " else " L ")
+                        append(x).append(' ').append(y)
+                    }
+                    append(" Z")
+                }
+            }
+            "teardrop" -> {
+                val radius = number("radius", minOf(w, h) / 2.0).coerceAtLeast(1.0)
+                "M 0 ${-radius} C ${radius * 0.58} ${-radius} ${radius} ${-radius * 0.42} ${radius} 0 C ${radius} ${radius * 0.58} ${radius * 0.48} $radius 0 $radius C ${-radius * 0.48} $radius ${-radius} ${radius * 0.58} ${-radius} 0 C ${-radius} ${-radius * 0.42} ${-radius * 0.58} ${-radius} 0 ${-radius} Z"
+            }
+            "arc" -> {
+                val radius = number("radius", minOf(w, h) / 2.0).coerceAtLeast(1.0)
+                val start = number("startAngle", 0.0)
+                val end = number("endAngle", 90.0)
+                val a = Math.toRadians(start); val b = Math.toRadians(end)
+                val x0 = kotlin.math.cos(a) * radius; val y0 = kotlin.math.sin(a) * radius
+                val x1 = kotlin.math.cos(b) * radius; val y1 = kotlin.math.sin(b) * radius
+                val delta = kotlin.math.abs(end - start)
+                val large = if (delta > 180.0) 1 else 0
+                val sweep = if (end >= start) 1 else 0
+                "M $x0 $y0 A $radius $radius 0 $large $sweep $x1 $y1"
+            }
+            else -> return null
+        }
+        return runCatching {
+            SvgPath.parse(d).firstOrNull()?.let { PathOps.fromContour(it)?.let { path -> Creator.pathItem(path, "${shape.replaceFirstChar { ch -> ch.uppercase() }} Path") } }
+        }.getOrNull()
+    }
+
+    private fun blendingMode(value: String): Int? = when (value.trim().lowercase()) {
+        "normal", "source-over" -> 0
+        "multiply" -> 1
+        "screen" -> 2
+        "overlay" -> 3
+        "darken" -> 4
+        "lighten" -> 5
+        "color-dodge", "colordodge" -> 6
+        "color-burn", "colorburn" -> 7
+        "hard-light", "hardlight" -> 8
+        "soft-light", "softlight" -> 9
+        "difference" -> 10
+        "exclusion" -> 11
+        "hue" -> 12
+        "saturation" -> 13
+        "color" -> 14
+        "luminosity" -> 15
+        else -> null
+    }
 
     /**
      * Converts Alight Motion's native contour/knot representation into an editable
