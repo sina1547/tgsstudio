@@ -63,6 +63,24 @@ class AlightMotionXmlImporterTest {
         assertEquals(24.0, result.document.frameRate, 0.001)
     }
 
+    @Test
+    fun ignoresNestedColorNodesInsteadOfImportingCanvasSizedSolidLayers() {
+        val xml = """
+            <scene width="512" height="512">
+              <layer name="Artwork">
+                <shape type="rectangle" label="Visible shape" width="120" height="80">
+                  <fillColor value="#FFFF0000"/>
+                </shape>
+                <color value="#FFFFFFFF"/>
+              </layer>
+            </scene>
+        """.trimIndent().toByteArray()
+        val result = AlightMotionXmlImporter.parse(xml, "fallback")
+        assertEquals(1, result.importedLayers)
+        val layers = result.document.root.arr("layers")!!
+        assertEquals(4, (layers.items.single() as JsonObj).int("ty"))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsXmlWithoutEditableLayers() {
         AlightMotionXmlImporter.parse("<svg/>".toByteArray(), "not a scene")
