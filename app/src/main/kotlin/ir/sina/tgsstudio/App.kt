@@ -56,13 +56,23 @@ fun StudioApp(onThemeChange: (String) -> Unit, onAccentChange: (String) -> Unit)
                     if (c.moveToFirst()) c.getString(0) else null
                 } ?: "Imported.tgs"
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream")
-                if (displayName.endsWith(".tgsproj", ignoreCase = true)) {
-                    store.importProjectArchive(bytes)
-                } else {
-                    val name = displayName.substringBeforeLast('.').takeIf { it.isNotBlank() } ?: "Imported"
-                    val doc = TgsCodec.read(bytes)
-                    doc.name = name
-                    store.create(doc, name)
+                val name = displayName.substringBeforeLast('.').takeIf { it.isNotBlank() } ?: "Imported"
+                when {
+                    displayName.endsWith(".tgsproj", ignoreCase = true) -> store.importProjectArchive(bytes)
+                    displayName.endsWith(".xml", ignoreCase = true) -> {
+                        val result = AlightMotionXmlImporter.parse(bytes, name)
+                        val info = store.create(result.document, result.document.name ?: name)
+                        toast(
+                            "XML وارد شد: ${result.importedLayers} لایه؛ ${result.skippedLayers} لایه پشتیبانی‌نشده؛ ${result.skippedEffects} افکت تبدیل‌نشده؛ ${result.skippedMedia} رسانهٔ وابسته",
+                            "XML imported: ${result.importedLayers} layers; ${result.skippedLayers} unsupported layers; ${result.skippedEffects} effects not converted; ${result.skippedMedia} external media layers",
+                        )
+                        info
+                    }
+                    else -> {
+                        val doc = TgsCodec.read(bytes)
+                        doc.name = name
+                        store.create(doc, name)
+                    }
                 }
             }.onSuccess { info ->
                 if (first == null) first = info
@@ -114,7 +124,7 @@ fun StudioApp(onThemeChange: (String) -> Unit, onAccentChange: (String) -> Unit)
                 store, refresh, setting,
                 onOpen = ::open,
                 onNew = { name, width, height, fps, background -> val doc = Creator.blankDocument(name, width, height, fps, background); open(store.create(doc, name)) },
-                onImport = { importer.launch(arrayOf("application/json", "application/gzip", "application/octet-stream", "*/*")) },
+                onImport = { importer.launch(arrayOf("application/xml", "text/xml", "application/json", "application/gzip", "application/octet-stream", "*/*")) },
                 onRename = { p, n -> store.rename(p.id, n); refresh++ },
                 onDelete = { p -> store.delete(p.id); refresh++ },
                 onDeleteSelected = { selected -> store.deleteMany(selected.map { it.id }.toSet()); refresh++ },

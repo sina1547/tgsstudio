@@ -1,0 +1,255 @@
+package ir.sina.tgsstudio
+
+import ir.sina.tgsstudio.document.LottieDocument
+import ir.sina.tgsstudio.document.json.*
+import ir.sina.tgsstudio.editor.Creator
+import ir.sina.tgsstudio.renderer.Rgba
+import org.w3c.dom.Element
+import java.io.ByteArrayInputStream
+import javax.xml.XMLConstants
+import javax.xml.parsers.DocumentBuilderFactory
+import kotlin.math.roundToInt
+
+internal data class AlightXmlImportResult(
+    val document: LottieDocument,
+    val importedLayers: Int,
+    val skippedLayers: Int,
+    val skippedEffects: Int,
+    val skippedMedia: Int,
+)
+
+/** Standalone adapter for Alight Motion scene XML; it does not depend on Alight Motion code. */
+internal object AlightMotionXmlImporter {
+    private const val MAX_XML_BYTES = 32 * 1024 * 1024
+    private val layerTags = setOf("shape", "text", "color", "group", "media", "drawing")
+
+    fun parse(bytes: ByteArray, fallbackName: String): AlightXmlImportResult {
+        require(bytes.isNotEmpty() && bytes.size <= MAX_XML_BYTES) { "XML project must be between 1 byte and 32 MB." }
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = false
+            setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+            setFeature("http://xml.org/sax/features/external-general-entities", false)
+            setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+            setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
+            setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
+        }
+        val root = factory.newDocumentBuilder().parse(ByteArrayInputStream(bytes)).documentElement
+        require(root.tagName == "scene") { "This is not an Alight Motion scene XML (expected <scene> root)." }
+
+        val width = root.intAttr("width", 512).coerceIn(16, 4096)
+        val height = root.intAttr("height", 512).coerceIn(16, 4096)
+        val fps = root.doubleAttr("fps", 30.0).coerceIn(1.0, 120.0)
+        val name = root.getAttribute("title").ifBlank { fallbackName }
+        val sourceLayers = root.elements().filter { it.tagName in layerTags }
+        require(sourceLayers.size <= 2000) { "XML project contains more than 2000 layers." }
+        val sceneEndMs = root.doubleAttr("totalTime", 0.0).takeIf { it > 0.0 }
+            ?: sourceLayers.maxOfOrNull { it.doubleAttr("endTime", 0.0) }?.takeIf { it > 0.0 } ?: 3000.0
+        val durationFrames = (sceneEndMs * fps / 1000.0).coerceAtLeast(1.0)
+        val bg = parseColor(root.getAttribute("bgcolor"))?.let {
+            "#%02X%02X%02X".format((it.r * 255).roundToInt(), (it.g * 255).roundToInt(), (it.b * 255).roundToInt())
+        } ?: "transparent"
+        val doc = Creator.blankDocument(name, width, height, fps, bg)
+        doc.inPoint = 0.0
+        doc.outPoint = durationFrames
+
+        val outputLayers = JsonArr()
+        val fonts = linkedMapOf<String, JsonObj>()
+        var imported = 0
+        var skipped = 0
+        var effects = 0
+        var media = 0
+        sourceLayers.forEachIndexed { index, element ->
+            val start = element.doubleAttr("startTime", 0.0).coerceAtLeast(0.0) * fps / 1000.0
+            val end = element.doubleAttr("endTime", sceneEndMs).coerceAtLeast(element.doubleAttr("startTime", 0.0) + 1.0) * fps / 1000.0
+            val label = element.getAttribute("label").ifBlank { element.tagName + " " + (index + 1) }
+            val transform = element.child("transform")?.toTransform(start, end, width, height) ?: defaultTransform(width, height)
+            val layer = when (element.tagName) {
+                "shape" -> makeShape(element, index + 1, label, start, end, transform)
+                "text" -> makeText(element, index + 1, label, start, end, transform, fonts)
+                "color" -> makeSolid(element, index + 1, label, start, end, transform, width, height)
+                else -> null
+            }
+            if (layer == null) {
+                skipped++
+                if (element.tagName == "media" || element.child("media") != null) media++
+            } else {
+                effects += element.elements().count { it.tagName == "effect" }
+                outputLayers.items += layer
+                imported++
+            }
+        }
+        require(imported > 0) { "No supported vector, text, or solid-color layers were found in this XML project." }
+        doc.root["layers"] = outputLayers
+        if (fonts.isNotEmpty()) doc.root["fonts"] = obj("list" to JsonArr(fonts.values.mapTo(mutableListOf()) { it }))
+        return AlightXmlImportResult(doc, imported, skipped, effects, media)
+    }
+
+    private fun makeShape(e: Element, index: Int, label: String, ip: Double, op: Double, ks: JsonObj): JsonObj? {
+        val shape = e.getAttribute("s").substringAfterLast('.').lowercase()
+        val props = e.elements().filter { it.tagName == "property" }.associateBy { it.getAttribute("name") }
+        val size = props["size"]?.getAttribute("value")?.numbers() ?: doubleArrayOf(200.0, 200.0)
+        val w = size.getOrElse(0) { 200.0 }.coerceAtLeast(1.0)
+        val h = size.getOrElse(1) { w }.coerceAtLeast(1.0)
+        val radius = props["outerRadius"]?.doubleAttr("value", minOf(w, h) / 2.0) ?: minOf(w, h) / 2.0
+        val inner = props["innerRadius"]?.doubleAttr("value", radius / 2.0) ?: radius / 2.0
+        val points = (props["pointCount"]?.doubleAttr("value", 5.0) ?: 5.0).roundToInt().coerceIn(3, 32)
+        val geometry = when (shape) {
+            "rect", "roundrect", "calloutrr" -> Creator.rectItem(w, h, props["cornerRadius"]?.doubleAttr("value", 0.0) ?: 0.0)
+            "circle" -> Creator.ellipseItem(w, h)
+            "star" -> Creator.starItem(points, radius, inner)
+            "poly", "penta" -> Creator.polygonItem(points, radius)
+            "triangle" -> Creator.polygonItem(3, radius)
+            else -> return null
+        }
+        geometry.putString("nm", label)
+        val items = mutableListOf<JsonObj>(geometry)
+        val gradient = e.child("gradient")
+        val fill = e.child("fillColor")?.getAttribute("value")?.let(::parseColor)
+        if (gradient != null) {
+            val first = parseColor(gradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)
+            val last = parseColor(gradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
+            items += Creator.gradientFill(first, last)
+        } else if (fill != null || e.getAttribute("fillType") != "none") {
+            items += Creator.fill(fill ?: Rgba(1.0, 1.0, 1.0, 1.0))
+        }
+        e.child("stroke")?.let { stroke ->
+            val color = parseColor(stroke.getAttribute("color")) ?: Rgba(0.0, 0.0, 0.0, 1.0)
+            items += Creator.stroke(color, stroke.doubleAttr("width", 2.0).coerceIn(0.1, 256.0))
+        }
+        val layer = baseLayer(index, 4, label, ip, op, ks)
+        layer["shapes"] = JsonArr(mutableListOf(Creator.group(label, *items.toTypedArray())))
+        return layer
+    }
+
+    private fun makeText(e: Element, index: Int, label: String, ip: Double, op: Double, ks: JsonObj, fonts: MutableMap<String, JsonObj>): JsonObj {
+        val content = e.child("content")?.textContent.orEmpty()
+        val size = e.doubleAttr("size", 48.0).coerceIn(1.0, 512.0)
+        val spec = e.getAttribute("font")
+        val family = Regex("name=([^&]+)").find(spec)?.groupValues?.get(1)?.replace('+', ' ') ?: "Roboto"
+        val weight = Regex("weight=(\\d+)").find(spec)?.groupValues?.get(1)?.toIntOrNull() ?: 400
+        val style = if (weight >= 600) "Bold" else "Regular"
+        val font = family.replace(Regex("[^A-Za-z0-9_-]"), "") + "-" + style
+        fonts.putIfAbsent(font, obj("fName" to str(font), "fFamily" to str(family), "fStyle" to str(style), "ascent" to num(75.0)))
+        val color = e.child("fillColor")?.getAttribute("value")?.let(::parseColor) ?: Rgba(1.0, 1.0, 1.0, 1.0)
+        val align = when (e.getAttribute("align").lowercase()) { "right" -> 1; "center" -> 2; else -> 0 }
+        val textStyle = obj(
+            "s" to num(size), "f" to str(font), "t" to str(content), "j" to num(align), "tr" to num(0),
+            "lh" to num(size * 1.2), "ls" to num(0), "fc" to arr(color.r, color.g, color.b),
+            "ps" to arr(0.0, 0.0), "of" to JsonBool(false),
+        )
+        val text = obj("d" to obj("k" to JsonArr(mutableListOf(obj("s" to textStyle, "t" to num(0))))), "p" to obj())
+        return baseLayer(index, 5, label, ip, op, ks).also { it["t"] = text }
+    }
+
+    private fun makeSolid(e: Element, index: Int, label: String, ip: Double, op: Double, ks: JsonObj, width: Int, height: Int): JsonObj {
+        val color = e.child("fillColor")?.getAttribute("value")?.let(::parseColor)
+            ?: parseColor(e.getAttribute("color")) ?: Rgba(1.0, 1.0, 1.0, 1.0)
+        return baseLayer(index, 1, label, ip, op, ks).also {
+            it.putString("sc", "#%02X%02X%02X".format((color.r * 255).roundToInt(), (color.g * 255).roundToInt(), (color.b * 255).roundToInt()))
+            it.putInt("sw", width); it.putInt("sh", height)
+        }
+    }
+
+    private fun baseLayer(index: Int, type: Int, name: String, ip: Double, op: Double, ks: JsonObj) = obj(
+        "ddd" to num(0), "ind" to num(index), "ty" to num(type), "nm" to str(name), "sr" to num(1),
+        "ks" to ks, "ao" to num(0), "ip" to num(ip), "op" to num(op), "st" to num(0), "bm" to num(0),
+    )
+
+    private fun defaultTransform(w: Int, h: Int) = transformObj(
+        staticProp(0.0, 0.0, 0.0), staticProp(w / 2.0, h / 2.0, 0.0),
+        staticProp(100.0, 100.0, 100.0), staticProp(0.0), staticProp(100.0),
+    )
+
+    private fun Element.toTransform(ip: Double, op: Double, width: Int, height: Int): JsonObj {
+        fun prop(tag: String, fallback: DoubleArray, multiplier: Double = 1.0): JsonObj {
+            val child = child(tag) ?: return staticProp(*fallback)
+            val keyframes = child.elements().filter { it.tagName == "kf" }.sortedBy { it.doubleAttr("t", 0.0) }
+            if (keyframes.isEmpty()) {
+                val values = child.getAttribute("value").takeIf { it.isNotBlank() }?.numbers() ?: fallback
+                return staticProp(*values.map { it * multiplier }.toDoubleArray())
+            }
+            val frames = JsonArr()
+            keyframes.forEachIndexed { i, kf ->
+                val values = kf.getAttribute("v").numbers().map { it * multiplier }.toDoubleArray()
+                val frame = obj("t" to num(ip + kf.doubleAttr("t", 0.0).coerceIn(0.0, 1.0) * (op - ip)), "s" to arr(*values))
+                val next = keyframes.getOrNull(i + 1)?.getAttribute("v")?.numbers()?.map { it * multiplier }?.toDoubleArray()
+                if (next != null) frame["e"] = arr(*next)
+                val match = Regex("cubicBezier\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)").find(kf.getAttribute("e"))
+                if (match != null) {
+                    val v = match.groupValues.drop(1).mapNotNull { it.toDoubleOrNull() }
+                    if (v.size == 4) {
+                        frame["o"] = obj("x" to arr(v[0]), "y" to arr(v[1]))
+                        frame["i"] = obj("x" to arr(v[2]), "y" to arr(v[3]))
+                    }
+                }
+                frames.items += frame
+            }
+            return obj("a" to num(1), "k" to frames)
+        }
+        return transformObj(
+            prop("anchor", doubleArrayOf(0.0, 0.0)).let { normalizeVector(it, 3) },
+            prop("location", doubleArrayOf(width / 2.0, height / 2.0)).let { normalizeVector(it, 3) },
+            prop("scale", doubleArrayOf(1.0, 1.0), 100.0).let { normalizeVector(it, 3, 100.0) },
+            prop("rotation", doubleArrayOf(0.0)), prop("opacity", doubleArrayOf(1.0), 100.0),
+        )
+    }
+
+    private fun normalizeVector(prop: JsonObj, size: Int, z: Double = 0.0): JsonObj {
+        fun fix(value: JsonValue?): JsonValue {
+            val values = when (value) {
+                is JsonArr -> value.items.mapNotNull { (it as? JsonNum)?.value?.toDouble() }.toMutableList()
+                is JsonNum -> mutableListOf(value.value.toDouble())
+                else -> mutableListOf()
+            }
+            while (values.size < size) values += if (values.size == 2) z else values.lastOrNull() ?: 0.0
+            return if (size == 1) JsonNum(values.firstOrNull() ?: 0.0) else JsonArr(values.take(size).mapTo(mutableListOf()) { JsonNum(it) })
+        }
+        val result = obj("a" to (prop["a"] ?: num(0)))
+        val key = prop["k"]
+        if (key is JsonArr && key.items.firstOrNull() is JsonObj) {
+            result["k"] = JsonArr(key.items.mapTo(mutableListOf()) { item ->
+                val frame = item as JsonObj
+                val out = JsonObj(LinkedHashMap(frame.fields))
+                out["s"] = fix(frame["s"])
+                if (frame["e"] != null) out["e"] = fix(frame["e"])
+                out
+            })
+        } else result["k"] = fix(key)
+        return result
+    }
+
+    private fun transformObj(a: JsonObj, p: JsonObj, s: JsonObj, r: JsonObj, o: JsonObj) =
+        obj("a" to a, "p" to p, "s" to s, "r" to r, "o" to o)
+
+    private fun staticProp(vararg values: Double) =
+        obj("a" to num(0), "k" to if (values.size == 1) num(values[0]) else arr(*values))
+
+    private fun parseColor(raw: String?): Rgba? {
+        val hex = raw?.trim()?.removePrefix("#") ?: return null
+        if (hex.length != 6 && hex.length != 8) return null
+        val n = hex.toLongOrNull(16) ?: return null
+        val a: Int; val r: Int; val g: Int; val b: Int
+        if (hex.length == 8) {
+            a = (n shr 24 and 255).toInt(); r = (n shr 16 and 255).toInt()
+            g = (n shr 8 and 255).toInt(); b = (n and 255).toInt()
+        } else {
+            a = 255; r = (n shr 16 and 255).toInt(); g = (n shr 8 and 255).toInt(); b = (n and 255).toInt()
+        }
+        return Rgba(r / 255.0, g / 255.0, b / 255.0, a / 255.0)
+    }
+
+    private fun String.numbers(): DoubleArray = split(',').mapNotNull { it.trim().toDoubleOrNull() }.toDoubleArray()
+    private fun Element.intAttr(name: String, fallback: Int) = getAttribute(name).toIntOrNull() ?: fallback
+    private fun Element.doubleAttr(name: String, fallback: Double) = getAttribute(name).toDoubleOrNull()?.takeIf { it.isFinite() } ?: fallback
+    private fun Element.child(name: String): Element? = elements().firstOrNull { it.tagName == name }
+    private fun Element.elements(): List<Element> = buildList {
+        val nodes = childNodes
+        for (i in 0 until nodes.length) (nodes.item(i) as? Element)?.let(::add)
+    }
+
+    private fun obj(vararg pairs: Pair<String, JsonValue>) = JsonObj(linkedMapOf(*pairs))
+    private fun str(value: String): JsonValue = JsonStr(value)
+    private fun num(value: Number): JsonValue = JsonNum(value)
+    private fun arr(vararg values: Double): JsonArr = JsonArr(values.mapTo(mutableListOf()) { JsonNum(it) })
+}
