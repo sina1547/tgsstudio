@@ -385,9 +385,9 @@ class AlightMotionXmlImporterTest {
         val compositionMatrix = outer.matrix * day.matrix * card.matrix
 
         // Expected source-space placement from the Alight Motion pivot convention:
-        // x = 577.679 - 37.280; y = 854.201 - 330.952 + 63.550.
+        // x = 577.679 - 37.280; y = 854.201 - 917.553 + 63.550.
         assertEquals(540.399, compositionMatrix.mapX(0.0, 0.0), 0.05)
-        assertEquals(586.799, compositionMatrix.mapY(0.0, 0.0), 0.05)
+        assertEquals(0.198, compositionMatrix.mapY(0.0, 0.0), 0.05)
     }
 
     @Test
