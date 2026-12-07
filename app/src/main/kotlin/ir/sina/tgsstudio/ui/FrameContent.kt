@@ -3,6 +3,23 @@ package ir.sina.tgsstudio.ui
 import android.graphics.Bitmap
 import ir.sina.tgsstudio.document.LayerType
 import ir.sina.tgsstudio.document.LottieDocument
+import ir.sina.tgsstudio.renderer.Scene
+import ir.sina.tgsstudio.renderer.SceneLayer
+
+
+/**
+ * True when the native scene renderer has at least one drawable payload anywhere
+ * in the precomposition tree. Alight Motion XML is imported as nested precomps;
+ * these vectors should remain visible even if an unsupported text/effect makes
+ * the optional Lottie fallback return a transparent frame.
+ */
+internal fun Scene.hasNativeRenderableContent(): Boolean =
+    layers.any { it.hasNativeRenderableContent() }
+
+private fun SceneLayer.hasNativeRenderableContent(): Boolean =
+    items.any { item -> item.contours.isNotEmpty() } ||
+        imageData != null || videoPath != null ||
+        children.any { child -> child.hasNativeRenderableContent() }
 
 /**
  * Detects whether a rendered frame contains visible animation pixels.
