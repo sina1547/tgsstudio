@@ -42,8 +42,29 @@ class AlightMotionXmlImporterTest {
         assertEquals("Hello XML", textContent)
     }
 
+    @Test
+    fun importsLayersNestedUnderProjectRootAndNamespace() {
+        val xml = """
+            <am:project xmlns:am="urn:alight-motion" name="Wrapped XML" width="640" height="360" fps="24" duration="1500">
+              <am:layers>
+                <am:group name="Group A">
+                  <am:shape type="rectangle" label="Nested Box" width="120" height="80">
+                    <am:transform><am:location value="320,180"/></am:transform>
+                    <am:fill value="#FF00AA88"/>
+                  </am:shape>
+                </am:group>
+              </am:layers>
+            </am:project>
+        """.trimIndent().toByteArray()
+        val result = AlightMotionXmlImporter.parse(xml, "fallback")
+        assertEquals(1, result.importedLayers)
+        assertEquals(640, result.document.width)
+        assertEquals(360, result.document.height)
+        assertEquals(24.0, result.document.frameRate, 0.001)
+    }
+
     @Test(expected = IllegalArgumentException::class)
-    fun rejectsNonSceneXml() {
+    fun rejectsXmlWithoutEditableLayers() {
         AlightMotionXmlImporter.parse("<svg/>".toByteArray(), "not a scene")
     }
 }
