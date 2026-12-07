@@ -38,10 +38,12 @@ class AlightMotionXmlImporterTest {
         assertEquals(30.0, result.document.frameRate, 0.001)
         assertEquals(60.0, result.document.outPoint, 0.001)
         val layers = result.document.root.arr("layers")!!
-        val shape = layers.items[0] as JsonObj
+        // Imported Lottie arrays are top-to-bottom, unlike Alight Motion's source XML.
+        val importedLayers = layers.items.filterIsInstance<JsonObj>()
+        val shape = importedLayers.single { it.string("nm") == "Box" }
         assertEquals(4, shape.int("ty"))
         assertTrue(shape.obj("ks")!!.obj("s")!!.bool("a") == true)
-        val text = layers.items[1] as JsonObj
+        val text = importedLayers.single { it.string("nm") == "Caption" }
         assertEquals(5, text.int("ty"))
         val textContent = (((text.obj("t")!!.obj("d")!!.arr("k")!!.items[0] as JsonObj).obj("s")!!.string("t")))
         assertEquals("Hello XML", textContent)
