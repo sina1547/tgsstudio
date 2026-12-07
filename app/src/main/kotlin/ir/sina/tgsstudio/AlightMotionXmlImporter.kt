@@ -106,17 +106,20 @@ internal object AlightMotionXmlImporter {
                     element.getAttribute("name").ifBlank { "$tag ${index + 1}" }
                 }
                 val transformElement = element.child("transform")
-                val transform = transformElement?.toTransform(start, end, canvasWidth, canvasHeight)
-                    ?: defaultTransform(canvasWidth, canvasHeight)
+                val nestedScene = if (tag == "embedscene") element.child("scene") else null
+                val nestedWidth = nestedScene?.intAttr("width", canvasWidth)?.coerceIn(16, 4096) ?: canvasWidth
+                val nestedHeight = nestedScene?.intAttr("height", canvasHeight)?.coerceIn(16, 4096) ?: canvasHeight
+                // Alight Motion stores a precomp pivot as an offset from the nested
+                // composition centre. Lottie stores an absolute anchor point.
+                val precompPivotCenter = if (tag == "embedscene") nestedWidth / 2.0 to nestedHeight / 2.0 else null
+                val transform = transformElement?.toTransform(start, end, canvasWidth, canvasHeight, precompPivotCenter)
+                    ?: defaultTransform(canvasWidth, canvasHeight, precompPivotCenter)
                 val layer = when {
                     tag == "embedscene" -> {
-                        val nestedScene = element.child("scene")
                         if (nestedScene == null) {
                             skipped++
                             null
                         } else {
-                            val nestedWidth = nestedScene.intAttr("width", canvasWidth).coerceIn(16, 4096)
-                            val nestedHeight = nestedScene.intAttr("height", canvasHeight).coerceIn(16, 4096)
                             val nestedEnd = nestedScene.doubleAttr("totalTime", endTimeMs).takeIf { it > 0.0 } ?: endTimeMs
                             val assetId = element.getAttribute("id").ifBlank { "am_precomp_${generatedAssetId++}" }
                             val nestedLayers = buildSceneLayers(nestedScene, nestedWidth, nestedHeight, nestedEnd)
@@ -480,12 +483,18 @@ internal object AlightMotionXmlImporter {
         "ks" to ks, "ao" to num(0), "ip" to num(ip), "op" to num(op), "st" to num(0), "bm" to num(0),
     )
 
-    private fun defaultTransform(w: Int, h: Int) = transformObj(
-        staticProp(0.0, 0.0, 0.0), staticProp(w / 2.0, h / 2.0, 0.0),
+    private fun defaultTransform(w: Int, h: Int, pivotCenter: Pair<Double, Double>? = null) = transformObj(
+        staticProp(pivotCenter?.first ?: 0.0, pivotCenter?.second ?: 0.0, 0.0), staticProp(w / 2.0, h / 2.0, 0.0),
         staticProp(100.0, 100.0, 100.0), staticProp(0.0), staticProp(100.0),
     )
 
-    private fun Element.toTransform(ip: Double, op: Double, width: Int, height: Int): JsonObj {
+    private fun Element.toTransform(
+        ip: Double,
+        op: Double,
+        width: Int,
+        height: Int,
+        pivotCenter: Pair<Double, Double>? = null,
+    ): JsonObj {
         fun prop(tag: String, fallback: DoubleArray, multiplier: Double = 1.0): JsonObj {
             // Alight Motion stores scale and opacity as unit values (1.0 = 100%),
             // while Lottie stores both as percentages. Apply the same conversion to
@@ -515,12 +524,45 @@ internal object AlightMotionXmlImporter {
             }
             return obj("a" to num(1), "k" to frames)
         }
+        val pivot = prop("pivot", doubleArrayOf(0.0, 0.0)).let { normalizeVector(it, 3) }
+        val anchor = pivotCenter?.let { offsetVector(pivot, it.first, it.second) } ?: pivot
         return transformObj(
-            prop("pivot", doubleArrayOf(0.0, 0.0)).let { normalizeVector(it, 3) },
+            anchor,
             prop("location", doubleArrayOf(width / 2.0, height / 2.0)).let { normalizeVector(it, 3) },
             prop("scale", doubleArrayOf(1.0, 1.0), 100.0).let { normalizeVector(it, 3, 100.0) },
             prop("rotation", doubleArrayOf(0.0)), prop("opacity", doubleArrayOf(1.0), 100.0),
         )
+    }
+
+    /** Adds a composition-centre offset to a vector property, including animated keyframes. */
+    private fun offsetVector(prop: JsonObj, dx: Double, dy: Double): JsonObj {
+        val result = JsonObj(LinkedHashMap(prop.fields))
+        fun shifted(value: JsonValue?): JsonValue? {
+            val source = value as? JsonArr ?: return value
+            val values = source.items.toMutableList()
+            if (values.isNotEmpty()) {
+                val x = (values[0] as? JsonNum)?.value?.toDouble() ?: 0.0
+                values[0] = num(x + dx)
+            }
+            if (values.size > 1) {
+                val y = (values[1] as? JsonNum)?.value?.toDouble() ?: 0.0
+                values[1] = num(y + dy)
+            }
+            return JsonArr(values)
+        }
+        val key = result["k"]
+        if (key is JsonArr && key.items.firstOrNull() is JsonObj) {
+            result["k"] = JsonArr(key.items.mapTo(mutableListOf()) { item ->
+                val frame = item as JsonObj
+                val copy = JsonObj(LinkedHashMap(frame.fields))
+                frame["s"]?.let { shifted(it)?.let { v -> copy["s"] = v } }
+                frame["e"]?.let { shifted(it)?.let { v -> copy["e"] = v } }
+                copy
+            })
+        } else {
+            shifted(key)?.let { result["k"] = it }
+        }
+        return result
     }
 
     private fun normalizeVector(prop: JsonObj, size: Int, z: Double = 0.0): JsonObj {

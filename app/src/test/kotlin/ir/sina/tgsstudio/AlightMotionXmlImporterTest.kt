@@ -346,6 +346,73 @@ class AlightMotionXmlImporterTest {
             .obj("s")!!.string("t")))
         assertEquals("Friday ", content)
     }
+    @Test
+    fun mapsAlightMotionPrecompPivotOffsetsFromNestedSceneCentre() {
+        // Transform values mirror the nested Group 1 / day-card structure in
+        // "تقویم اسفند.xml": the XML pivot is relative to each nested scene centre.
+        val xml = """
+            <scene title="Calendar pivot regression" width="1080" height="1080" fps="30" totalTime="3033">
+              <embedScene id="outer" label="Group 1" startTime="0" endTime="3033">
+                <transform>
+                  <location value="1216.219971,603.699219,0"/>
+                  <pivot value="0,0.149414"/>
+                </transform>
+                <scene width="2507" height="1080" totalTime="3033" fps="30">
+                  <embedScene id="day" label="1 Esfand" startTime="0" endTime="3033">
+                    <transform>
+                      <location value="1253.5,-71.602539,0"/>
+                      <pivot value="0,305.950684"/>
+                    </transform>
+                    <scene width="2507" height="1080" totalTime="3033" fps="30">
+                      <shape id="card" label="Calendar card" s=".rect" fillType="color" startTime="0" endTime="3033">
+                        <transform><location value="577.679199,854.201172,0"/></transform>
+                        <fillColor value="#ffffd101"/>
+                        <property name="size" type="vec2" value="489,100"/>
+                      </shape>
+                    </scene>
+                  </embedScene>
+                </scene>
+              </embedScene>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "calendar")
+        assertEquals(1080, imported.document.width)
+        assertEquals(1080, imported.document.height)
+        val outer = SceneBuilder(imported.document).build(0.0).layers.single()
+        val day = outer.children.single()
+        val card = day.children.single()
+        val compositionMatrix = outer.matrix * day.matrix * card.matrix
+
+        // Expected source-space placement from the Alight Motion pivot convention:
+        // x = 577.679 - 37.280; y = 854.201 - 330.952 + 63.550.
+        assertEquals(540.399, compositionMatrix.mapX(0.0, 0.0), 0.05)
+        assertEquals(586.799, compositionMatrix.mapY(0.0, 0.0), 0.05)
+    }
+
+    @Test
+    fun defaultsEmbeddedSceneAnchorToItsOwnCompositionCentre() {
+        val xml = """
+            <scene width="1080" height="1080" fps="30" totalTime="1000">
+              <embedScene id="precomp" label="Centered precomp" startTime="0" endTime="1000">
+                <transform><location value="540,540,0"/></transform>
+                <scene width="1080" height="1080" totalTime="1000" fps="30">
+                  <shape id="box" label="Box" s=".rect" fillType="color">
+                    <transform><location value="540,540,0"/></transform>
+                    <fillColor value="#ffff0000"/>
+                    <property name="size" type="vec2" value="100,100"/>
+                  </shape>
+                </scene>
+              </embedScene>
+            </scene>
+        """.trimIndent().toByteArray()
+        val outer = SceneBuilder(AlightMotionXmlImporter.parse(xml, "fallback").document).build(0.0).layers.single()
+        val box = outer.children.single()
+        val world = outer.matrix * box.matrix
+        assertEquals(540.0, world.mapX(0.0, 0.0), 0.001)
+        assertEquals(540.0, world.mapY(0.0, 0.0), 0.001)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsXmlWithoutEditableLayers() {
         AlightMotionXmlImporter.parse("<svg/>".toByteArray(), "not a scene")
