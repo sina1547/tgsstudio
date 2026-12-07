@@ -35,9 +35,10 @@ internal object AlightMotionXmlExporter {
         val name = layer.string("nm") ?: "Layer " + id
         val ip = layer.double("ip") ?: 0.0
         val op = layer.double("op") ?: fps * 3.0
+        val blendAttribute = blendName(layer.int("bm") ?: 0)?.let { " blending=\"" + it + "\"" }.orEmpty()
         val common = "id=\"" + id + "\" label=\"" + esc(name) + "\" startTime=\"" +
             fmt(ip * 1000.0 / fps.coerceAtLeast(1.0)) + "\" endTime=\"" +
-            fmt(op * 1000.0 / fps.coerceAtLeast(1.0)) + "\""
+            fmt(op * 1000.0 / fps.coerceAtLeast(1.0)) + "\"" + blendAttribute
         val transform = transformXml(layer.obj("ks"), ip, op)
         return when (type) {
             4 -> {
@@ -78,6 +79,26 @@ internal object AlightMotionXmlExporter {
         }.orEmpty()
         return "<scene title=\"" + esc(asset.string("nm") ?: "") + "\" width=\"" + w +
             "\" height=\"" + h + "\" fps=\"" + fmt(fps) + "\" totalTime=\"3000\">" + layers + "</scene>"
+    }
+
+    private fun blendName(mode: Int): String? = when (mode) {
+        0 -> "normal"
+        1 -> "multiply"
+        2 -> "screen"
+        3 -> "overlay"
+        4 -> "darken"
+        5 -> "lighten"
+        6 -> "color-dodge"
+        7 -> "color-burn"
+        8 -> "hard-light"
+        9 -> "soft-light"
+        10 -> "difference"
+        11 -> "exclude"
+        12 -> "hue"
+        13 -> "saturation"
+        14 -> "color"
+        15 -> "luminosity"
+        else -> null
     }
 
     private fun transformXml(ks: JsonObj?, ip: Double, op: Double): String {
