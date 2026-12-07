@@ -35,7 +35,7 @@ internal object AlightMotionXmlExporter {
         val name = layer.string("nm") ?: "Layer " + id
         val ip = layer.double("ip") ?: 0.0
         val op = layer.double("op") ?: fps * 3.0
-        val blendAttribute = blendName(layer.int("bm") ?: 0)?.let { " blending=\"" + it + "\"" }.orEmpty()
+        val blendAttribute = blendName(layer.int("sinaBlend") ?: layer.int("bm") ?: 0)?.let { " blending=\"" + it + "\"" }.orEmpty()
         val common = "id=\"" + id + "\" label=\"" + esc(name) + "\" startTime=\"" +
             fmt(ip * 1000.0 / fps.coerceAtLeast(1.0)) + "\" endTime=\"" +
             fmt(op * 1000.0 / fps.coerceAtLeast(1.0)) + "\"" + blendAttribute
@@ -98,6 +98,7 @@ internal object AlightMotionXmlExporter {
         13 -> "saturation"
         14 -> "color"
         15 -> "luminosity"
+        16 -> "add"
         else -> null
     }
 

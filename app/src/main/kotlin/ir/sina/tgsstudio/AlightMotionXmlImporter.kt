@@ -158,7 +158,9 @@ internal object AlightMotionXmlImporter {
                     }
                     sourceIds[element.getAttribute("parent")]?.let { layer.putInt("parent", it) }
                     element.getAttribute("blending").takeIf { it.isNotBlank() }?.let { mode ->
-                        blendingMode(mode)?.let { layer.putInt("bm", it) }
+                        blendingMode(mode)?.let { blend ->
+                            if (blend == 16) layer.putInt("sinaBlend", blend) else layer.putInt("bm", blend)
+                        }
                     }
                     if (!layer.has("_amXml")) layer.putString("_amXml", element.toXml())
                     val snapshotFields = LinkedHashMap(layer.fields)
@@ -361,6 +363,7 @@ internal object AlightMotionXmlImporter {
         "saturation" -> 13
         "color" -> 14
         "luminosity" -> 15
+        "add", "plus", "linear-dodge" -> 16
         else -> null
     }
 

@@ -231,7 +231,11 @@ fun LayersPanel(
                                 val cur = state.session.selection
                                 state.act { select(if (state.multiSelect) (if (row.target in cur) cur - row.target else cur + row.target) else listOf(row.target)) }
                             },
-                            onLongClick = { state.multiSelect = true; state.act { select(state.session.selection + row.target) } },
+                            onLongClick = {
+                                state.multiSelect = false
+                                state.act { select(listOf(row.target)) }
+                                state.openToolSettingsForSelection()
+                            },
                         )
                         .pointerInput(row.key) {
                             detectDragGesturesAfterLongPress(

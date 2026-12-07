@@ -337,6 +337,26 @@ class AlightMotionXmlImporterTest {
     }
 
     @Test
+    fun mapsAlightMotionAddBlendModeToNativePlusAndExportsIt() {
+        val xml = """
+            <scene title="Add blend" width="512" height="512" fps="30" totalTime="3000">
+              <shape id="1" label="Additive" blending="add" s=".rect" fillType="color">
+                <transform><location value="256,256,0"/></transform>
+                <fillColor value="#ffff0000"/>
+                <property name="size" type="vec2" value="100,100"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "fallback")
+        val layer = imported.document.layers.single()
+        assertEquals(16, layer.raw.int("sinaBlend"))
+        assertEquals(16, SceneBuilder(imported.document).build(0.0).layers.single().blendMode)
+        val exported = AlightMotionXmlExporter.export(imported.document).toString(Charsets.UTF_8)
+        assertTrue(exported.contains("blending=\"add\""))
+    }
+
+    @Test
     fun preservesIntentionalWhitespaceInImportedText() {
         val xml = """
             <scene title="Text whitespace" width="512" height="512" fps="30" totalTime="3000">

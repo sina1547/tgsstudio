@@ -23,8 +23,8 @@ android {
         applicationId = "ir.sina.tgsstudio"
         minSdk = 24
         targetSdk = 35
-        versionCode = 140
-        versionName = "0.40.72"
+        versionCode = 141
+        versionName = "0.40.73"
     }
 
     signingConfigs {
