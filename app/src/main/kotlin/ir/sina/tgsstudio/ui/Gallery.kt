@@ -66,7 +66,7 @@ fun Logo(size: androidx.compose.ui.unit.Dp) {
 @Composable
 fun GalleryScreen(
     store: ProjectStore, refresh: Int, setting: String,
-    onOpen: (ProjectInfo) -> Unit, onNew: (String, Int, Int, Double, String) -> Unit, onImport: () -> Unit,
+    onOpen: (ProjectInfo) -> Unit, onNew: (String, Int, Int, Double, String) -> Unit, onImport: () -> Unit, onImportXml: () -> Unit,
     onRename: (ProjectInfo, String) -> Unit, onDelete: (ProjectInfo) -> Unit, onDeleteSelected: (List<ProjectInfo>) -> Unit, onDuplicate: (ProjectInfo) -> Unit, onExport: (ProjectInfo, String) -> Unit, onLanguage: (String) -> Unit,
     themeSetting: String, accent: String, onThemeChange: (String) -> Unit, onAccentChange: (String) -> Unit,
 ) {
@@ -83,6 +83,7 @@ fun GalleryScreen(
         onOpen = onOpen,
         onNew = { showNew = true },
         onImport = onImport,
+        onImportXml = onImportXml,
         onSettings = { showSettings = true },
         onAbout = { showAbout = true },
         onDelete = { deleting = it },
@@ -105,6 +106,7 @@ private fun HomeWorkspace(
     onOpen: (ProjectInfo) -> Unit,
     onNew: () -> Unit,
     onImport: () -> Unit,
+    onImportXml: () -> Unit,
     onSettings: () -> Unit,
     onAbout: () -> Unit,
     onDelete: (ProjectInfo) -> Unit,
@@ -307,6 +309,11 @@ private fun HomeWorkspace(
                             text = { Text(tr("Open TGS", "باز کردن TGS"), color = StudioColors.TextPrimary) },
                             leadingIcon = { Icon(Ic.Folder, StudioColors.Accent, 20.dp) },
                             onClick = { menuOpen = false; onImport() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(tr("Import Alight Motion XML", "ورود پروژه Alight Motion (XML)"), color = StudioColors.TextPrimary) },
+                            leadingIcon = { Icon(Ic.Folder, StudioColors.Accent, 20.dp) },
+                            onClick = { menuOpen = false; onImportXml() },
                         )
                     }
                 }
