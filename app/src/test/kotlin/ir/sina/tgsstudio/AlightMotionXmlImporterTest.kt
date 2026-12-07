@@ -249,7 +249,7 @@ class AlightMotionXmlImporterTest {
         val scene = SceneBuilder(imported.document).build(0.0)
         assertEquals(5, scene.layers.size)
         assertTrue(scene.hasNativeRenderableContent())
-        assertTrue(scene.layers.all { layer -> layer.items.any { item -> item.contours.isNotEmpty() } })
+        assertEquals(5, scene.layers.sumOf { layer -> layer.items.count { item -> item.contours.isNotEmpty() } })
     }
 
     @Test
