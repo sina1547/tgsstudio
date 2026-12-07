@@ -15,10 +15,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = AppPrefs(this)
+        StudioTextSettings.configure(prefs.uiFontScale, prefs.uiFontFamily)
         setContent {
             var theme by remember { mutableStateOf(prefs.themeSetting) }
             var accent by remember { mutableStateOf(prefs.themeAccent) }
-            StudioTextSettings.configure(prefs.uiFontScale, prefs.uiFontFamily)
             StudioTheme(theme, accent) {
                 StudioApp(
                     onThemeChange = { prefs.themeSetting = it; theme = it },
