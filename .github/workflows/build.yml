@@ -68,6 +68,7 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq libcairo2
           python3 -m pip install -q rlottie-python numpy pillow cairosvg
           python3 tools/rlottie_check.py export/build/rlottie-fixtures
+          python3 tools/calendar_import_render_check.py app/build/calendar-esfand-import.json
 
       - name: Rename debug APK
         env:
@@ -171,6 +172,14 @@ jobs:
           prerelease: true
           fail_on_unmatched_files: true
           files: app/build/outputs/apk/named/TGSStudio_v${{ steps.app_version.outputs.version_name }}.apk
+
+      - name: Upload calendar renderer frames
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: calendar-esfand-render
+          path: app/build/calendar-esfand-render
+          if-no-files-found: warn
 
       - name: Upload rlottie fixtures
         if: always()

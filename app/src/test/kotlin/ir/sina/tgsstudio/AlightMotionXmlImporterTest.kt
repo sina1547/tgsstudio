@@ -1,6 +1,8 @@
 package ir.sina.tgsstudio
 
 import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonWriter
+import java.util.zip.GZIPInputStream
 import ir.sina.tgsstudio.renderer.SceneBuilder
 import ir.sina.tgsstudio.ui.hasNativeRenderableContent
 import org.junit.Assert.assertEquals
@@ -411,6 +413,32 @@ class AlightMotionXmlImporterTest {
         val world = outer.matrix * box.matrix
         assertEquals(540.0, world.mapX(0.0, 0.0), 0.001)
         assertEquals(540.0, world.mapY(0.0, 0.0), 0.001)
+    }
+
+
+    @Test
+    fun importsRealCalendarEsfandAndExportsRenderedCompositionFixture() {
+        val stream = javaClass.getResourceAsStream("/calendar_esfand.xml.gz")
+            ?: error("Missing real Alight Motion calendar fixture")
+        val xml = GZIPInputStream(stream).use { it.readBytes() }
+        val imported = AlightMotionXmlImporter.parse(xml, "تقویم اسفند")
+        assertEquals(1080, imported.document.width)
+        assertEquals(1080, imported.document.height)
+        assertEquals(30.0, imported.document.frameRate, 0.001)
+
+        val scene = SceneBuilder(imported.document).build(0.0)
+        val outer = scene.layers.single { it.name == "Group 1" }
+        val firstDay = outer.children.single { it.name == "1 اسفند" }
+        val card = firstDay.children.single { it.name == "Rounded Rectangle 1" }
+        assertTrue(card.items.any { item -> item.contours.isNotEmpty() })
+
+        val world = outer.matrix * firstDay.matrix * card.matrix
+        assertEquals(540.399, world.mapX(0.0, 0.0), 0.05)
+        assertEquals(0.198, world.mapY(0.0, 0.0), 0.05)
+
+        val output = java.io.File("build/calendar-esfand-import.json")
+        output.parentFile?.mkdirs()
+        output.writeText(JsonWriter.write(imported.document.root), Charsets.UTF_8)
     }
 
     @Test(expected = IllegalArgumentException::class)
