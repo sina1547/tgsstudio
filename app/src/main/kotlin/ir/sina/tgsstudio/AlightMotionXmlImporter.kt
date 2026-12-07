@@ -3,6 +3,8 @@ package ir.sina.tgsstudio
 import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.document.json.*
 import ir.sina.tgsstudio.editor.Creator
+import ir.sina.tgsstudio.editor.PathOps
+import ir.sina.tgsstudio.editor.SvgPath
 import ir.sina.tgsstudio.renderer.Rgba
 import org.w3c.dom.Element
 import java.io.ByteArrayInputStream
@@ -22,7 +24,7 @@ internal data class AlightXmlImportResult(
 /** Standalone adapter for Alight Motion scene XML; it does not depend on Alight Motion code. */
 internal object AlightMotionXmlImporter {
     private const val MAX_XML_BYTES = 32 * 1024 * 1024
-    private val layerTags = setOf("shape", "rect", "rectangle", "ellipse", "circle", "star", "polygon", "triangle", "text", "color", "solid", "solidcolor", "group", "layer", "media", "image", "drawing")
+    private val layerTags = setOf("shape", "rect", "rectangle", "ellipse", "circle", "star", "polygon", "triangle", "text", "color", "solid", "solidcolor", "group", "layer", "embedscene", "media", "image", "audio", "nullobj", "drawing")
     private val shapeTags = setOf("shape", "rect", "rectangle", "ellipse", "circle", "star", "polygon", "triangle")
 
     fun parse(bytes: ByteArray, fallbackName: String): AlightXmlImportResult {
@@ -50,89 +52,100 @@ internal object AlightMotionXmlImporter {
         }
         val allElements = root.descendants(includeSelf = true)
         val scene = allElements.firstOrNull { it.localTag() in setOf("scene", "composition", "project", "document") } ?: root
-        val sceneElements = scene.descendants(includeSelf = true)
-        // Nested color/fill/geometry nodes describe a drawable; they are not layers.
-        // Importing them independently creates opaque white full-canvas rectangles.
-        val drawableTags = shapeTags + setOf("text", "solid", "solidcolor", "media", "image", "drawing")
-        val sourceLayers = sceneElements.filter { element ->
-            if (element === scene || element.localTag() !in layerTags) return@filter false
-            var ancestor = element.parentNode
-            var ownedByDrawable = false
-            while (ancestor is Element && ancestor !== scene) {
-                if (ancestor.localTag() in drawableTags) {
-                    ownedByDrawable = true
-                    break
-                }
-                ancestor = ancestor.parentNode
-            }
-            if (ownedByDrawable) return@filter false
-
-            // A color nested in a generic layer/group is a solid layer only if
-            // that wrapper contains no other drawable child.
-            if (element.localTag() == "color") {
-                var wrapper = element.parentNode
-                while (wrapper is Element && wrapper !== scene) {
-                    if (wrapper.localTag() in setOf("layer", "group")) {
-                        val hasOtherDrawable = wrapper.descendants().any {
-                            it !== element && it.localTag() in drawableTags
-                        }
-                        if (hasOtherDrawable) return@filter false
-                    }
-                    wrapper = wrapper.parentNode
-                }
-            }
-            true
-        }
-        require(sourceLayers.isNotEmpty()) {
-            "ساختار XML شناخته شد، اما هیچ لایه shape/text/color یا رسانه‌ای پیدا نشد (root=${root.localTag()})."
-        }
         val width = scene.intAttr("width", scene.intAttr("w", 512)).coerceIn(16, 4096)
         val height = scene.intAttr("height", scene.intAttr("h", 512)).coerceIn(16, 4096)
         val fps = scene.doubleAttr("fps", scene.doubleAttr("frameRate", 30.0)).coerceIn(1.0, 120.0)
         val name = scene.getAttribute("title").ifBlank { scene.getAttribute("name").ifBlank { fallbackName } }
-        require(sourceLayers.size <= 2000) { "XML project contains more than 2000 layers." }
         val sceneEndMs = scene.doubleAttr("totalTime", scene.doubleAttr("duration", 0.0)).takeIf { it > 0.0 }
-            ?: sourceLayers.maxOfOrNull { it.doubleAttr("endTime", it.doubleAttr("end", 0.0)) }?.takeIf { it > 0.0 } ?: 3000.0
+            ?: scene.elements().maxOfOrNull { it.doubleAttr("endTime", it.doubleAttr("end", 0.0)) }?.takeIf { it > 0.0 } ?: 3000.0
         val durationFrames = (sceneEndMs * fps / 1000.0).coerceAtLeast(1.0)
-        val bg = parseColor(scene.getAttribute("bgcolor").ifBlank { scene.getAttribute("background") })?.let {
-            "#%02X%02X%02X".format((it.r * 255).roundToInt(), (it.g * 255).roundToInt(), (it.b * 255).roundToInt())
-        } ?: "transparent"
+        val parsedBackground = parseColor(scene.getAttribute("bgcolor").ifBlank { scene.getAttribute("background") })
+        val bg = if (parsedBackground == null || parsedBackground.a <= 0.001) "transparent" else
+            "#%02X%02X%02X".format((parsedBackground.r * 255).roundToInt(), (parsedBackground.g * 255).roundToInt(), (parsedBackground.b * 255).roundToInt())
         val doc = Creator.blankDocument(name, width, height, fps, bg)
         doc.inPoint = 0.0
         doc.outPoint = durationFrames
 
-        val outputLayers = JsonArr()
+        val assets = JsonArr()
         val fonts = linkedMapOf<String, JsonObj>()
         var imported = 0
         var skipped = 0
         var effects = 0
         var media = 0
-        sourceLayers.forEachIndexed { index, element ->
-            val tag = element.localTag()
-            val startMs = element.doubleAttr("startTime", element.doubleAttr("start", 0.0)).coerceAtLeast(0.0)
-            val start = startMs * fps / 1000.0
-            val endMs = element.doubleAttr("endTime", element.doubleAttr("end", sceneEndMs)).coerceAtLeast(startMs + 1.0)
-            val end = endMs * fps / 1000.0
-            val label = element.getAttribute("label").ifBlank { element.getAttribute("name").ifBlank { tag + " " + (index + 1) } }
-            val transformElement = element.descendants().firstOrNull { it.localTag() == "transform" }
-            val transform = transformElement?.toTransform(start, end, width, height) ?: defaultTransform(width, height)
-            val layer = when {
-                tag in shapeTags -> makeShape(element, index + 1, label, start, end, transform)
-                tag == "text" -> makeText(element, index + 1, label, start, end, transform, fonts)
-                tag in setOf("color", "solid", "solidcolor") -> makeSolid(element, index + 1, label, start, end, transform, width, height)
-                else -> null
+        var generatedAssetId = 1
+
+        fun buildSceneLayers(container: Element, canvasWidth: Int, canvasHeight: Int, endMs: Double): JsonArr {
+            val result = JsonArr()
+            val children = container.elements().filter { it.localTag() in layerTags }
+            require(children.size <= 2000) { "XML scene contains more than 2000 direct layers." }
+            children.forEachIndexed { index, element ->
+                val tag = element.localTag()
+                val startMs = element.doubleAttr("startTime", element.doubleAttr("start", 0.0)).coerceAtLeast(0.0)
+                val start = startMs * fps / 1000.0
+                val endTimeMs = element.doubleAttr("endTime", element.doubleAttr("end", endMs)).coerceAtLeast(startMs + 1.0)
+                val end = endTimeMs * fps / 1000.0
+                val label = element.getAttribute("label").ifBlank {
+                    element.getAttribute("name").ifBlank { "$tag ${index + 1}" }
+                }
+                val transformElement = element.child("transform")
+                val transform = transformElement?.toTransform(start, end, canvasWidth, canvasHeight)
+                    ?: defaultTransform(canvasWidth, canvasHeight)
+                val layer = when {
+                    tag == "embedscene" -> {
+                        val nestedScene = element.child("scene")
+                        if (nestedScene == null) {
+                            skipped++
+                            null
+                        } else {
+                            val nestedWidth = nestedScene.intAttr("width", canvasWidth).coerceIn(16, 4096)
+                            val nestedHeight = nestedScene.intAttr("height", canvasHeight).coerceIn(16, 4096)
+                            val nestedEnd = nestedScene.doubleAttr("totalTime", endTimeMs).takeIf { it > 0.0 } ?: endTimeMs
+                            val assetId = element.getAttribute("id").ifBlank { "am_precomp_${generatedAssetId++}" }
+                            val nestedLayers = buildSceneLayers(nestedScene, nestedWidth, nestedHeight, nestedEnd)
+                            assets.items += obj(
+                                "id" to str(assetId), "nm" to str(label), "w" to num(nestedWidth), "h" to num(nestedHeight),
+                                "layers" to nestedLayers,
+                            )
+                            baseLayer(index + 1, 0, label, start, end, transform).also {
+                                it.putString("refId", assetId)
+                                it.putString("_amXml", element.toXml())
+                            }
+                        }
+                    }
+                    tag in shapeTags || tag == "drawing" -> makeShape(element, index + 1, label, start, end, transform)
+                    tag == "text" -> makeText(element, index + 1, label, start, end, transform, fonts)
+                    tag in setOf("color", "solid", "solidcolor") -> makeSolid(element, index + 1, label, start, end, transform, canvasWidth, canvasHeight)
+                    tag == "nullobj" || tag == "group" || tag == "layer" ->
+                        baseLayer(index + 1, 3, label, start, end, transform)
+                    tag == "audio" -> baseLayer(index + 1, 6, label, start, end, transform).also {
+                        it.putString("_amXml", element.toXml())
+                        it.putString("_amAudioSource", element.getAttribute("src"))
+                    }
+                    tag in setOf("media", "image") -> {
+                        media++
+                        skipped++
+                        null
+                    }
+                    else -> null
+                }
+                if (layer == null) {
+                    if (tag !in setOf("media", "image", "embedscene")) skipped++
+                } else {
+                    if (!layer.has("_amXml")) layer.putString("_amXml", element.toXml())
+                    effects += element.descendants().count { it.localTag() == "effect" }
+                    result.items += layer
+                    imported++
+                }
             }
-            if (layer == null) {
-                skipped++
-                if (tag in setOf("media", "image", "drawing") || element.descendants().any { it.localTag() in setOf("media", "image") }) media++
-            } else {
-                effects += element.descendants().count { it.localTag() == "effect" }
-                outputLayers.items += layer
-                imported++
-            }
+            return result
         }
-        require(imported > 0) { "No supported vector, text, or solid-color layers were found in this XML project." }
+
+        val outputLayers = buildSceneLayers(scene, width, height, sceneEndMs)
+        require(outputLayers.items.isNotEmpty()) {
+            "ساختار XML شناخته شد، اما هیچ لایه قابل‌واردکردنی پیدا نشد (root=${root.localTag()})."
+        }
         doc.root["layers"] = outputLayers
+        doc.root["assets"] = assets
         if (fonts.isNotEmpty()) doc.root["fonts"] = obj("list" to JsonArr(fonts.values.mapTo(mutableListOf()) { it }))
         return AlightXmlImportResult(doc, imported, skipped, effects, media)
     }
@@ -142,40 +155,62 @@ internal object AlightMotionXmlImporter {
     }
 
     private fun makeShape(e: Element, index: Int, label: String, ip: Double, op: Double, ks: JsonObj): JsonObj? {
-        val shape = e.getAttribute("s").ifBlank { e.getAttribute("type").ifBlank { e.getAttribute("shape").ifBlank { e.localTag() } } }.substringAfterLast('.').lowercase()
-        val props = e.descendants().filter { it.localTag() == "property" }.associateBy { it.getAttribute("name").ifBlank { it.getAttribute("key") } }
-        val size = props["size"]?.getAttribute("value")?.numbers() ?: doubleArrayOf(e.doubleAttr("width", 200.0), e.doubleAttr("height", e.doubleAttr("width", 200.0)))
+        val shape = e.getAttribute("s").ifBlank {
+            e.getAttribute("type").ifBlank { e.getAttribute("shape") }
+        }.substringAfterLast('.').lowercase()
+        val props = e.descendants().filter { it.localTag() == "property" }
+            .associateBy { it.getAttribute("name").ifBlank { it.getAttribute("key") } }
+        val size = props["size"]?.getAttribute("value")?.numbers()
+            ?: doubleArrayOf(e.doubleAttr("width", 200.0), e.doubleAttr("height", e.doubleAttr("width", 200.0)))
         val w = size.getOrElse(0) { 200.0 }.coerceAtLeast(1.0)
         val h = size.getOrElse(1) { w }.coerceAtLeast(1.0)
-        val radius = props["outerRadius"]?.doubleAttr("value", minOf(w, h) / 2.0) ?: minOf(w, h) / 2.0
-        val inner = props["innerRadius"]?.doubleAttr("value", radius / 2.0) ?: radius / 2.0
+        val radius = props["cornerRadius"]?.doubleAttr("value", minOf(w, h) / 2.0)
+            ?: props["roundness"]?.doubleAttr("value", 0.0) ?: e.doubleAttr("rx", 0.0)
+        val inner = props["innerRadius"]?.doubleAttr("value", minOf(w, h) / 4.0) ?: minOf(w, h) / 4.0
         val points = (props["pointCount"]?.doubleAttr("value", 5.0) ?: 5.0).roundToInt().coerceIn(3, 32)
+
+        val pathItems = e.descendants().filter { it.localTag() in setOf("path", "contour") }
+            .mapNotNull { pathElement ->
+                val d = pathElement.getAttribute("d").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                runCatching {
+                    SvgPath.parse(d).mapNotNull { contour -> PathOps.fromContour(contour)?.let { Creator.pathItem(it, "Path") } }
+                }.getOrNull()
+            }.flatten()
         val geometry = when (shape) {
-            "rect", "rectangle", "roundrect", "calloutrr" -> Creator.rectItem(w, h, props["cornerRadius"]?.doubleAttr("value", e.doubleAttr("rx", 0.0)) ?: e.doubleAttr("rx", 0.0))
+            "rect", "rectangle", "roundrect", "calloutrr" -> Creator.rectItem(w, h, radius)
             "circle", "ellipse" -> Creator.ellipseItem(w, h)
-            "star" -> Creator.starItem(points, radius, inner)
-            "poly", "penta" -> Creator.polygonItem(points, radius)
-            "triangle" -> Creator.polygonItem(3, radius)
-            else -> return null
+            "star" -> Creator.starPath(points, maxOf(w, h) / 2.0, inner)
+            "poly", "penta" -> Creator.polygonPath(points, maxOf(w, h) / 2.0)
+            "triangle" -> Creator.polygonPath(3, maxOf(w, h) / 2.0)
+            else -> null
         }
-        geometry.putString("nm", label)
-        val items = mutableListOf<JsonObj>(geometry)
-        val gradient = e.child("gradient")
-        val fill = e.descendants().firstOrNull { it.localTag() in setOf("fillColor", "fill", "color") }
-            ?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
+        if (pathItems.isEmpty() && geometry == null) return null
+
+        val items = mutableListOf<JsonObj>()
+        if (pathItems.isNotEmpty()) items += pathItems else geometry?.let { items += it }
+        items.forEachIndexed { i, item -> if (item.string("nm") == "Path") item.putString("nm", "Path ${i + 1}") }
+        val gradient = e.descendants().firstOrNull { it.localTag() == "gradient" }
+        val fillElement = e.descendants().firstOrNull { it.localTag() in setOf("fillColor", "fill", "color") }
+        val fill = fillElement?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
         if (gradient != null) {
             val first = parseColor(gradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)
             val last = parseColor(gradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
             items += Creator.gradientFill(first, last)
-        } else if (fill != null || e.getAttribute("fillType") != "none") {
+        } else if (fill != null || e.getAttribute("fillType") == "color") {
             items += Creator.fill(fill ?: Rgba(1.0, 1.0, 1.0, 1.0))
         }
-        e.child("stroke")?.let { stroke ->
-            val color = parseColor(stroke.getAttribute("color")) ?: Rgba(0.0, 0.0, 0.0, 1.0)
-            items += Creator.stroke(color, stroke.doubleAttr("width", 2.0).coerceIn(0.1, 256.0))
+        val strokeElement = e.descendants().firstOrNull { it.localTag() in setOf("path-stroke", "stroke", "border") }
+        if (strokeElement != null && strokeElement.getAttribute("enabled") != "false") {
+            val color = strokeElement.elements().firstOrNull { it.localTag() in setOf("color", "fillColor") }
+                ?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
+                ?: parseColor(strokeElement.getAttribute("color")) ?: Rgba(0.0, 0.0, 0.0, 1.0)
+            val strokeWidth = strokeElement.elements().firstOrNull { it.localTag() == "size" }
+                ?.doubleAttr("value", 2.0) ?: strokeElement.doubleAttr("width", 2.0)
+            items += Creator.stroke(color, strokeWidth.coerceIn(0.1, 256.0))
         }
+        val group = Creator.group(label, *items.toTypedArray())
         val layer = baseLayer(index, 4, label, ip, op, ks)
-        layer["shapes"] = JsonArr(mutableListOf(Creator.group(label, *items.toTypedArray())))
+        layer["shapes"] = JsonArr(mutableListOf(group))
         return layer
     }
 
@@ -245,7 +280,7 @@ internal object AlightMotionXmlImporter {
             return obj("a" to num(1), "k" to frames)
         }
         return transformObj(
-            prop("anchor", doubleArrayOf(0.0, 0.0)).let { normalizeVector(it, 3) },
+            prop("pivot", doubleArrayOf(0.0, 0.0)).let { normalizeVector(it, 3) },
             prop("location", doubleArrayOf(width / 2.0, height / 2.0)).let { normalizeVector(it, 3) },
             prop("scale", doubleArrayOf(1.0, 1.0), 100.0).let { normalizeVector(it, 3, 100.0) },
             prop("rotation", doubleArrayOf(0.0)), prop("opacity", doubleArrayOf(1.0), 100.0),
@@ -295,6 +330,16 @@ internal object AlightMotionXmlImporter {
         }
         return Rgba(r / 255.0, g / 255.0, b / 255.0, a / 255.0)
     }
+
+    private fun Element.toXml(): String = runCatching {
+        val transformer = javax.xml.transform.TransformerFactory.newInstance().newTransformer().apply {
+            setOutputProperty(javax.xml.transform.OutputKeys.OMIT_XML_DECLARATION, "yes")
+            setOutputProperty(javax.xml.transform.OutputKeys.INDENT, "no")
+        }
+        val writer = java.io.StringWriter()
+        transformer.transform(javax.xml.transform.dom.DOMSource(this), javax.xml.transform.stream.StreamResult(writer))
+        writer.toString()
+    }.getOrDefault("")
 
     private fun String.numbers(): DoubleArray = split(',').mapNotNull { it.trim().toDoubleOrNull() }.toDoubleArray()
     private fun Element.intAttr(name: String, fallback: Int) = getAttribute(name).toIntOrNull() ?: fallback
