@@ -585,7 +585,7 @@ class AlightMotionXmlImporterTest {
         assertEquals("Target", rendered.layers.single().name)
         assertNotNull(rendered.layers.single().matte)
         assertEquals("Matte", rendered.layers.single().matte!!.layer.name)
-        assertFalse(rendered.layers.single().matte!!.inverted)
+        assertEquals(false, rendered.layers.single().matte!!.inverted)
     }
 
     @Test(expected = IllegalArgumentException::class)
