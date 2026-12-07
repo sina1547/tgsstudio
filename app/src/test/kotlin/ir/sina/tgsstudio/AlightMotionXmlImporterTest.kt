@@ -477,6 +477,8 @@ class AlightMotionXmlImporterTest {
         assertEquals("All 8 nested precompositions must remain distinct", 8, allLayers.count { it.children.isNotEmpty() })
         assertEquals("All 17 shape layers must remain renderable", 17, allLayers.count { it.items.isNotEmpty() })
         assertEquals("All 11 text layers must remain live text", 11, allLayers.count { it.text != null })
+        assertEquals("All 3 native path elements must be retained", 3,
+            Regex("<path(?:\\s|>)").findAll(xml.toString(Charsets.UTF_8)).count())
         assertEquals("All 6 source effects must be counted once", 6, imported.skippedEffects)
         val precompIds = imported.document.root.arr("assets")!!.items.map { (it as JsonObj).string("id") }
         assertEquals("Every nested precomposition needs a unique asset ID", 8, precompIds.toSet().size)
