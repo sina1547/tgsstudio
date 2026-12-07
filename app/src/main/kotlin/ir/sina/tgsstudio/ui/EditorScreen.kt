@@ -1352,7 +1352,17 @@ private fun PlaybackBar(state: EditorState) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        IconBtn(Ic.Prev, { state.playing = false; state.seek(Math.floor(state.frame) - 1) }, size = 36.dp, iconSize = 19.dp)
+        IconBtn(Ic.Undo, {
+            state.confirmToolSettings()
+            state.session.undo()
+            state.changed()
+        }, enabled = state.session.history.canUndo, size = 30.dp, iconSize = 17.dp)
+        IconBtn(Ic.Redo, {
+            state.confirmToolSettings()
+            state.session.redo()
+            state.changed()
+        }, enabled = state.session.history.canRedo, size = 30.dp, iconSize = 17.dp)
+        IconBtn(Ic.Prev, { state.playing = false; state.seek(Math.floor(state.frame) - 1) }, size = 32.dp, iconSize = 18.dp)
         IconBtn(if (state.playing) Ic.Pause else Ic.Play, { state.playing = !state.playing }, active = true, size = 38.dp, iconSize = 20.dp)
         IconBtn(Ic.Next, { state.playing = false; state.seek(Math.floor(state.frame) + 1) }, size = 36.dp, iconSize = 19.dp)
         IconBtn(Ic.Loop, { state.loop = !state.loop }, active = state.loop, size = 36.dp, iconSize = 19.dp)
