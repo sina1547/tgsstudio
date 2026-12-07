@@ -132,6 +132,7 @@ fun StudioApp(onThemeChange: (String) -> Unit, onAccentChange: (String) -> Unit)
                     "tgs" -> Exporter.tgs(store.load(project.id))
                     "json" -> Exporter.lottieJson(store.load(project.id)).toByteArray(Charsets.UTF_8)
                     "svg" -> Exporter.svgFrame(store.load(project.id), 0.0).toByteArray(Charsets.UTF_8)
+                    "xml" -> AlightMotionXmlExporter.export(store.load(project.id))
                     else -> error("Unsupported export format")
                 }
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("no output stream")
@@ -148,6 +149,7 @@ fun StudioApp(onThemeChange: (String) -> Unit, onAccentChange: (String) -> Unit)
             "tgs" -> "tgs"
             "json" -> "json"
             "svg" -> "svg"
+            "xml" -> "xml"
             else -> "bin"
         }
         projectExportLauncher.launch("${project.name}.$extension")
