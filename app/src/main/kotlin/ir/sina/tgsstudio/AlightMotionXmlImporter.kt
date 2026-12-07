@@ -6,6 +6,9 @@ import ir.sina.tgsstudio.editor.Creator
 import ir.sina.tgsstudio.editor.PathOps
 import ir.sina.tgsstudio.editor.SvgPath
 import ir.sina.tgsstudio.renderer.Rgba
+import ir.sina.tgsstudio.renderer.Bezier
+import ir.sina.tgsstudio.editor.bezierJson
+import ir.sina.tgsstudio.editor.staticPathProp
 import org.w3c.dom.Element
 import java.io.ByteArrayInputStream
 import javax.xml.parsers.DocumentBuilderFactory
@@ -190,13 +193,27 @@ internal object AlightMotionXmlImporter {
         val inner = props["innerRadius"]?.doubleAttr("value", minOf(w, h) / 4.0) ?: minOf(w, h) / 4.0
         val points = (props["pointCount"]?.doubleAttr("value", 5.0) ?: 5.0).roundToInt().coerceIn(3, 32)
 
-        val pathItems = e.descendants().filter { it.localTag() in setOf("path", "contour") }
-            .mapNotNull { pathElement ->
-                val d = pathElement.getAttribute("d").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                runCatching {
-                    SvgPath.parse(d).mapNotNull { contour -> PathOps.fromContour(contour)?.let { Creator.pathItem(it, "Path") } }
-                }.getOrNull()
-            }.flatten()
+        // Alight Motion exports both SVG-like path data and native editable contours.
+        // Native contours store vertices/handles in contour/knot/p nodes, sometimes animated.
+        val pathItems = buildList {
+            e.descendants().filter { it.localTag() == "path" && it.getAttribute("d").isNotBlank() }
+                .forEach { pathElement ->
+                    runCatching { SvgPath.parse(pathElement.getAttribute("d")) }
+                        .getOrNull()?.forEach { contour ->
+                            PathOps.fromContour(contour)?.let { add(Creator.pathItem(it, "Path")) }
+                        }
+                }
+            e.descendants().filter { it.localTag() == "contour" }.forEach { contour ->
+                val d = contour.getAttribute("d")
+                if (d.isNotBlank()) {
+                    runCatching { SvgPath.parse(d) }.getOrNull()?.forEach { parsed ->
+                        PathOps.fromContour(parsed)?.let { add(Creator.pathItem(it, "Path")) }
+                    }
+                } else {
+                    contourToPathItem(contour, ip, op)?.let(::add)
+                }
+            }
+        }
         val geometry = when (shape) {
             "rect", "rectangle", "roundrect", "calloutrr" -> Creator.rectItem(w, h, radius)
             "circle", "ellipse" -> Creator.ellipseItem(w, h)
@@ -233,16 +250,100 @@ internal object AlightMotionXmlImporter {
                 ?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
                 ?: parseColor(strokeElement.getAttribute("color")) ?: Rgba(0.0, 0.0, 0.0, 1.0)
             // Alight Motion exports stroke thickness as end-size, not width.
-            val strokeWidth = strokeElement.doubleAttr(
-                "end-size",
-                strokeElement.doubleAttr("width", 2.0),
-            ).coerceIn(0.1, 256.0)
-            items += Creator.stroke(color, strokeWidth)
+            val sizeElement = strokeElement.child("size")
+            val strokeWidth = sizeElement?.getAttribute("value")?.toDoubleOrNull()
+                ?: sizeElement?.elements()?.firstOrNull { it.localTag() == "kf" }?.doubleAttr("v", 2.0)
+                ?: strokeElement.doubleAttr("width", strokeElement.doubleAttr("end-size", 2.0))
+            val safeStrokeWidth = strokeWidth.coerceIn(0.1, 256.0)
+            items += Creator.stroke(color, safeStrokeWidth)
         }
         val group = Creator.group(label, *items.toTypedArray())
         val layer = baseLayer(index, 4, label, ip, op, ks)
         layer["shapes"] = JsonArr(mutableListOf(group))
         return layer
+    }
+
+
+    /**
+     * Converts Alight Motion's native contour/knot representation into an editable
+     * Lottie Bezier path. Each knot's p/in/out values are coordinates and relative
+     * tangent vectors; keyframe times in XML are normalized to the layer duration.
+     */
+    private fun contourToPathItem(contour: Element, inPoint: Double, outPoint: Double): JsonObj? {
+        val knots = contour.elements().filter { it.localTag() == "knot" }
+        if (knots.size < 2) return null
+
+        fun propertyTimes(property: Element?): List<Double> =
+            property?.elements()?.filter { it.localTag() == "kf" }
+                ?.mapNotNull { it.getAttribute("t").toDoubleOrNull()?.takeIf(Double::isFinite) }
+                .orEmpty()
+
+        val times = knots.flatMap { knot ->
+            listOf("p", "in", "out").flatMap { name ->
+                propertyTimes(knot.child(name))
+            }
+        }.distinct().sorted().ifEmpty { listOf(0.0) }
+
+        fun valueAt(property: Element?, t: Double): DoubleArray {
+            if (property == null) return doubleArrayOf(0.0, 0.0)
+            val frames = property.elements().filter { it.localTag() == "kf" }
+                .mapNotNull { frame ->
+                    val time = frame.getAttribute("t").toDoubleOrNull() ?: return@mapNotNull null
+                    val value = frame.getAttribute("v").numbers()
+                    if (value.size < 2 || !time.isFinite()) null else time to value
+                }.sortedBy { it.first }
+            if (frames.isEmpty()) {
+                return property.getAttribute("value").numbers().takeIf { it.size >= 2 }
+                    ?: doubleArrayOf(0.0, 0.0)
+            }
+            if (t <= frames.first().first) return frames.first().second
+            if (t >= frames.last().first) return frames.last().second
+            val index = frames.indexOfFirst { it.first >= t }.coerceAtLeast(1)
+            val (t0, a) = frames[index - 1]
+            val (t1, b) = frames[index]
+            val fraction = if (t1 > t0) ((t - t0) / (t1 - t0)).coerceIn(0.0, 1.0) else 1.0
+            return DoubleArray(2) { axis ->
+                a.getOrElse(axis) { 0.0 } + (b.getOrElse(axis) { 0.0 } - a.getOrElse(axis) { 0.0 }) * fraction
+            }
+        }
+
+        fun bezierAt(t: Double): Bezier {
+            val vertices = DoubleArray(knots.size * 2)
+            val incoming = DoubleArray(knots.size * 2)
+            val outgoing = DoubleArray(knots.size * 2)
+            knots.forEachIndexed { index, knot ->
+                val point = valueAt(knot.child("p"), t)
+                val input = valueAt(knot.child("in"), t)
+                val output = valueAt(knot.child("out"), t)
+                vertices[index * 2] = point[0]
+                vertices[index * 2 + 1] = point[1]
+                incoming[index * 2] = input[0]
+                incoming[index * 2 + 1] = input[1]
+                outgoing[index * 2] = output[0]
+                outgoing[index * 2 + 1] = output[1]
+            }
+            val closed = contour.getAttribute("closed").let { it.equals("true", true) || it == "1" }
+            return Bezier(closed, vertices, incoming, outgoing)
+        }
+
+        val samples = times.map { it to bezierAt(it) }
+        val property = if (samples.size == 1) {
+            staticPathProp(samples.first().second)
+        } else {
+            val frames = JsonArr()
+            samples.forEachIndexed { index, (normalizedTime, path) ->
+                val frame = obj(
+                    "t" to num(inPoint + normalizedTime.coerceIn(0.0, 1.0) * (outPoint - inPoint)),
+                    "s" to JsonArr(mutableListOf(bezierJson(path))),
+                )
+                samples.getOrNull(index + 1)?.second?.let { next ->
+                    frame["e"] = JsonArr(mutableListOf(bezierJson(next)))
+                }
+                frames.items += frame
+            }
+            obj("a" to num(1), "k" to frames)
+        }
+        return obj("ty" to str("sh"), "ks" to property, "nm" to str("Path"))
     }
 
     private fun makeText(e: Element, index: Int, label: String, ip: Double, op: Double, ks: JsonObj, fonts: MutableMap<String, JsonObj>): JsonObj {
