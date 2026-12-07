@@ -87,9 +87,11 @@ fun EditorCanvas(state: EditorState, modifier: Modifier = Modifier) {
     // Native AM XML is represented as nested precompositions. Prefer the native
     // scene renderer whenever that tree already contains drawable vector/media
     // content; unsupported text/effects must not blank otherwise visible shapes.
-    val hasNativeXmlContent = state.session.doc.root.has("_amXmlRootAttrs") &&
-        scene.hasNativeRenderableContent()
-    val useLottiePreview = !hasNativeXmlContent &&
+    // Alight Motion XML is converted into the app's editable native scene model.
+    // Do not overlay it with the optional Lottie fallback: unsupported AM constructs
+    // can make that fallback return an opaque black bitmap that hides native artwork.
+    val isAlightMotionXml = state.session.doc.root.has("_amXmlRootAttrs")
+    val useLottiePreview = !isAlightMotionXml &&
         requiresLottieRendererForCanvasPreview(state.session.doc, scene.unsupported.isNotEmpty())
     val rendererResult: Result<LottieFrameRenderer?> = remember(
         state.session, state.session.history.revision, state.session.soloLayers,
