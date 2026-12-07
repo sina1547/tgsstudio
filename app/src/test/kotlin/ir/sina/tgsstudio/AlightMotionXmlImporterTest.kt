@@ -461,7 +461,25 @@ class AlightMotionXmlImporterTest {
 
         val world = outer.matrix * firstDay.matrix * card.matrix
         assertEquals(540.399, world.mapX(0.0, 0.0), 0.05)
-        assertEquals(0.198, world.mapY(0.0, 0.0), 0.05)
+        // The source pivot is already compensated in embedScene.location. Applying it
+        // again shifted the first card to y=0 and moved the circular badge to the canvas centre.
+        assertEquals(306.151, world.mapY(0.0, 0.0), 0.05)
+
+        val circleGroup = firstDay.children.single { it.name == "Group 1" }
+        val outerCircle = circleGroup.children.single { it.name == "Circle 1" }
+        val circleWorld = outer.matrix * firstDay.matrix * circleGroup.matrix * outerCircle.matrix
+        assertEquals(921.399, circleWorld.mapX(0.0, 0.0), 0.05)
+        assertEquals(306.151, circleWorld.mapY(0.0, 0.0), 0.05)
+
+        fun flatten(layers: List<ir.sina.tgsstudio.renderer.SceneLayer>): List<ir.sina.tgsstudio.renderer.SceneLayer> =
+            layers.flatMap { listOf(it) + flatten(it.children) }
+        val allLayers = flatten(scene.layers)
+        assertEquals("All 8 nested precompositions must remain distinct", 8, allLayers.count { it.children.isNotEmpty() })
+        assertEquals("All 17 shape layers must remain renderable", 17, allLayers.count { it.items.isNotEmpty() })
+        assertEquals("All 11 text layers must remain live text", 11, allLayers.count { it.text != null })
+        assertEquals("All 6 native effects must be retained in the imported source", 6, imported.skippedEffects)
+        val precompIds = imported.document.root.arr("assets")!!.items.map { (it as JsonObj).string("id") }
+        assertEquals("Every nested precomposition needs a unique asset ID", 8, precompIds.toSet().size)
 
         // The real calendar must survive XML export/re-import without changing
         // its nested precomp transforms or losing the original text payloads.
