@@ -55,7 +55,20 @@ class SceneBuilder(private val doc: LottieDocument) {
                     val src = layers.getOrNull(idx - 1)
                     if (src != null && src.raw.int("td") == 1) {
                         if (tt in 1..4) {
-                            val srcLayer = buildLayer(src, matrixOf(src), frame, depth, LayerRef(scope, idx - 1))
+                            val matteRef = LayerRef(scope, idx - 1)
+                            // A track-matte source is not emitted as a normal layer, so its
+                            // visibility window must be applied here. Otherwise a matte whose
+                            // ip/op excludes the current frame incorrectly masks its target.
+                            val matteActive = !src.hidden && frame >= src.inPoint && frame < src.outPoint
+                            val srcLayer = if (matteActive) {
+                                buildLayer(src, matrixOf(src), frame, depth, matteRef)
+                            } else {
+                                SceneLayer(
+                                    matteRef, src.name, matrixOf(src), 0.0,
+                                    emptyList(), emptyList(), emptyList(), null,
+                                    (src.raw.int("sinaBlend") ?: src.raw.int("bm") ?: 0).coerceIn(0, 16),
+                                )
+                            }
                             matte = Matte(inverted = tt == 2 || tt == 4, layer = srcLayer, luma = tt == 3 || tt == 4)
                         } else unsupported += "unknown matte type"
                     }
