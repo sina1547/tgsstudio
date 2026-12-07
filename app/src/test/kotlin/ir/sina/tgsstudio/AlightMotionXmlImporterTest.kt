@@ -357,6 +357,24 @@ class AlightMotionXmlImporterTest {
     }
 
     @Test
+    fun prefersExplicitTextContentOverEarlierPropertyValueNodes() {
+        val xml = """
+            <scene title="Text payload priority" width="512" height="512" fps="30" totalTime="1000">
+              <text id="1" label="Persian caption" size="48">
+                <property name="fontSize"><value>12</value></property>
+                <content>متن فارسی</content>
+              </text>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "fallback")
+        val layer = imported.document.layers.single().raw
+        val content = (((layer.obj("t")!!.obj("d")!!.arr("k")!!.items.single() as JsonObj)
+            .obj("s")!!.string("t")))
+        assertEquals("متن فارسی", content)
+    }
+
+    @Test
     fun preservesIntentionalWhitespaceInImportedText() {
         val xml = """
             <scene title="Text whitespace" width="512" height="512" fps="30" totalTime="3000">
