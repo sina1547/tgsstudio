@@ -51,7 +51,38 @@ internal object AlightMotionXmlImporter {
         val allElements = root.descendants(includeSelf = true)
         val scene = allElements.firstOrNull { it.localTag() in setOf("scene", "composition", "project", "document") } ?: root
         val sceneElements = scene.descendants(includeSelf = true)
-        val sourceLayers = sceneElements.filter { it.localTag() in layerTags && it !== scene }
+        // Nested color/fill/geometry nodes describe a drawable; they are not layers.
+        // Importing them independently creates opaque white full-canvas rectangles.
+        val drawableTags = shapeTags + setOf("text", "solid", "solidcolor", "media", "image", "drawing")
+        val sourceLayers = sceneElements.filter { element ->
+            if (element === scene || element.localTag() !in layerTags) return@filter false
+            var ancestor = element.parentNode
+            var ownedByDrawable = false
+            while (ancestor is Element && ancestor !== scene) {
+                if (ancestor.localTag() in drawableTags) {
+                    ownedByDrawable = true
+                    break
+                }
+                ancestor = ancestor.parentNode
+            }
+            if (ownedByDrawable) return@filter false
+
+            // A color nested in a generic layer/group is a solid layer only if
+            // that wrapper contains no other drawable child.
+            if (element.localTag() == "color") {
+                var wrapper = element.parentNode
+                while (wrapper is Element && wrapper !== scene) {
+                    if (wrapper.localTag() in setOf("layer", "group")) {
+                        val hasOtherDrawable = wrapper.descendants().any {
+                            it !== element && it.localTag() in drawableTags
+                        }
+                        if (hasOtherDrawable) return@filter false
+                    }
+                    wrapper = wrapper.parentNode
+                }
+            }
+            true
+        }
         require(sourceLayers.isNotEmpty()) {
             "ساختار XML شناخته شد، اما هیچ لایه shape/text/color یا رسانه‌ای پیدا نشد (root=${root.localTag()})."
         }
