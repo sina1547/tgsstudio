@@ -220,6 +220,20 @@ class SceneBuilderTest {
         assertEquals(1, s.layers.size); assertEquals("matte", s.layers[0].matte!!.layer.name)
     }
 
+    @Test fun matteSourceHonorsItsVisibilityWindow() {
+        val src = shapeLayer(1, "timed matte", ks(), group(rect, fill, tr), ""","td":1""")
+            .replace("\"ip\":0,\"op\":60", "\"ip\":10,\"op\":20")
+        val target = shapeLayer(2, "target", ks(), group(rect, fill, tr), ""","tt":1""")
+
+        val before = SceneBuilder(doc("[$src,$target]")).build(0.0).layers.single().matte!!.layer
+        assertEquals(0.0, before.opacity)
+        assertTrue(before.items.isEmpty())
+
+        val active = SceneBuilder(doc("[$src,$target]")).build(15.0).layers.single().matte!!.layer
+        assertTrue(active.opacity > 0.99)
+        assertTrue(active.items.isNotEmpty())
+    }
+
     @Test fun realisticFixtureBuildsAndReportsTheUnknowns() {
         val d = LottieDocument(JsonParser.parse(javaClass.getResourceAsStream("/sample.json")!!.readBytes().toString(Charsets.UTF_8)) as JsonObj)
         val s = SceneBuilder(d).build(30.0)
