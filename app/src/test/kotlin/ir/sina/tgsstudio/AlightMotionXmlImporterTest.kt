@@ -436,6 +436,22 @@ class AlightMotionXmlImporterTest {
         assertEquals(540.399, world.mapX(0.0, 0.0), 0.05)
         assertEquals(0.198, world.mapY(0.0, 0.0), 0.05)
 
+        // The real calendar must survive XML export/re-import without changing
+        // its nested precomp transforms or losing the original text payloads.
+        val exported = AlightMotionXmlExporter.export(imported.document)
+        val exportedXml = exported.toString(Charsets.UTF_8)
+        assertTrue(exportedXml.contains("<content>اسفند</content>"))
+        assertTrue(exportedXml.contains("<content>1403</content>"))
+        val roundTrip = AlightMotionXmlImporter.parse(exported, "calendar round-trip")
+        assertEquals(1080, roundTrip.document.width)
+        assertEquals(1080, roundTrip.document.height)
+        val roundTripOuter = SceneBuilder(roundTrip.document).build(0.0).layers.single { it.name == "Group 1" }
+        val roundTripDay = roundTripOuter.children.single { it.name == "1 اسفند" }
+        val roundTripCard = roundTripDay.children.single { it.name == "Rounded Rectangle 1" }
+        val roundTripWorld = roundTripOuter.matrix * roundTripDay.matrix * roundTripCard.matrix
+        assertEquals(world.mapX(0.0, 0.0), roundTripWorld.mapX(0.0, 0.0), 0.001)
+        assertEquals(world.mapY(0.0, 0.0), roundTripWorld.mapY(0.0, 0.0), 0.001)
+
         val output = java.io.File("build/calendar-esfand-import.json")
         output.parentFile?.mkdirs()
         output.writeText(JsonWriter.write(imported.document.root), Charsets.UTF_8)
