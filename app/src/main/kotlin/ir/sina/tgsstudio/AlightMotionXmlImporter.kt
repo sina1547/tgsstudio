@@ -244,7 +244,7 @@ internal object AlightMotionXmlImporter {
         // <path-stroke>. It must never be mistaken for the shape's fill color.
         val strokeElement = e.descendants().firstOrNull { it.localTag() in setOf("path-stroke", "stroke", "border") }
         val fillType = e.getAttribute("fillType").trim().lowercase()
-        val fillElement = e.descendants().firstOrNull { it.localTag() in setOf("fillColor", "fill") }
+        val fillElement = e.descendants().firstOrNull { it.localTag() in setOf("fillcolor", "fill") }
             ?: e.descendants().firstOrNull { it.localTag() == "color" && strokeElement == null }
         val fill = fillElement?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
         val gradient = e.descendants().firstOrNull { it.localTag() == "gradient" }
@@ -259,7 +259,7 @@ internal object AlightMotionXmlImporter {
         }
         if (strokeElement != null && strokeElement.getAttribute("enabled") != "false") {
             val color = strokeElement.descendants(includeSelf = true)
-                .firstOrNull { it.localTag() in setOf("color", "fillColor") }
+                .firstOrNull { it.localTag() in setOf("color", "fillcolor") }
                 ?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
                 ?: parseColor(strokeElement.getAttribute("color")) ?: Rgba(0.0, 0.0, 0.0, 1.0)
             // Alight Motion exports stroke thickness as end-size, not width.
@@ -451,7 +451,7 @@ internal object AlightMotionXmlImporter {
         val style = if (weight >= 600) "Bold" else "Regular"
         val font = family.replace(Regex("[^A-Za-z0-9_-]"), "") + "-" + style
         fonts.putIfAbsent(font, obj("fName" to str(font), "fFamily" to str(family), "fStyle" to str(style), "ascent" to num(75.0)))
-        val color = e.descendants().firstOrNull { it.localTag() in setOf("fillColor", "fill", "color") }?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) } ?: Rgba(1.0, 1.0, 1.0, 1.0)
+        val color = e.descendants().firstOrNull { it.localTag() in setOf("fillcolor", "fill", "color") }?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) } ?: Rgba(1.0, 1.0, 1.0, 1.0)
         val align = when (e.getAttribute("align").lowercase()) { "right" -> 1; "center" -> 2; else -> 0 }
         val textStyle = obj(
             "s" to num(size), "f" to str(font), "t" to str(content), "j" to num(align), "tr" to num(0),
@@ -463,7 +463,7 @@ internal object AlightMotionXmlImporter {
     }
 
     private fun makeSolid(e: Element, index: Int, label: String, ip: Double, op: Double, ks: JsonObj, width: Int, height: Int): JsonObj {
-        val color = e.descendants().firstOrNull { it.localTag() in setOf("fillColor", "fill", "color") }?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
+        val color = e.descendants().firstOrNull { it.localTag() in setOf("fillcolor", "fill", "color") }?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
             ?: parseColor(e.getAttribute("color")) ?: Rgba(1.0, 1.0, 1.0, 1.0)
         return baseLayer(index, 1, label, ip, op, ks).also {
             it.putString("sc", "#%02X%02X%02X".format((color.r * 255).roundToInt(), (color.g * 255).roundToInt(), (color.b * 255).roundToInt()))
