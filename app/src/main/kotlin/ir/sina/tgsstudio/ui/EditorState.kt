@@ -20,7 +20,7 @@ import kotlin.math.sin
 
 enum class Tool { SELECT, HAND, PEN, NODE, ADD_NODE, DELETE_NODE, SMOOTH_NODE, CORNER_NODE, LINE, RECT, ELLIPSE, STAR, POLYGON, ARC, SPIRAL, DRAW, ERASE }
 enum class Workspace { DESIGN, ANIMATION, ADVANCED }
-enum class PanelTab { LAYERS, TIMELINE, EFFECTS }
+enum class PanelTab { LAYERS, TIMELINE, EFFECTS, PROPERTIES }
 
 private data class ToolSettingsSnapshot(
     val constrainShape: Boolean,
