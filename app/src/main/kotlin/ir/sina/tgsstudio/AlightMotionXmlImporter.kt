@@ -132,6 +132,10 @@ internal object AlightMotionXmlImporter {
                     if (tag !in setOf("media", "image", "embedscene")) skipped++
                 } else {
                     if (!layer.has("_amXml")) layer.putString("_amXml", element.toXml())
+                    val snapshotFields = LinkedHashMap(layer.fields)
+                    snapshotFields.remove("_amXml")
+                    snapshotFields.remove("_amSnapshot")
+                    layer.putString("_amSnapshot", JsonObj(snapshotFields).toString())
                     effects += element.descendants().count { it.localTag() == "effect" }
                     result.items += layer
                     imported++
@@ -146,6 +150,13 @@ internal object AlightMotionXmlImporter {
         }
         doc.root["layers"] = outputLayers
         doc.root["assets"] = assets
+        val sourceAttributes = JsonObj()
+        val sourceNamedAttributes = scene.attributes
+        for (i in 0 until sourceNamedAttributes.length) {
+            val attribute = sourceNamedAttributes.item(i)
+            sourceAttributes.putString(attribute.nodeName, attribute.nodeValue)
+        }
+        doc.root["_amXmlRootAttrs"] = sourceAttributes
         if (fonts.isNotEmpty()) doc.root["fonts"] = obj("list" to JsonArr(fonts.values.mapTo(mutableListOf()) { it }))
         return AlightXmlImportResult(doc, imported, skipped, effects, media)
     }
