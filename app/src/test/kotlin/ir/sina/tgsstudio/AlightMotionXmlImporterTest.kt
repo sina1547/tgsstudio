@@ -181,6 +181,28 @@ class AlightMotionXmlImporterTest {
         assertTrue(kotlin.math.abs(first.segments.first().x0 - last.segments.first().x0) > 30.0)
     }
 
+    @Test
+    fun rendersNativePrimitiveWhenScaleAndOpacityAreOmitted() {
+        // Real Alight Motion primitive exports commonly omit default scale/opacity nodes.
+        // In AM, an omitted scale/opacity means 1.0 (100%), not 1% in Lottie's model.
+        val xml = """
+            <scene title="Implicit defaults" width="512" height="512" fps="30" totalTime="3000">
+              <shape id="1" label="Rectangle 1" startTime="0" endTime="3000" fillType="color" s=".rect">
+                <transform><location value="256,256,0"/></transform>
+                <fillColor value="#ffff0000"/>
+                <property name="size" type="vec2" value="120,80"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "fallback")
+        val layer = SceneBuilder(imported.document).build(0.0).layers.single()
+        assertEquals(1.0, layer.opacity, 0.001)
+        assertEquals(1.0, layer.matrix.a, 0.001)
+        assertEquals(1.0, layer.matrix.d, 0.001)
+        assertTrue(layer.items.any { item -> item.contours.isNotEmpty() && item.paint.color?.r == 1.0 })
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsXmlWithoutEditableLayers() {
         AlightMotionXmlImporter.parse("<svg/>".toByteArray(), "not a scene")
