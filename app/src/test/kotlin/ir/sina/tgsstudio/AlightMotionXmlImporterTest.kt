@@ -1,6 +1,7 @@
 package ir.sina.tgsstudio
 
 import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.renderer.SceneBuilder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -79,6 +80,45 @@ class AlightMotionXmlImporterTest {
         assertEquals(1, result.importedLayers)
         val layers = result.document.root.arr("layers")!!
         assertEquals(4, (layers.items.single() as JsonObj).int("ty"))
+    }
+
+
+    @Test
+    fun nativeAlightMotionEmbedSceneImportsPaintableGeometryOnCanvas() {
+        // Mirrors the native AM export structure: embedScene -> scene -> shape,
+        // with both direct path d attributes and nested path-stroke colors.
+        val xml = """
+            <scene title="Native AM" width="1080" height="1080" fps="30" totalTime="3033">
+              <embedScene id="group-1" label="Group 1" startTime="0" endTime="3033">
+                <transform><location value="540,540,0"/></transform>
+                <scene title="" width="1080" height="1080" fps="30" totalTime="3033">
+                  <shape id="1" label="Filled path" startTime="0" endTime="3033" fillType="color">
+                    <transform><location value="540,540,0"/></transform>
+                    <fillColor value="#ffff0000"/>
+                    <path d="M -40 -40 L 40 -40 L 40 40 L -40 40 Z"/>
+                  </shape>
+                  <shape id="2" label="Stroke path" startTime="0" endTime="3033" fillType="none">
+                    <transform><location value="540,540,0"/></transform>
+                    <path-stroke direction="centered" end-size="6">
+                      <color value="#ff00ff00"/>
+                    </path-stroke>
+                    <path d="M -80 0 C -40 -50 40 50 80 0"/>
+                  </shape>
+                </scene>
+              </embedScene>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "fallback")
+        assertEquals(1, imported.document.layers.size)
+        val scene = SceneBuilder(imported.document).build(0.0)
+        val precomp = scene.layers.single()
+        assertEquals(2, precomp.children.size)
+        val filled = precomp.children.first { it.name == "Filled path" }.items
+        val stroked = precomp.children.first { it.name == "Stroke path" }.items
+        assertTrue(filled.isNotEmpty())
+        assertTrue(filled.any { it.contours.isNotEmpty() && it.paint.color?.r == 1.0 })
+        assertTrue(stroked.any { it.contours.isNotEmpty() && it.stroke != null })
     }
 
     @Test(expected = IllegalArgumentException::class)
