@@ -2,6 +2,7 @@ package ir.sina.tgsstudio
 
 import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.renderer.SceneBuilder
+import ir.sina.tgsstudio.ui.hasNativeRenderableContent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -113,6 +114,7 @@ class AlightMotionXmlImporterTest {
         assertEquals(1, imported.document.layers.size)
         val scene = SceneBuilder(imported.document).build(0.0)
         val precomp = scene.layers.single()
+        assertTrue(scene.hasNativeRenderableContent())
         assertEquals(2, precomp.children.size)
         val filled = precomp.children.first { it.name == "Filled path" }.items
         val stroked = precomp.children.first { it.name == "Stroke path" }.items
