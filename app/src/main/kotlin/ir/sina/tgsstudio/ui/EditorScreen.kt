@@ -551,6 +551,11 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             }
 
             if (!state.previewMode) {
+                AlightMotionQuickBar(
+                    state = state,
+                    onText = { pendingImportParent = null; editingTextTarget = null; showText = true },
+                    onMedia = { showMediaChooser = true },
+                )
                 // One compact transport strip; timeline editing actions are kept in the timeline dock.
                 Ltr { PlaybackBar(state) }
                 Column(Modifier.fillMaxWidth().height(workspacePanelHeight).background(StudioColors.Panel)) {
