@@ -76,6 +76,17 @@ internal object AlightMotionXmlImporter {
         var effects = 0
         var media = 0
         var generatedAssetId = 1
+        val usedAssetIds = linkedSetOf<String>()
+
+        fun uniqueAssetId(sourceId: String): String {
+            val base = sourceId.ifBlank { "am_precomp_${generatedAssetId++}" }
+            if (usedAssetIds.add(base)) return base
+            var suffix = 2
+            while (true) {
+                val candidate = "${base}_${suffix++}"
+                if (usedAssetIds.add(candidate)) return candidate
+            }
+        }
 
         fun buildSceneLayers(container: Element, canvasWidth: Int, canvasHeight: Int, endMs: Double): JsonArr {
             val result = JsonArr()
@@ -109,8 +120,10 @@ internal object AlightMotionXmlImporter {
                 val nestedScene = if (tag == "embedscene") element.child("scene") else null
                 val nestedWidth = nestedScene?.intAttr("width", canvasWidth)?.coerceIn(16, 4096) ?: canvasWidth
                 val nestedHeight = nestedScene?.intAttr("height", canvasHeight)?.coerceIn(16, 4096) ?: canvasHeight
-                // Alight Motion stores a precomp pivot as an offset from the nested
-                // composition centre. Lottie stores an absolute anchor point.
+                // Alight Motion's embedScene location is already compensated for its
+                // serialized pivot. Treating that offset as a Lottie anchor applies it twice
+                // and moves nested artwork out of its intended slot. Keep the source pivot in
+                // _amXml for lossless round-tripping, but anchor the precomp at its own centre.
                 val precompPivotCenter = if (tag == "embedscene") nestedWidth / 2.0 to nestedHeight / 2.0 else null
                 val transform = transformElement?.toTransform(start, end, canvasWidth, canvasHeight, precompPivotCenter)
                     ?: defaultTransform(canvasWidth, canvasHeight, precompPivotCenter)
@@ -121,7 +134,7 @@ internal object AlightMotionXmlImporter {
                             null
                         } else {
                             val nestedEnd = nestedScene.doubleAttr("totalTime", endTimeMs).takeIf { it > 0.0 } ?: endTimeMs
-                            val assetId = element.getAttribute("id").ifBlank { "am_precomp_${generatedAssetId++}" }
+                            val assetId = uniqueAssetId(element.getAttribute("id"))
                             val nestedLayers = buildSceneLayers(nestedScene, nestedWidth, nestedHeight, nestedEnd)
                             assets.items += obj(
                                 "id" to str(assetId), "nm" to str(label), "w" to num(nestedWidth), "h" to num(nestedHeight),
@@ -529,7 +542,9 @@ internal object AlightMotionXmlImporter {
             return obj("a" to num(1), "k" to frames)
         }
         val pivot = prop("pivot", doubleArrayOf(0.0, 0.0)).let { normalizeVector(it, 3) }
-        val anchor = pivotCenter?.let { offsetVector(pivot, it.first, it.second) } ?: pivot
+        // embedScene location already includes Alight Motion's pivot compensation.
+        // Use the nested composition centre as the Lottie anchor to avoid double-offsetting it.
+        val anchor = pivotCenter?.let { staticProp(it.first, it.second, 0.0) } ?: pivot
         return transformObj(
             anchor,
             prop("location", doubleArrayOf(width / 2.0, height / 2.0)).let { normalizeVector(it, 3) },
