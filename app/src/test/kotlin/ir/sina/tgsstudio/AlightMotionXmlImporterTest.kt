@@ -410,10 +410,11 @@ class AlightMotionXmlImporterTest {
         val card = day.children.single()
         val compositionMatrix = outer.matrix * day.matrix * card.matrix
 
-        // Expected source-space placement from the Alight Motion pivot convention:
-        // x = 577.679 - 37.280; y = 854.201 - 917.553 + 63.550.
+        // embedScene.location already includes pivot compensation. The nested scene centre
+        // is the Lottie anchor; applying the XML pivot offset again shifts the content twice.
+        // x = 577.679 - 37.280; y = 854.201 - 611.603 + 63.699.
         assertEquals(540.399, compositionMatrix.mapX(0.0, 0.0), 0.05)
-        assertEquals(0.198, compositionMatrix.mapY(0.0, 0.0), 0.05)
+        assertEquals(306.298, compositionMatrix.mapY(0.0, 0.0), 0.05)
     }
 
     @Test
@@ -463,13 +464,13 @@ class AlightMotionXmlImporterTest {
         assertEquals(540.399, world.mapX(0.0, 0.0), 0.05)
         // The source pivot is already compensated in embedScene.location. Applying it
         // again shifted the first card to y=0 and moved the circular badge to the canvas centre.
-        assertEquals(306.151, world.mapY(0.0, 0.0), 0.05)
+        assertEquals(306.298, world.mapY(0.0, 0.0), 0.05)
 
         val circleGroup = firstDay.children.single { it.name == "Group 1" }
         val outerCircle = circleGroup.children.single { it.name == "Circle 1" }
         val circleWorld = outer.matrix * firstDay.matrix * circleGroup.matrix * outerCircle.matrix
         assertEquals(921.399, circleWorld.mapX(0.0, 0.0), 0.05)
-        assertEquals(306.151, circleWorld.mapY(0.0, 0.0), 0.05)
+        assertEquals(306.298, circleWorld.mapY(0.0, 0.0), 0.05)
 
         fun flatten(layers: List<ir.sina.tgsstudio.renderer.SceneLayer>): List<ir.sina.tgsstudio.renderer.SceneLayer> =
             layers.flatMap { listOf(it) + flatten(it.children) }
