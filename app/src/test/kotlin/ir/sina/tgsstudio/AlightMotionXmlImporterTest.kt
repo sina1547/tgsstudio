@@ -309,8 +309,8 @@ class AlightMotionXmlImporterTest {
 
         val imported = AlightMotionXmlImporter.parse(xml, "fallback")
         val layers = imported.document.root.arr("layers")!!
-        val child = layers.items[1] as JsonObj
-        assertEquals(1, child.int("parent"))
+        val child = layers.items[0] as JsonObj
+        assertEquals(2, child.int("parent"))
         assertEquals(2, child.int("bm"))
         assertTrue(child.bool("hd") == true)
     }
@@ -534,6 +534,58 @@ class AlightMotionXmlImporterTest {
         val output = java.io.File("build/calendar-esfand-import.json")
         output.parentFile?.mkdirs()
         output.writeText(JsonWriter.write(imported.document.root), Charsets.UTF_8)
+    }
+
+
+    @Test
+    fun convertsAlightMotionBottomToTopSiblingOrderForLottieAndCanvas() {
+        val xml = """
+            <scene title="Layer order" width="512" height="512" fps="30" totalTime="1000">
+              <shape id="bottom" label="Bottom" s=".rect" fillType="color">
+                <transform><location value="256,256,0"/></transform>
+                <fillColor value="#ffff0000"/><property name="size" value="100,100"/>
+              </shape>
+              <shape id="top" label="Top" s=".rect" fillType="color">
+                <transform><location value="256,256,0"/></transform>
+                <fillColor value="#ff00ff00"/><property name="size" value="80,80"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "order")
+        assertEquals(listOf("Top", "Bottom"), imported.document.layers.map { it.name })
+        // SceneBuilder traverses Lottie layers bottom-first, restoring AM's source draw order.
+        assertEquals(listOf("Bottom", "Top"), SceneBuilder(imported.document).build(0.0).layers.map { it.name })
+    }
+
+    @Test
+    fun importsAlightMotionAlphaTrackMatteAndConnectsItToThePreviousSourceSibling() {
+        val xml = """
+            <scene title="Alpha matte" width="512" height="512" fps="30" totalTime="1000">
+              <shape id="target" label="Target" s=".rect" fillType="color">
+                <transform><location value="256,256,0"/></transform>
+                <fillColor value="#ffff0000"/><property name="size" value="120,120"/>
+              </shape>
+              <shape id="matte" label="Matte" blending="mask" s=".circle" fillType="color">
+                <transform><location value="256,256,0"/></transform>
+                <fillColor value="#ffffffff"/><property name="size" value="80,80"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "matte")
+        val rawLayers = imported.document.root.arr("layers")!!.items.filterIsInstance<JsonObj>()
+        assertEquals("Matte", rawLayers[0].string("nm"))
+        assertEquals(1, rawLayers[0].int("td"))
+        assertEquals("Target", rawLayers[1].string("nm"))
+        assertEquals(1, rawLayers[1].int("tt"))
+
+        val rendered = SceneBuilder(imported.document).build(0.0)
+        assertEquals(1, rendered.layers.size) // matte source is consumed by its target
+        assertEquals("Target", rendered.layers.single().name)
+        assertNotNull(rendered.layers.single().matte)
+        assertEquals("Matte", rendered.layers.single().matte!!.layer.name)
+        assertFalse(rendered.layers.single().matte!!.inverted)
     }
 
     @Test(expected = IllegalArgumentException::class)
