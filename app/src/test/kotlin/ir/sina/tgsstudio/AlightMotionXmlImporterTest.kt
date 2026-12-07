@@ -119,10 +119,45 @@ class AlightMotionXmlImporterTest {
         val filled = precomp.children.first { it.name == "Filled path" }.items
         val stroked = precomp.children.first { it.name == "Stroke path" }.items
         assertTrue(filled.isNotEmpty())
-        assertTrue(filled.any { it.contours.isNotEmpty() && it.paint.color?.r == 1.0 })
+        assertTrue(filled.any { item -> item.contours.isNotEmpty() && item.paint.color?.let { it.r == 1.0 && it.g == 0.0 && it.b == 0.0 } == true })
         assertTrue(stroked.any { it.contours.isNotEmpty() && it.stroke != null })
     }
 
+
+    @Test
+    fun importsNativeFillColorTagCaseAndPreservesRgbChannels() {
+        val xml = """
+            <scene title="RGB color regression" width="512" height="512" fps="30" totalTime="3000">
+              <shape id="1" label="Red" s=".rect" fillType="color">
+                <fillColor value="#ffff0000"/>
+                <property name="size" type="vec2" value="80,80"/>
+              </shape>
+              <shape id="2" label="Green" s=".rect" fillType="color">
+                <fillColor value="#ff00ff00"/>
+                <property name="size" type="vec2" value="80,80"/>
+              </shape>
+              <shape id="3" label="Blue" s=".rect" fillType="color">
+                <fillColor value="#ff0000ff"/>
+                <property name="size" type="vec2" value="80,80"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "fallback")
+        val scene = SceneBuilder(imported.document).build(0.0)
+        val expected = listOf(
+            "Red" to Triple(1.0, 0.0, 0.0),
+            "Green" to Triple(0.0, 1.0, 0.0),
+            "Blue" to Triple(0.0, 0.0, 1.0),
+        )
+        expected.forEach { (name, rgb) ->
+            val paint = scene.layers.first { it.name == name }.items.first { it.contours.isNotEmpty() }.paint.color
+            assertNotNull("Missing fill paint for $name", paint)
+            assertEquals("$name red channel", rgb.first, paint!!.r, 0.001)
+            assertEquals("$name green channel", rgb.second, paint.g, 0.001)
+            assertEquals("$name blue channel", rgb.third, paint.b, 0.001)
+        }
+    }
 
     @Test
     fun importsNativeKnotContoursAndUsesActualStrokeSize() {
@@ -200,7 +235,7 @@ class AlightMotionXmlImporterTest {
         assertEquals(1.0, layer.opacity, 0.001)
         assertEquals(1.0, layer.matrix.a, 0.001)
         assertEquals(1.0, layer.matrix.d, 0.001)
-        assertTrue(layer.items.any { item -> item.contours.isNotEmpty() && item.paint.color?.r == 1.0 })
+        assertTrue(layer.items.any { item -> item.contours.isNotEmpty() && item.paint.color?.let { it.r == 1.0 && it.g == 0.0 && it.b == 0.0 } == true })
     }
 
     @Test
