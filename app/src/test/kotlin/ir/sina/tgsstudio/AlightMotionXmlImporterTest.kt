@@ -325,6 +325,7 @@ class AlightMotionXmlImporterTest {
         val layer = imported.document.layers.single()
         assertEquals(11, layer.raw.int("bm"))
         assertEquals(11, SceneBuilder(imported.document).build(0.0).layers.single().blendMode)
+        imported.document.layers.single().raw.putString("nm", "Excluded edited")
         val exported = AlightMotionXmlExporter.export(imported.document).toString(Charsets.UTF_8)
         assertTrue(exported.contains("blending=\"exclude\""))
     }
