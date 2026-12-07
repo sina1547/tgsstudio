@@ -6,8 +6,9 @@ import ir.sina.tgsstudio.editor.Creator
 import ir.sina.tgsstudio.renderer.Rgba
 import org.w3c.dom.Element
 import java.io.ByteArrayInputStream
-import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
+import org.xml.sax.InputSource
+import java.io.StringReader
 import kotlin.math.roundToInt
 
 internal data class AlightXmlImportResult(
@@ -28,13 +29,22 @@ internal object AlightMotionXmlImporter {
         require(bytes.isNotEmpty() && bytes.size <= MAX_XML_BYTES) { "XML project must be between 1 byte and 32 MB." }
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = false
-            setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-            setFeature("http://xml.org/sax/features/external-general-entities", false)
-            setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+            runCatching { isExpandEntityReferences = false }
+            runCatching { isXIncludeAware = false }
+            // Android's built-in DocumentBuilderFactory does not implement every JAXP feature.
+            // Apply supported protections without making otherwise valid XML imports fail.
+            safeSetFeature("http://javax.xml.XMLConstants/feature/secure-processing", true)
+            safeSetFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+            safeSetFeature("http://xml.org/sax/features/external-general-entities", false)
+            safeSetFeature("http://xml.org/sax/features/external-parameter-entities", false)
+            runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
+            runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }
         }
         val root = try {
-            factory.newDocumentBuilder().parse(ByteArrayInputStream(bytes)).documentElement
+            factory.newDocumentBuilder().apply {
+                // Final defense on Android implementations that ignore unsupported JAXP flags.
+                setEntityResolver { _, _ -> InputSource(StringReader("")) }
+            }.parse(ByteArrayInputStream(bytes)).documentElement
         } catch (error: Exception) {
             throw IllegalArgumentException("XML قابل‌خواندن نیست: ${error.message ?: error.javaClass.simpleName}", error)
         }
@@ -94,6 +104,10 @@ internal object AlightMotionXmlImporter {
         doc.root["layers"] = outputLayers
         if (fonts.isNotEmpty()) doc.root["fonts"] = obj("list" to JsonArr(fonts.values.mapTo(mutableListOf()) { it }))
         return AlightXmlImportResult(doc, imported, skipped, effects, media)
+    }
+
+    private fun DocumentBuilderFactory.safeSetFeature(name: String, value: Boolean) {
+        runCatching { setFeature(name, value) }
     }
 
     private fun makeShape(e: Element, index: Int, label: String, ip: Double, op: Double, ks: JsonObj): JsonObj? {
