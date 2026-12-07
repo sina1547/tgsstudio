@@ -85,6 +85,42 @@ fun StudioApp(onThemeChange: (String) -> Unit, onAccentChange: (String) -> Unit)
         else toast("$imported فایل وارد شد", "$imported file(s) imported")
     }
 
+    val xmlImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        var imported = 0
+        var first: ProjectInfo? = null
+        val failures = mutableListOf<String>()
+        uris.forEach { uri ->
+            runCatching {
+                val displayName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                } ?: "AlightMotion.xml"
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("فایل قابل خواندن نیست")
+                val name = displayName.substringBeforeLast('.').takeIf { it.isNotBlank() } ?: "Alight Motion"
+                val result = AlightMotionXmlImporter.parse(bytes, name)
+                store.create(result.document, result.document.name ?: name)
+            }.onSuccess { info ->
+                if (first == null) first = info
+                imported++
+            }.onFailure { error ->
+                failures += (error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName)
+            }
+        }
+        if (imported > 0) {
+            refresh++
+            first?.let(::open)
+        }
+        if (failures.isEmpty()) {
+            toast("$imported پروژه XML وارد شد", "$imported XML project(s) imported")
+        } else {
+            val detail = failures.first().take(360)
+            toast(
+                "$imported پروژه وارد شد؛ ${failures.size} خطا: $detail",
+                "$imported imported; ${failures.size} failed: $detail",
+            )
+        }
+    }
+
     val projectExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val pending = pendingExport
         pendingExport = null
@@ -125,6 +161,7 @@ fun StudioApp(onThemeChange: (String) -> Unit, onAccentChange: (String) -> Unit)
                 onOpen = ::open,
                 onNew = { name, width, height, fps, background -> val doc = Creator.blankDocument(name, width, height, fps, background); open(store.create(doc, name)) },
                 onImport = { importer.launch(arrayOf("application/xml", "text/xml", "application/json", "application/gzip", "application/octet-stream", "*/*")) },
+                onImportXml = { xmlImporter.launch(arrayOf("application/xml", "text/xml", "text/plain", "*/*")) },
                 onRename = { p, n -> store.rename(p.id, n); refresh++ },
                 onDelete = { p -> store.delete(p.id); refresh++ },
                 onDeleteSelected = { selected -> store.deleteMany(selected.map { it.id }.toSet()); refresh++ },
