@@ -210,7 +210,7 @@ private fun DrawScope.drawTextLayer(text: SceneText) {
         .setAlignment(alignment)
         .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
         .setIncludePad(false)
-        .setLineSpacing((text.lineHeight - size).coerceAtLeast(0f), 1f)
+        .setLineSpacing((text.lineHeight - text.fontSize).coerceAtLeast(0.0).toFloat(), 1f)
         .build()
     val anchorOffset = when (text.alignment) {
         1 -> -width.toFloat()
