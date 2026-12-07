@@ -1,0 +1,96 @@
+package ir.sina.tgsstudio.editor
+
+import ir.sina.tgsstudio.document.LayerRef
+import ir.sina.tgsstudio.document.json.JsonObj
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class MaskOpsTest {
+    @Test fun createsMaskFromTopLevelPathAndUndoesIt() {
+        val path = """{"ty":"sh","nm":"Mask path","ks":{"a":0,"k":{"c":true,"v":[[0,0],[100,0],[100,100],[0,100]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}"""
+        val doc = docOf("[${layerJson(1, "Masked", ks(), shapes = path)}]")
+        val session = EditorSession(doc)
+        val ref = LayerRef(null, 0)
+
+        assertEquals(true, session.addMaskFromPath(ref, ir.sina.tgsstudio.document.ShapeRef(ref, listOf(0))))
+        assertEquals(listOf(false), session.maskInversions(ref))
+        session.undo()
+        assertEquals(emptyList(), session.maskInversions(ref))
+    }
+
+    @Test fun layerBlendModeAndTrackMatteAreUndoable() {
+        val top = layerJson(1, "Matte", ks())
+        val bottom = layerJson(2, "Target", ks())
+        val session = EditorSession(docOf("[$top,$bottom]"))
+        val source = LayerRef(null, 0)
+        val target = LayerRef(null, 1)
+
+        session.setLayerBlendMode(target, 2)
+        assertEquals(2, session.layerBlendMode(target))
+        session.undo()
+        assertEquals(0, session.layerBlendMode(target))
+
+        assertEquals(true, session.setTrackMatte(target, source, 3))
+        assertEquals(3, session.index.layerRaw(target)?.int("tt"))
+        assertEquals(1, session.index.layerRaw(source)?.int("td"))
+        session.undo()
+        assertEquals(null, session.index.layerRaw(target)?.int("tt"))
+        assertEquals(null, session.index.layerRaw(source)?.int("td"))
+    }
+
+    @Test fun createsMultipleMasksFromMultipleSelectedPaths() {
+        val pathA = """{"ty":"sh","nm":"A","ks":{"a":0,"k":{"c":true,"v":[[0,0],[20,0],[20,20]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}}"""
+        val pathB = """{"ty":"sh","nm":"B","ks":{"a":0,"k":{"c":true,"v":[[30,30],[50,30],[50,50]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}}"""
+        val ref = LayerRef(null, 0)
+        val session = EditorSession(docOf("[${layerJson(1, "Masked", ks(), shapes = "$pathA,$pathB")}]"))
+        assertEquals(true, session.addMasksFromPaths(ref, listOf(
+            ir.sina.tgsstudio.document.ShapeRef(ref, listOf(0)),
+            ir.sina.tgsstudio.document.ShapeRef(ref, listOf(1)),
+        )))
+        assertEquals(listOf(false, false), session.maskInversions(ref))
+        session.undo()
+        assertEquals(emptyList(), session.maskInversions(ref))
+    }
+
+    @Test fun createsMaskFromNestedShapeInAnotherLayer() {
+        val path = """{"ty":"sh","nm":"Nested path","ks":{"a":0,"k":{"c":true,"v":[[0,0],[20,0],[20,20]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}}"""
+        val group = """{"ty":"gr","nm":"Nested group","it":[$path,{"ty":"tr","p":{"a":0,"k":[12,8]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}]}"""
+        val source = LayerRef(null, 0)
+        val target = LayerRef(null, 1)
+        val session = EditorSession(docOf("[" + layerJson(1, "Source", ks(), shapes = group) + "," + layerJson(2, "Target", ks()) + "]"))
+        assertEquals(true, session.addMasksFromPaths(target, listOf(ir.sina.tgsstudio.document.ShapeRef(source, listOf(0, 0)))))
+        assertEquals(listOf(false), session.maskInversions(target))
+        assertEquals(0, session.index.layerRaw(target)?.arr("masksProperties")?.items?.firstOrNull()?.let { (it as? JsonObj)?.obj("pt")?.int("a") })
+        session.undo()
+        assertEquals(emptyList(), session.maskInversions(target))
+    }
+
+    @Test fun maskOperationModeIsUndoable() {
+        val masks = """ ,"masksProperties":[{"mode":"a","inv":false}] """
+        val session = EditorSession(docOf("[${layerJson(1, "Masked", ks(), extra = masks)}]"))
+        val ref = LayerRef(null, 0)
+        assertEquals(listOf("a"), session.maskModes(ref))
+        session.setMaskMode(ref, 0, "s")
+        assertEquals(listOf("s"), session.maskModes(ref))
+        session.undo()
+        assertEquals(listOf("a"), session.maskModes(ref))
+    }
+
+    @Test fun maskInversionAndRemovalAreUndoable() {
+        val masks = """ ,"masksProperties":[{"mode":"a","inv":false},{"mode":"a","inv":true}] """
+        val doc = docOf("[${layerJson(1, "Masked", ks(), extra = masks)}]")
+        val session = EditorSession(doc)
+        val ref = LayerRef(null, 0)
+
+        assertEquals(listOf(false, true), session.maskInversions(ref))
+        session.setMaskInverted(ref, 0, true)
+        assertEquals(listOf(true, true), session.maskInversions(ref))
+        session.undo()
+        assertEquals(listOf(false, true), session.maskInversions(ref))
+
+        session.removeMask(ref, 1)
+        assertEquals(listOf(false), session.maskInversions(ref))
+        session.undo()
+        assertEquals(listOf(false, true), session.maskInversions(ref))
+    }
+}

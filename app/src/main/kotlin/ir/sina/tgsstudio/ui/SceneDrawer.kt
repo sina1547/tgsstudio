@@ -1,0 +1,210 @@
+package ir.sina.tgsstudio.ui
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.util.Base64
+import android.util.LruCache
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.withTransform
+import ir.sina.tgsstudio.renderer.Affine
+import ir.sina.tgsstudio.renderer.Cap
+import ir.sina.tgsstudio.renderer.Contour
+import ir.sina.tgsstudio.renderer.Gradient
+import ir.sina.tgsstudio.renderer.Join
+import ir.sina.tgsstudio.renderer.PaintItem
+import ir.sina.tgsstudio.renderer.Scene
+import ir.sina.tgsstudio.renderer.SceneLayer
+
+fun Affine.toMatrix(): Matrix = Matrix(
+    floatArrayOf(
+        a.toFloat(), b.toFloat(), 0f, 0f,
+        c.toFloat(), d.toFloat(), 0f, 0f,
+        0f, 0f, 1f, 0f,
+        e.toFloat(), f.toFloat(), 0f, 1f,
+    ),
+)
+
+fun List<Contour>.toPath(evenOdd: Boolean = false): Path = Path().also { p ->
+    p.fillType = if (evenOdd) PathFillType.EvenOdd else PathFillType.NonZero
+    for (c in this) {
+        val first = c.segments.firstOrNull() ?: continue
+        p.moveTo(first.x0.toFloat(), first.y0.toFloat())
+        for (s in c.segments) p.cubicTo(s.x1.toFloat(), s.y1.toFloat(), s.x2.toFloat(), s.y2.toFloat(), s.x3.toFloat(), s.y3.toFloat())
+        if (c.closed) p.close()
+    }
+}
+
+private val BIG = Rect(-20000f, -20000f, 20000f, 20000f)
+
+/** Draws a [Scene] in document coordinates. Alpha, masks and alpha mattes use offscreen layers only where needed. */
+fun DrawScope.drawScene(scene: Scene) {
+    for (l in scene.layers) drawSceneLayer(l)
+}
+
+private fun DrawScope.drawSceneLayer(l: SceneLayer) {
+    val needsLayer = l.opacity < 0.999 || l.matte != null || l.blendMode != 0
+    if (!needsLayer) { drawLayerBody(l); return }
+    drawIntoCanvas { canvas ->
+        canvas.saveLayer(BIG, Paint().apply {
+            alpha = l.opacity.toFloat().coerceIn(0f, 1f)
+            blendMode = l.blendMode.toComposeBlendMode()
+        })
+        drawLayerBody(l)
+        l.matte?.let { m ->
+            canvas.saveLayer(BIG, Paint().apply {
+                blendMode = if (m.inverted) BlendMode.DstOut else BlendMode.DstIn
+                if (m.luma) colorFilter = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+                    1f, 0f, 0f, 0f, 0f,
+                    0f, 1f, 0f, 0f, 0f,
+                    0f, 0f, 1f, 0f, 0f,
+                    0.2126f, 0.7152f, 0.0722f, 0f, 0f,
+                )))
+            })
+            drawSceneLayer(m.layer)
+            canvas.restore()
+        }
+        canvas.restore()
+    }
+}
+
+private fun Int.toComposeBlendMode(): BlendMode = when (this) {
+    1 -> BlendMode.Multiply
+    2 -> BlendMode.Screen
+    3 -> BlendMode.Overlay
+    4 -> BlendMode.Darken
+    5 -> BlendMode.Lighten
+    6 -> BlendMode.ColorDodge
+    7 -> BlendMode.ColorBurn
+    8 -> BlendMode.Hardlight
+    9 -> BlendMode.Softlight
+    10 -> BlendMode.Difference
+    11 -> BlendMode.Exclusion
+    12 -> BlendMode.Hue
+    13 -> BlendMode.Saturation
+    14 -> BlendMode.Color
+    15 -> BlendMode.Luminosity
+    else -> BlendMode.SrcOver
+}
+
+private object EmbeddedImageCache {
+    private val cache = LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(12)
+    fun get(dataUri: String): androidx.compose.ui.graphics.ImageBitmap? {
+        val key = "${dataUri.length}:${dataUri.hashCode()}"
+        cache.get(key)?.let { return it }
+        val payload = dataUri.substringAfter("base64,", "")
+        if (payload.isBlank()) return null
+        val bytes = runCatching { Base64.decode(payload, Base64.DEFAULT) }.getOrNull() ?: return null
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() ?: return null
+        cache.put(key, bitmap)
+        return bitmap
+    }
+}
+
+private object VideoFrameCache {
+    private val lock = Any()
+    private val frames = LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(6)
+    private val retrievers = object : LruCache<String, MediaMetadataRetriever>(3) {
+        override fun entryRemoved(evicted: Boolean, key: String, oldValue: MediaMetadataRetriever, newValue: MediaMetadataRetriever?) {
+            runCatching { oldValue.release() }
+        }
+    }
+
+    fun get(path: String, timeUs: Long): androidx.compose.ui.graphics.ImageBitmap? = synchronized(lock) {
+        val key = "$path#" + timeUs.coerceAtLeast(0L).toString()
+        frames.get(key)?.let { return@synchronized it }
+        val retriever = retrievers.get(path) ?: runCatching {
+            MediaMetadataRetriever().apply { setDataSource(path) }.also { retrievers.put(path, it) }
+        }.getOrNull() ?: return@synchronized null
+        val bitmap = runCatching { retriever.getFrameAtTime(timeUs.coerceAtLeast(0L), MediaMetadataRetriever.OPTION_CLOSEST) }.getOrNull()
+            ?: return@synchronized null
+        val image = bitmap.asImageBitmap()
+        frames.put(key, image)
+        image
+    }
+}
+
+private fun DrawScope.drawLayerBody(l: SceneLayer) {
+    withTransform({ transform(l.matrix.toMatrix()) }) {
+        val body: DrawScope.() -> Unit = {
+            val mediaFrame = l.videoPath?.let { VideoFrameCache.get(it, l.videoTimeUs) }
+            val image = mediaFrame ?: l.imageData?.let { EmbeddedImageCache.get(it) }
+            if (image != null) drawImage(image, dstOffset = IntOffset.Zero, dstSize = IntSize(l.imageWidth.coerceAtLeast(1), l.imageHeight.coerceAtLeast(1)))
+            for (item in l.items) drawItem(item)
+            for (child in l.children) drawSceneLayer(child)
+        }
+        var content: DrawScope.() -> Unit = body
+        val additive = l.masks.filter { it.mode == "a" && !it.inverted }
+        if (additive.isNotEmpty()) {
+            val clip = additive.flatMap { it.contours }.toPath()
+            val inner = content
+            content = { clipPath(clip) { inner() } }
+        }
+        l.masks.filterNot { it in additive }.forEach { mask ->
+            val clip = mask.contours.toPath()
+            val op = when {
+                mask.mode == "i" && !mask.inverted -> ClipOp.Intersect
+                mask.mode in setOf("s", "f") && !mask.inverted -> ClipOp.Difference
+                mask.mode == "a" && mask.inverted -> ClipOp.Difference
+                mask.mode in setOf("s", "f") && mask.inverted -> ClipOp.Intersect
+                else -> ClipOp.Difference
+            }
+            val inner = content
+            content = { clipPath(clip, op) { inner() } }
+        }
+        content()
+    }
+}
+
+private fun DrawScope.drawItem(item: PaintItem) {
+    if (item.contours.isEmpty()) return
+    val path = item.contours.toPath(item.evenOdd)
+    val st = item.stroke
+    val style = if (st == null) androidx.compose.ui.graphics.drawscope.Fill else Stroke(
+        width = st.width.toFloat(), miter = st.miterLimit.toFloat(),
+        cap = when (st.cap) { Cap.BUTT -> StrokeCap.Butt; Cap.ROUND -> StrokeCap.Round; Cap.SQUARE -> StrokeCap.Square },
+        join = when (st.join) { Join.MITER -> StrokeJoin.Miter; Join.ROUND -> StrokeJoin.Round; Join.BEVEL -> StrokeJoin.Bevel },
+        pathEffect = st.dashes?.let { PathEffect.dashPathEffect(FloatArray(it.size) { i -> it[i].toFloat().coerceAtLeast(0.01f) }, st.dashPhase.toFloat()) },
+    )
+    withTransform({ transform(item.matrix.toMatrix()) }) {
+        val color = item.paint.color
+        val paintStroke: DrawScope.() -> Unit = {
+            if (color != null) {
+                drawPath(path, Color(color.r.toFloat().coerceIn(0f, 1f), color.g.toFloat().coerceIn(0f, 1f), color.b.toFloat().coerceIn(0f, 1f)), (color.a * item.paint.opacity).toFloat().coerceIn(0f, 1f), style)
+            } else item.paint.gradient?.let { g -> drawPath(path, brushOf(g), item.paint.opacity.toFloat().coerceIn(0f, 1f), style) }
+        }
+        when (st?.alignment) {
+            1 -> clipPath(path, ClipOp.Intersect) { paintStroke() } // inside
+            2 -> clipPath(path, ClipOp.Difference) { paintStroke() } // outside
+            else -> paintStroke()
+        }
+    }
+}
+
+private fun brushOf(g: Gradient): Brush {
+    val stops = g.stops.map { it.position.toFloat().coerceIn(0f, 1f) to Color(it.color.r.toFloat().coerceIn(0f, 1f), it.color.g.toFloat().coerceIn(0f, 1f), it.color.b.toFloat().coerceIn(0f, 1f), it.color.a.toFloat().coerceIn(0f, 1f)) }
+        .ifEmpty { listOf(0f to Color.Transparent, 1f to Color.Transparent) }.toTypedArray()
+    val start = Offset(g.x0.toFloat(), g.y0.toFloat()); val end = Offset(g.x1.toFloat(), g.y1.toFloat())
+    return if (g.radial) Brush.radialGradient(colorStops = stops, center = start, radius = (end - start).getDistance().coerceAtLeast(0.01f))
+    else Brush.linearGradient(colorStops = stops, start = start, end = end)
+}

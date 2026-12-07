@@ -1,0 +1,162 @@
+package ir.sina.tgsstudio.ui
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.util.Base64
+import com.airbnb.lottie.LottieCompositionFactory
+import com.airbnb.lottie.LottieDrawable
+import ir.sina.tgsstudio.document.LottieDocument
+import ir.sina.tgsstudio.document.LayerRef
+import ir.sina.tgsstudio.document.json.JsonWriter
+import ir.sina.tgsstudio.document.json.JsonArr
+import ir.sina.tgsstudio.document.json.JsonValue
+import ir.sina.tgsstudio.document.json.JsonParser
+import ir.sina.tgsstudio.document.json.deepCopy
+import java.io.Closeable
+
+/**
+ * Standards-compliant export fallback for Lottie features not yet represented by the native vector Scene.
+ * It renders the original document rather than dropping masks, text, image layers, effects or operators.
+ */
+internal class LottieFrameRenderer(
+    private val document: LottieDocument,
+    private val width: Int,
+    private val height: Int,
+    soloLayers: Set<LayerRef> = emptySet(),
+) : Closeable {
+    // TGS projects can coexist with app-only audio tracks (layer type 6). Audio is mixed by
+    // FFmpeg after video rendering; passing those private layer types into Airbnb Lottie makes
+    // its parser reject an otherwise valid composition. Keep the editable source untouched.
+    private val renderRoot = sanitizeLottieExportRoot(soloFilteredRoot(document, soloLayers))
+    private val composition = run {
+        val result = LottieCompositionFactory.fromJsonStringSync(JsonWriter.write(renderRoot), null)
+        result.value ?: throw IllegalStateException(
+            "Lottie fallback could not parse the imported TGS composition: " +
+                (result.exception?.message ?: result.exception?.javaClass?.simpleName ?: "unknown Lottie parser error"),
+            result.exception,
+        )
+    }
+
+    private val drawable = LottieDrawable().apply {
+        setImageAssetDelegate { imageAsset ->
+            val raw = renderRoot.arr("assets")?.items
+                ?.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
+                ?.firstOrNull { it.string("id") == imageAsset.id }
+            val uri = raw?.string("p").orEmpty()
+            if (!uri.startsWith("data:image/") || !uri.contains(";base64,")) null
+            else {
+                val encoded = uri.substringAfter("base64,")
+                val bytes = runCatching { Base64.decode(encoded, Base64.DEFAULT) }.getOrNull()
+                bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            }
+        }
+        enableMergePathsForKitKatAndAbove(true)
+        setComposition(composition)
+        setBounds(0, 0, width, height)
+    }
+
+    @Synchronized
+    fun render(frame: Double, background: Int?): Bitmap {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        if (background != null) canvas.drawColor(background)
+        // Use the source composition frame directly. Progress is relative to the parsed
+        // composition duration and can drift when Telegram TGS has a non-zero in-point.
+        drawable.setFrame(frame.toInt().coerceIn(document.inPoint.toInt(), (document.outPoint - 1.0).toInt().coerceAtLeast(document.inPoint.toInt())))
+        drawable.draw(canvas)
+        return bitmap
+    }
+
+    @Synchronized
+    override fun close() {
+        drawable.clearComposition()
+    }
+
+}
+
+private fun soloFilteredRoot(
+    document: LottieDocument,
+    soloLayers: Set<LayerRef>,
+): ir.sina.tgsstudio.document.json.JsonObj {
+    val copy = document.root.deepCopy() as ir.sina.tgsstudio.document.json.JsonObj
+    val layers = document.layers
+    val selected = soloLayers.asSequence()
+        .filter { it.scope == null }
+        .mapNotNull { layers.getOrNull(it.index)?.index }
+        .toSet()
+    if (selected.isEmpty()) return copy
+
+    val byIndex = layers.mapNotNull { layer -> layer.index?.let { it to layer } }.toMap()
+    val children = layers.filter { it.parentIndex != null }.groupBy { it.parentIndex!! }
+    val visible = linkedSetOf<Int>()
+    val ancestors = linkedSetOf<Int>()
+
+    fun includeDescendants(parent: Int) {
+        children[parent].orEmpty().forEach { child ->
+            val index = child.index ?: return@forEach
+            if (visible.add(index)) includeDescendants(index)
+        }
+    }
+
+    selected.forEach { index ->
+        visible += index
+        includeDescendants(index)
+        var parent = byIndex[index]?.parentIndex
+        val seen = hashSetOf<Int>()
+        while (parent != null && seen.add(parent)) {
+            ancestors += parent
+            parent = byIndex[parent]?.parentIndex
+        }
+    }
+    ancestors.removeAll(visible)
+
+    copy.arr("layers")?.items?.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()?.forEach { raw ->
+        val index = raw.int("ind") ?: return@forEach
+        when {
+            index !in visible && index !in ancestors -> raw.putBool("hd", true)
+            index in ancestors -> {
+                // Ancestors supply transforms only; do not show their own artwork while soloing a child.
+                raw.putInt("ty", 3)
+                raw.putBool("hd", false)
+                raw.remove("shapes")
+                raw.remove("sc")
+                raw.remove("sw")
+                raw.remove("sh")
+            }
+        }
+    }
+    return copy
+}
+
+internal fun sanitizeLottieExportRoot(root: ir.sina.tgsstudio.document.json.JsonObj): ir.sina.tgsstudio.document.json.JsonObj {
+    val copy = root.deepCopy() as ir.sina.tgsstudio.document.json.JsonObj
+    fun clean(value: JsonValue) {
+        when (value) {
+            is ir.sina.tgsstudio.document.json.JsonObj -> {
+                value.arr("layers")?.items?.removeAll { layer ->
+                    val raw = layer as? ir.sina.tgsstudio.document.json.JsonObj
+                    raw?.int("ty") == 6
+                }
+                // Some Telegram TGS exporters emit an empty `ks` object for parented
+                // artwork layers. Lottie requires the standard transform properties;
+                // an empty transform is semantically the identity transform. Normalize
+                // only the render copy so the editable source JSON remains lossless.
+                value.arr("layers")?.items?.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()?.forEach { layer ->
+                    val transform = layer.obj("ks")
+                    if (transform == null || transform.fields.isEmpty()) {
+                        layer["ks"] = defaultLayerTransform()
+                    }
+                }
+                value.fields.values.toList().forEach(::clean)
+            }
+            is JsonArr -> value.items.toList().forEach(::clean)
+            else -> Unit
+        }
+    }
+    clean(copy)
+    return copy
+}
+
+private fun defaultLayerTransform(): ir.sina.tgsstudio.document.json.JsonObj =
+    JsonParser.parse("""{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"p":{"a":0,"k":[0,0,0]},"a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]}}""") as ir.sina.tgsstudio.document.json.JsonObj
