@@ -565,7 +565,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                         when (state.panel ?: PanelTab.TIMELINE) {
                             PanelTab.TIMELINE -> TimelinePanel(state)
                             PanelTab.EFFECTS -> EffectsPanel(state)
-                            PanelTab.PROPERTIES -> PropertiesPanel(state)
+                            PanelTab.PROPERTIES -> ToolWindowProperties(state)
                             PanelTab.LAYERS -> LayersPanel(
                                 state,
                                 onReplacePathFromSvg = { target ->
