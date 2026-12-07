@@ -451,7 +451,8 @@ class AlightMotionXmlImporterTest {
         assertEquals(1080, imported.document.height)
         assertEquals(30.0, imported.document.frameRate, 0.001)
 
-        val scene = SceneBuilder(imported.document).build(0.0)
+        // Frame 45 (1.5 s) is after the weekday group enters and all three date cards are active.
+        val scene = SceneBuilder(imported.document).build(45.0)
         val outer = scene.layers.single { it.name == "Group 1" }
         val firstDay = outer.children.single { it.name == "1 اسفند" }
         val card = firstDay.children.single { it.name == "Rounded Rectangle 1" }
