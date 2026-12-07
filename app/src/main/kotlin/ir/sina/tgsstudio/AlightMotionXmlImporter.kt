@@ -116,7 +116,8 @@ internal object AlightMotionXmlImporter {
         geometry.putString("nm", label)
         val items = mutableListOf<JsonObj>(geometry)
         val gradient = e.child("gradient")
-        val fill = e.child("fillColor")?.getAttribute("value")?.let(::parseColor)
+        val fill = e.descendants().firstOrNull { it.localTag() in setOf("fillColor", "fill", "color") }
+            ?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
         if (gradient != null) {
             val first = parseColor(gradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)
             val last = parseColor(gradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
