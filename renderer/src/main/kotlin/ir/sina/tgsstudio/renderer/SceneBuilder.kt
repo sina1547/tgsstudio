@@ -117,7 +117,7 @@ class SceneBuilder(private val doc: LottieDocument) {
             }
             else -> unsupported += "layer type ${l.typeCode}"
         }
-        return SceneLayer(ref, l.name, matrix, opacity, items, children, masksOf(l, frame), null, (l.raw.int("bm") ?: 0).coerceIn(0, 15), imageData, imageWidth, imageHeight, videoPath, videoTimeUs, text)
+        return SceneLayer(ref, l.name, matrix, opacity, items, children, masksOf(l, frame), null, (l.raw.int("sinaBlend") ?: l.raw.int("bm") ?: 0).coerceIn(0, 16), imageData, imageWidth, imageHeight, videoPath, videoTimeUs, text)
     }
 
     private fun textContent(layer: Layer): SceneText? {

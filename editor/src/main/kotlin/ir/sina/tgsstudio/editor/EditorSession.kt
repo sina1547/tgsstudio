@@ -563,10 +563,19 @@ class EditorSession(val doc: LottieDocument) {
     fun rename(t: Target, name: String) = edit("Rename") { when (t) { is LayerTarget -> LayerOps.rename(index, t.layer, name); is ShapeTarget -> ShapeOps.rename(index, t.ref, name) } }
     fun setHidden(t: Target, hidden: Boolean) = edit("Visibility") { when (t) { is LayerTarget -> LayerOps.setHidden(index, t.layer, hidden); is ShapeTarget -> ShapeOps.setHidden(index, t.ref, hidden) } }
 
-    fun layerBlendMode(ref: LayerRef): Int = index.layerRaw(ref)?.int("bm")?.coerceIn(0, 15) ?: 0
+    fun layerBlendMode(ref: LayerRef): Int = index.layerRaw(ref)?.let { (it.int("sinaBlend") ?: it.int("bm") ?: 0).coerceIn(0, 16) } ?: 0
 
     fun setLayerBlendMode(ref: LayerRef, mode: Int) = edit("Layer blend mode") {
-        index.layerRaw(ref)?.putInt("bm", mode.coerceIn(0, 15))
+        index.layerRaw(ref)?.let { raw ->
+            val value = mode.coerceIn(0, 16)
+            if (value == 16) {
+                raw.putInt("bm", 0)
+                raw.putInt("sinaBlend", value)
+            } else {
+                raw.remove("sinaBlend")
+                raw.putInt("bm", value)
+            }
+        }
     }
 
     /** Assigns an adjacent upper layer as the Lottie track-matte source. */

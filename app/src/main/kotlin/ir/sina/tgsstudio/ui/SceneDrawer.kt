@@ -111,6 +111,7 @@ private fun Int.toComposeBlendMode(): BlendMode = when (this) {
     13 -> BlendMode.Saturation
     14 -> BlendMode.Color
     15 -> BlendMode.Luminosity
+    16 -> BlendMode.Plus
     else -> BlendMode.SrcOver
 }
 
