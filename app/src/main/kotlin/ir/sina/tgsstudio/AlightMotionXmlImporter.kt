@@ -76,7 +76,14 @@ internal object AlightMotionXmlImporter {
 
         fun buildSceneLayers(container: Element, canvasWidth: Int, canvasHeight: Int, endMs: Double): JsonArr {
             val result = JsonArr()
-            val children = container.elements().filter { it.localTag() in layerTags }
+            fun collectLayerElements(parent: Element): List<Element> = parent.elements().flatMap { child ->
+                when {
+                    child.localTag() in setOf("layers", "group", "layer") -> collectLayerElements(child)
+                    child.localTag() in layerTags -> listOf(child)
+                    else -> emptyList()
+                }
+            }
+            val children = collectLayerElements(container)
             require(children.size <= 2000) { "XML scene contains more than 2000 direct layers." }
             children.forEachIndexed { index, element ->
                 val tag = element.localTag()
@@ -115,7 +122,7 @@ internal object AlightMotionXmlImporter {
                     tag in shapeTags || tag == "drawing" -> makeShape(element, index + 1, label, start, end, transform)
                     tag == "text" -> makeText(element, index + 1, label, start, end, transform, fonts)
                     tag in setOf("color", "solid", "solidcolor") -> makeSolid(element, index + 1, label, start, end, transform, canvasWidth, canvasHeight)
-                    tag == "nullobj" || tag == "group" || tag == "layer" ->
+                    tag == "nullobj" ->
                         baseLayer(index + 1, 3, label, start, end, transform)
                     tag == "audio" -> baseLayer(index + 1, 6, label, start, end, transform).also {
                         it.putString("_amXml", element.toXml())
