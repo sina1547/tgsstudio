@@ -478,7 +478,11 @@ internal object AlightMotionXmlImporter {
     }
 
     private fun makeText(e: Element, index: Int, label: String, ip: Double, op: Double, ks: JsonObj, fonts: MutableMap<String, JsonObj>): JsonObj {
-        val contentElement = e.descendants(includeSelf = true).firstOrNull { it.localTag() in setOf("content", "string", "value") }
+        val textNodes = e.descendants(includeSelf = true)
+        // Prefer the actual text payload over unrelated <value> nodes used by other properties.
+        // Some Alight Motion exports place font/style values before the <content> element.
+        val contentElement = textNodes.firstOrNull { it.localTag() in setOf("content", "string") }
+            ?: textNodes.firstOrNull { it.localTag() == "value" }
         // Preserve intentional spaces in text nodes (for example, "Friday ").
         // Only trim wrapper text when the XML has no explicit content element.
         val content = contentElement?.textContent.orEmpty().ifEmpty { e.textContent?.trim().orEmpty() }
