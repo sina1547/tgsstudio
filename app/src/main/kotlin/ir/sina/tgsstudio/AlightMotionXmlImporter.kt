@@ -387,7 +387,11 @@ internal object AlightMotionXmlImporter {
 
     private fun Element.toTransform(ip: Double, op: Double, width: Int, height: Int): JsonObj {
         fun prop(tag: String, fallback: DoubleArray, multiplier: Double = 1.0): JsonObj {
-            val child = child(tag) ?: return staticProp(*fallback)
+            // Alight Motion stores scale and opacity as unit values (1.0 = 100%),
+            // while Lottie stores both as percentages. Apply the same conversion to
+            // implicit defaults as to explicit XML values; otherwise a missing scale
+            // or opacity node makes an ordinary shape render at only 1% size/opacity.
+            val child = child(tag) ?: return staticProp(*fallback.map { it * multiplier }.toDoubleArray())
             val keyframes = child.elements().filter { it.tagName == "kf" }.sortedBy { it.doubleAttr("t", 0.0) }
             if (keyframes.isEmpty()) {
                 val values = child.getAttribute("value").takeIf { it.isNotBlank() }?.numbers() ?: fallback
