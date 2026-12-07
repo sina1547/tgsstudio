@@ -4,6 +4,7 @@ import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.renderer.SceneBuilder
 import ir.sina.tgsstudio.ui.hasNativeRenderableContent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
