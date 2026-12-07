@@ -21,11 +21,17 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
+import android.graphics.Typeface
 import android.util.Base64
 import android.util.LruCache
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import ir.sina.tgsstudio.renderer.Affine
 import ir.sina.tgsstudio.renderer.Cap
@@ -35,6 +41,7 @@ import ir.sina.tgsstudio.renderer.Join
 import ir.sina.tgsstudio.renderer.PaintItem
 import ir.sina.tgsstudio.renderer.Scene
 import ir.sina.tgsstudio.renderer.SceneLayer
+import ir.sina.tgsstudio.renderer.SceneText
 
 fun Affine.toMatrix(): Matrix = Matrix(
     floatArrayOf(
@@ -150,6 +157,7 @@ private fun DrawScope.drawLayerBody(l: SceneLayer) {
             val mediaFrame = l.videoPath?.let { VideoFrameCache.get(it, l.videoTimeUs) }
             val image = mediaFrame ?: l.imageData?.let { EmbeddedImageCache.get(it) }
             if (image != null) drawImage(image, dstOffset = IntOffset.Zero, dstSize = IntSize(l.imageWidth.coerceAtLeast(1), l.imageHeight.coerceAtLeast(1)))
+            l.text?.let { drawTextLayer(it) }
             for (item in l.items) drawItem(item)
             for (child in l.children) drawSceneLayer(child)
         }
@@ -173,6 +181,48 @@ private fun DrawScope.drawLayerBody(l: SceneLayer) {
             content = { clipPath(clip, op) { inner() } }
         }
         content()
+    }
+}
+
+private fun DrawScope.drawTextLayer(text: SceneText) {
+    if (text.text.isEmpty()) return
+    val width = text.wrapWidth.toInt().coerceIn(1, 8192)
+    val size = text.fontSize.toFloat().coerceIn(1f, 512f)
+    val paint = TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb(
+            (text.color.a * 255).toInt().coerceIn(0, 255),
+            (text.color.r * 255).toInt().coerceIn(0, 255),
+            (text.color.g * 255).toInt().coerceIn(0, 255),
+            (text.color.b * 255).toInt().coerceIn(0, 255),
+        )
+        textSize = size
+        val style = (if (text.fontWeight >= 600) Typeface.BOLD else Typeface.NORMAL) or
+            (if (text.italic) Typeface.ITALIC else Typeface.NORMAL)
+        typeface = Typeface.create(text.fontFamily.ifBlank { "sans-serif" }, style)
+        letterSpacing = (text.tracking / size).toFloat()
+    }
+    val alignment = when (text.alignment) {
+        1 -> Layout.Alignment.ALIGN_OPPOSITE
+        2 -> Layout.Alignment.ALIGN_CENTER
+        else -> Layout.Alignment.ALIGN_NORMAL
+    }
+    val layout = StaticLayout.Builder.obtain(text.text, 0, text.text.length, paint, width)
+        .setAlignment(alignment)
+        .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
+        .setIncludePad(false)
+        .setLineSpacing((text.lineHeight - size).coerceAtLeast(0f), 1f)
+        .build()
+    val anchorOffset = when (text.alignment) {
+        1 -> -width.toFloat()
+        2 -> -width / 2f
+        else -> 0f
+    }
+    drawIntoCanvas { canvas ->
+        val native = canvas.nativeCanvas
+        val save = native.save()
+        native.translate(anchorOffset, 0f)
+        layout.draw(native)
+        native.restoreToCount(save)
     }
 }
 

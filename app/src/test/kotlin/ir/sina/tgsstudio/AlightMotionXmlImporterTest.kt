@@ -45,6 +45,10 @@ class AlightMotionXmlImporterTest {
         assertEquals(5, text.int("ty"))
         val textContent = (((text.obj("t")!!.obj("d")!!.arr("k")!!.items[0] as JsonObj).obj("s")!!.string("t")))
         assertEquals("Hello XML", textContent)
+        val renderedText = SceneBuilder(result.document).build(0.0).layers.first { it.name == "Caption" }.text
+        assertNotNull(renderedText)
+        assertEquals("Hello XML", renderedText!!.text)
+        assertEquals(52.0, renderedText.fontSize, 0.001)
     }
 
     @Test
@@ -431,6 +435,9 @@ class AlightMotionXmlImporterTest {
         val firstDay = outer.children.single { it.name == "1 اسفند" }
         val card = firstDay.children.single { it.name == "Rounded Rectangle 1" }
         assertTrue(card.items.any { item -> item.contours.isNotEmpty() })
+        val dayText = firstDay.children.mapNotNull { it.text?.text }
+        assertTrue(dayText.contains("اسفند"))
+        assertTrue(dayText.contains("1403"))
 
         val world = outer.matrix * firstDay.matrix * card.matrix
         assertEquals(540.399, world.mapX(0.0, 0.0), 0.05)

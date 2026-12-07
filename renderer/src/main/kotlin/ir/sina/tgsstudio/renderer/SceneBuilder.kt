@@ -9,6 +9,7 @@ import ir.sina.tgsstudio.document.ShapeItem
 import ir.sina.tgsstudio.document.ShapeKind
 import ir.sina.tgsstudio.document.json.JsonArr
 import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonNum
 import kotlin.math.hypot
 
 /**
@@ -59,7 +60,7 @@ class SceneBuilder(private val doc: LottieDocument) {
                         } else unsupported += "unknown matte type"
                     }
                 }
-                out += if (matte != null) SceneLayer(built.ref, built.name, built.matrix, built.opacity, built.items, built.children, built.masks, matte, built.blendMode) else built
+                out += if (matte != null) SceneLayer(built.ref, built.name, built.matrix, built.opacity, built.items, built.children, built.masks, matte, built.blendMode, built.imageData, built.imageWidth, built.imageHeight, built.videoPath, built.videoTimeUs, built.text) else built
             } catch (e: RuntimeException) {
                 unsupported += "malformed layer \"${l.name}\""
             }
@@ -80,6 +81,7 @@ class SceneBuilder(private val doc: LottieDocument) {
         var imageHeight = 0
         var videoPath: String? = null
         var videoTimeUs = 0L
+        var text: SceneText? = null
         when (l.type) {
             LayerType.SHAPE -> shapeContent(l.shapes, frame, Affine.IDENTITY, 1.0, items, emptyList())
             LayerType.SOLID -> solidItem(l)?.let(items::add)
@@ -109,10 +111,49 @@ class SceneBuilder(private val doc: LottieDocument) {
                 if (imageData == null && videoPath == null) unsupported += "image asset ${l.refId ?: "(missing)"}"
             }
             LayerType.AUDIO -> Unit
-            LayerType.TEXT -> unsupported += "text layers"
+            LayerType.TEXT -> {
+                text = textContent(l)
+                if (text == null) unsupported += "text layer data"
+            }
             else -> unsupported += "layer type ${l.typeCode}"
         }
-        return SceneLayer(ref, l.name, matrix, opacity, items, children, masksOf(l, frame), null, (l.raw.int("bm") ?: 0).coerceIn(0, 15), imageData, imageWidth, imageHeight, videoPath, videoTimeUs)
+        return SceneLayer(ref, l.name, matrix, opacity, items, children, masksOf(l, frame), null, (l.raw.int("bm") ?: 0).coerceIn(0, 15), imageData, imageWidth, imageHeight, videoPath, videoTimeUs, text)
+    }
+
+    private fun textContent(layer: Layer): SceneText? {
+        val style = layer.raw.obj("t")?.obj("d")?.arr("k")?.items
+            ?.firstOrNull()?.let { it as? JsonObj }?.obj("s") ?: return null
+        val content = style.string("t") ?: return null
+        if (content.isEmpty()) return null
+        val fontName = style.string("f").orEmpty()
+        val fontInfo = doc.root.obj("fonts")?.arr("list")?.items
+            ?.filterIsInstance<JsonObj>()?.firstOrNull { it.string("fName") == fontName }
+        val family = fontInfo?.string("fFamily")
+            ?: fontName.substringBeforeLast('-', fontName).ifBlank { "sans-serif" }
+        val fontStyle = fontInfo?.string("fStyle") ?: fontName.substringAfterLast('-', "")
+        val weight = if (fontStyle.contains("bold", ignoreCase = true)) 700 else 400
+        val colorValues = style.arr("fc")?.items?.mapNotNull { (it as? JsonNum)?.value?.toDouble() }.orEmpty()
+        val color = Rgba(
+            colorValues.getOrElse(0) { 1.0 }.coerceIn(0.0, 1.0),
+            colorValues.getOrElse(1) { 1.0 }.coerceIn(0.0, 1.0),
+            colorValues.getOrElse(2) { 1.0 }.coerceIn(0.0, 1.0),
+            (style.double("fa") ?: 1.0).coerceIn(0.0, 1.0),
+        )
+        val size = (style.double("s") ?: 48.0).coerceIn(1.0, 512.0)
+        val wrapWidth = style.arr("sz")?.items?.firstOrNull()
+            ?.let { (it as? JsonNum)?.value?.toDouble() }?.takeIf { it > 0.0 } ?: 512.0
+        return SceneText(
+            text = content,
+            fontFamily = family,
+            fontWeight = weight,
+            italic = fontStyle.contains("italic", ignoreCase = true),
+            fontSize = size,
+            color = color,
+            alignment = (style.int("j") ?: 0).coerceIn(0, 2),
+            lineHeight = (style.double("lh") ?: size * 1.2).coerceAtLeast(size),
+            tracking = style.double("tr") ?: style.double("ls") ?: 0.0,
+            wrapWidth = wrapWidth.coerceIn(1.0, 8192.0),
+        )
     }
 
     private fun solidItem(l: Layer): PaintItem? {

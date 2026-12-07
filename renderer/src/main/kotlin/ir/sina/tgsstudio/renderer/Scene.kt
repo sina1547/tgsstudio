@@ -36,6 +36,20 @@ class SceneMask(val contours: List<Contour>, val inverted: Boolean, val mode: St
 /** [inverted] flips an alpha matte (Lottie tt = 2). */
 class Matte(val inverted: Boolean, val layer: SceneLayer, val luma: Boolean = false)
 
+/** Live text payload retained by the native scene renderer. */
+class SceneText(
+    val text: String,
+    val fontFamily: String,
+    val fontWeight: Int,
+    val italic: Boolean,
+    val fontSize: Double,
+    val color: Rgba,
+    val alignment: Int,
+    val lineHeight: Double,
+    val tracking: Double,
+    val wrapWidth: Double,
+)
+
 class SceneLayer(
     val ref: LayerRef,
     val name: String,
@@ -55,6 +69,8 @@ class SceneLayer(
     /** Optional app-owned video file and source timestamp for a native video media layer. */
     val videoPath: String? = null,
     val videoTimeUs: Long = 0L,
+    /** Live text remains text; it is not destructively converted to a path. */
+    val text: SceneText? = null,
 )
 
 class Scene(val width: Int, val height: Int, val layers: List<SceneLayer>, val unsupported: Set<String>)
@@ -69,6 +85,7 @@ fun Scene.hasDrawableContent(): Boolean {
         items.isNotEmpty() ||
             imageData != null ||
             videoPath != null ||
+            text != null ||
             children.any { it.hasContent() } ||
             (matte?.layer?.hasContent() == true)
 

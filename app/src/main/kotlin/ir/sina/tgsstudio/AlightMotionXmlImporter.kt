@@ -463,6 +463,7 @@ internal object AlightMotionXmlImporter {
         val textStyle = obj(
             "s" to num(size), "f" to str(font), "t" to str(content), "j" to num(align), "tr" to num(0),
             "lh" to num(size * 1.2), "ls" to num(0), "fc" to arr(color.r, color.g, color.b),
+            "fa" to num(color.a), "sz" to arr(e.doubleAttr("wrapWidth", 512.0).coerceIn(1.0, 8192.0), 0.0),
             "ps" to arr(0.0, 0.0), "of" to JsonBool(false),
         )
         val text = obj("d" to obj("k" to JsonArr(mutableListOf(obj("s" to textStyle, "t" to num(0))))), "p" to obj())
