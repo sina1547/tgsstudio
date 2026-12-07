@@ -6,9 +6,18 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +30,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
@@ -146,40 +156,58 @@ internal fun PathTouchpad(state: EditorState, modifier: Modifier = Modifier, sho
 }
 
 @Composable
-internal fun PathTouchpadWindow(state: EditorState) {
+internal fun PathTouchpadWindow(
+    state: EditorState,
+    dockTop: androidx.compose.ui.unit.Dp,
+    dockHeight: androidx.compose.ui.unit.Dp,
+) {
     val fa = state.isFa
-    Box(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.align(Alignment.TopStart)
-                .padding(start = 10.dp, top = 58.dp)
-                .offset { androidx.compose.ui.unit.IntOffset(state.touchpadWindowOffset.x.toInt(), state.touchpadWindowOffset.y.toInt()) }
-                .width(280.dp)
-                .zIndex(1200f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(StudioColors.Panel.copy(alpha = 0.98f))
-                .border(1.dp, StudioColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
-        ) {
-            Row(
-                Modifier.fillMaxWidth()
-                    .pointerInput(Unit) {
-                        detectDragGestures { change, amount ->
-                            change.consume()
-                            state.touchpadWindowOffset = state.touchpadWindowOffset + Offset(amount.x, amount.y)
-                        }
-                    }
-                    .background(StudioColors.PanelRaised)
-                    .padding(horizontal = 9.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            var measuredWindow by remember { mutableStateOf(IntSize.Zero) }
+            val maxLeft = (constraints.maxWidth - measuredWindow.width).coerceAtLeast(0)
+            val maxTop = (constraints.maxHeight - measuredWindow.height).coerceAtLeast(0)
+            val baseLeft = ((constraints.maxWidth - measuredWindow.width) / 2).coerceAtLeast(0)
+            val density = LocalDensity.current
+            val dockTopPx = with(density) { dockTop.roundToPx() }
+            val dockHeightPx = with(density) { dockHeight.roundToPx() }
+            val baseTop = (dockTopPx + (dockHeightPx - measuredWindow.height) / 2).coerceIn(0, maxTop)
+            val left = (baseLeft + state.touchpadWindowOffset.x.toInt()).coerceIn(0, maxLeft)
+            val top = (baseTop + state.touchpadWindowOffset.y.toInt()).coerceIn(0, maxTop)
+            Column(
+                Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset(left, top) }
+                    .onSizeChanged { measuredWindow = it }
+                    .width(280.dp.coerceAtMost(maxWidth - 16.dp))
+                    .zIndex(1200f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(StudioColors.Panel.copy(alpha = 0.99f))
+                    .border(1.dp, StudioColors.Accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
             ) {
-                Text(if (fa) "پنجره تاچ‌پد" else "Touchpad window", color = StudioColors.TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                SmallButton(
-                    if (state.touchpadMoveMode) (if (fa) "حرکت ✓" else "Move ✓") else (if (fa) "حرکت" else "Move"),
-                    { state.touchpadMoveMode = !state.touchpadMoveMode },
-                    primary = state.touchpadMoveMode,
-                )
-                IconBtn(Ic.Close, { state.touchpadWindowOpen = false }, size = 30.dp, iconSize = 16.dp)
+                Row(
+                    Modifier.fillMaxWidth()
+                        .pointerInput(maxLeft, maxTop) {
+                            detectDragGestures { change, amount ->
+                                change.consume()
+                                state.touchpadWindowOffset = Offset(
+                                    (state.touchpadWindowOffset.x + amount.x).coerceIn(-baseLeft.toFloat(), (maxLeft - baseLeft).toFloat()),
+                                    (state.touchpadWindowOffset.y + amount.y).coerceIn(-baseTop.toFloat(), (maxTop - baseTop).toFloat()),
+                                )
+                            }
+                        }
+                        .background(StudioColors.PanelRaised)
+                        .padding(horizontal = 9.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(if (fa) "تاچ‌پد · پنجرهٔ جدا" else "Touchpad · floating panel", color = StudioColors.TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    SmallButton(
+                        if (state.touchpadMoveMode) (if (fa) "حرکت ✓" else "Move ✓") else (if (fa) "حرکت" else "Move"),
+                        { state.touchpadMoveMode = !state.touchpadMoveMode },
+                        primary = state.touchpadMoveMode,
+                    )
+                    IconBtn(Ic.Close, { state.touchpadWindowOpen = false }, size = 30.dp, iconSize = 16.dp)
+                }
+                PathTouchpad(state, Modifier.fillMaxWidth(), showHeader = false)
             }
-            PathTouchpad(state, Modifier.fillMaxWidth(), showHeader = false)
         }
     }
 }
