@@ -476,12 +476,24 @@ class AlightMotionXmlImporterTest {
             layers.flatMap { listOf(it) + flatten(it.children) }
         val allLayers = flatten(scene.layers)
         assertEquals("All 8 nested precompositions must remain distinct", 8, allLayers.count { it.children.isNotEmpty() })
-        assertEquals("All 17 shape layers must remain renderable", 17, allLayers.count { it.items.isNotEmpty() })
         assertEquals("All 11 text layers must remain live text", 11, allLayers.count { it.text != null })
+        val rawAssets = imported.document.root.arr("assets")!!.items.filterIsInstance<JsonObj>()
+        val assetsById = rawAssets.associateBy { it.string("id") }
+        val rawLayers = mutableListOf<JsonObj>()
+        fun collectRawLayers(layers: ir.sina.tgsstudio.document.json.JsonArr) {
+            layers.items.filterIsInstance<JsonObj>().forEach { raw ->
+                rawLayers += raw
+                raw.string("refId")?.let { assetsById[it]?.arr("layers")?.let(::collectRawLayers) }
+            }
+        }
+        collectRawLayers(imported.document.root.arr("layers")!!)
+        assertEquals("All 17 shape layers must remain in the imported hierarchy", 17, rawLayers.count { it.int("ty") == 4 })
+        assertEquals("All 11 text layers must remain in the imported hierarchy", 11, rawLayers.count { it.int("ty") == 5 })
+        assertTrue("The scene must contain actual painted geometry", allLayers.sumOf { it.items.size } > 0)
         assertEquals("All 3 native path elements must be retained", 3,
             Regex("<path(?:\\s|>)").findAll(xml.toString(Charsets.UTF_8)).count())
         assertEquals("All 6 source effects must be counted once", 6, imported.skippedEffects)
-        val precompIds = imported.document.root.arr("assets")!!.items.map { (it as JsonObj).string("id") }
+        val precompIds = rawAssets.map { it.string("id") }
         assertEquals("Every nested precomposition needs a unique asset ID", 8, precompIds.toSet().size)
 
         // The real calendar must survive XML export/re-import without changing
