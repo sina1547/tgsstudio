@@ -203,6 +203,76 @@ class AlightMotionXmlImporterTest {
         assertTrue(layer.items.any { item -> item.contours.isNotEmpty() && item.paint.color?.r == 1.0 })
     }
 
+    @Test
+    fun importsNativeAlightMotionCustomPrimitivesAsEditableCanvasGeometry() {
+        val xml = """
+            <scene title="AM custom primitives" width="512" height="512" fps="30" totalTime="3000">
+              <shape id="1" label="Plus" s=".plus" fillType="color">
+                <transform><location value="80,80,0"/></transform>
+                <fillColor value="#ffff0000"/>
+                <property name="size" type="vec2" value="100,100"/>
+                <property name="stemSize" type="float" value="40"/>
+              </shape>
+              <shape id="2" label="Multifoil" s=".multifoil" fillType="color">
+                <transform><location value="180,80,0"/></transform>
+                <fillColor value="#ff00ff00"/>
+                <property name="pointCount" type="float" value="8"/>
+                <property name="outerRadius" type="float" value="48"/>
+                <property name="innerRadius" type="float" value="32"/>
+                <property name="offsetAngle" type="float" value="-90"/>
+              </shape>
+              <shape id="3" label="Arc" s=".arc" fillType="none">
+                <transform><location value="280,80,0"/></transform>
+                <path-stroke direction="centered"><color value="#ff0000ff"/><size value="8"/></path-stroke>
+                <property name="startAngle" type="float" value="-30"/>
+                <property name="endAngle" type="float" value="210"/>
+                <property name="radius" type="float" value="42"/>
+              </shape>
+              <shape id="4" label="Arrow" s=".arrow" fillType="color">
+                <transform><location value="380,80,0"/></transform>
+                <fillColor value="#ffffff00"/>
+                <property name="lineWidth" type="float" value="24"/>
+                <property name="headWidth" type="float" value="64"/>
+                <property name="headLength" type="float" value="32"/>
+              </shape>
+              <shape id="5" label="Teardrop" s=".teardrop" fillType="color">
+                <transform><location value="80,220,0"/></transform>
+                <fillColor value="#ffff00ff"/>
+                <property name="radius" type="float" value="42"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "fallback")
+        assertEquals(5, imported.importedLayers)
+        assertEquals(0, imported.skippedLayers)
+        val scene = SceneBuilder(imported.document).build(0.0)
+        assertEquals(5, scene.layers.size)
+        assertTrue(scene.hasNativeRenderableContent())
+        assertTrue(scene.layers.all { layer -> layer.items.any { item -> item.contours.isNotEmpty() } })
+    }
+
+    @Test
+    fun preservesAlightMotionVisibilityParentAndBlendMetadata() {
+        val xml = """
+            <scene title="Layer metadata" width="512" height="512" fps="30" totalTime="3000">
+              <nullobj id="root" label="Parent" startTime="0" endTime="3000"/>
+              <shape id="child" parent="root" label="Child" hidden="true" blending="screen" s=".rect" fillType="color">
+                <transform><location value="256,256,0"/></transform>
+                <fillColor value="#ffff0000"/>
+                <property name="size" type="vec2" value="100,100"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "fallback")
+        val layers = imported.document.root.arr("layers")!!
+        val child = layers.items[1] as JsonObj
+        assertEquals(1, child.int("parent"))
+        assertEquals(2, child.int("bm"))
+        assertTrue(child.bool("hd") == true)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsXmlWithoutEditableLayers() {
         AlightMotionXmlImporter.parse("<svg/>".toByteArray(), "not a scene")
