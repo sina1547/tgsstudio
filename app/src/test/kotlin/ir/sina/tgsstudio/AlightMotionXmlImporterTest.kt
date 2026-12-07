@@ -309,6 +309,40 @@ class AlightMotionXmlImporterTest {
         assertTrue(child.bool("hd") == true)
     }
 
+    @Test
+    fun mapsAlightMotionExcludeToRealExclusionBlendMode() {
+        val xml = """
+            <scene title="Exclude" width="512" height="512" fps="30" totalTime="3000">
+              <shape id="1" label="Excluded" blending="exclude" s=".rect" fillType="color">
+                <transform><location value="256,256,0"/></transform>
+                <fillColor value="#ffff0000"/>
+                <property name="size" type="vec2" value="100,100"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "fallback")
+        val layer = imported.document.layers.single()
+        assertEquals(11, layer.raw.int("bm"))
+        assertEquals(11, SceneBuilder(imported.document).build(0.0).layers.single().blendMode)
+    }
+
+    @Test
+    fun preservesIntentionalWhitespaceInImportedText() {
+        val xml = """
+            <scene title="Text whitespace" width="512" height="512" fps="30" totalTime="3000">
+              <text id="1" label="Weekday" size="48" font="googlefonts?name=Roboto&amp;weight=400">
+                <content>Friday </content>
+              </text>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "fallback")
+        val layer = imported.document.layers.single() as JsonObj
+        val content = (((layer.obj("t")!!.obj("d")!!.arr("k")!!.items.single() as JsonObj)
+            .obj("s")!!.string("t")))
+        assertEquals("Friday ", content)
+    }
     @Test(expected = IllegalArgumentException::class)
     fun rejectsXmlWithoutEditableLayers() {
         AlightMotionXmlImporter.parse("<svg/>".toByteArray(), "not a scene")
