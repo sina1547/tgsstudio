@@ -338,7 +338,7 @@ class AlightMotionXmlImporterTest {
         """.trimIndent().toByteArray()
 
         val imported = AlightMotionXmlImporter.parse(xml, "fallback")
-        val layer = imported.document.layers.single() as JsonObj
+        val layer = imported.document.layers.single().raw
         val content = (((layer.obj("t")!!.obj("d")!!.arr("k")!!.items.single() as JsonObj)
             .obj("s")!!.string("t")))
         assertEquals("Friday ", content)
