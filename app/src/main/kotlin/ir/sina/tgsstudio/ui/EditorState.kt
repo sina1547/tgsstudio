@@ -99,7 +99,7 @@ class EditorState(val projectId: String, var projectName: String, val session: E
         )
         toolSettingsOffset = Offset.Zero
         touchpadWindowOffset = Offset.Zero
-        touchpadWindowOpen = session.selection.isNotEmpty() || currentTool in PATH_TOUCHPAD_TOOLS
+        touchpadWindowOpen = false
         toolSettingsOpen = true
         session.beginGesture("Tool settings")
     }
