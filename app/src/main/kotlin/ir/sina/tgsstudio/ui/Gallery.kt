@@ -269,6 +269,7 @@ private fun HomeWorkspace(
                                     "tgs" to tr("Telegram TGS", "خروجی TGS"),
                                     "json" to tr("Lottie JSON", "خروجی Lottie JSON"),
                                     "svg" to tr("SVG frame", "فریم SVG"),
+                                    "xml" to tr("Alight Motion XML", "خروجی XML الایت موشن"),
                                     "project" to tr("TGS Studio Project (.tgsproj)", "پروژه قابل ویرایش (.tgsproj)"),
                                 ).forEach { (format, label) ->
                                     DropdownMenuItem(
