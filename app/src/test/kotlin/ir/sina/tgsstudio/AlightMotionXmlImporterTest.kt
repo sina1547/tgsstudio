@@ -123,6 +123,64 @@ class AlightMotionXmlImporterTest {
         assertTrue(stroked.any { it.contours.isNotEmpty() && it.stroke != null })
     }
 
+
+    @Test
+    fun importsNativeKnotContoursAndUsesActualStrokeSize() {
+        val xml = """
+            <scene title="Knot contour" width="512" height="512" fps="30" totalTime="3000">
+              <shape label="Native path" startTime="0" endTime="3000" fillType="none">
+                <transform><location value="256,256,0"/></transform>
+                <path-stroke direction="centered" end-size="1.500000">
+                  <color value="#ffff4444"/>
+                  <size value="12.500000"/>
+                </path-stroke>
+                <path>
+                  <contour closed="true">
+                    <knot><p value="-60,-60"/></knot>
+                    <knot><p value="60,-60"/></knot>
+                    <knot><p value="60,60"/></knot>
+                    <knot><p value="-60,60"/></knot>
+                  </contour>
+                </path>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "fallback")
+        val scene = SceneBuilder(imported.document).build(0.0)
+        val paint = scene.layers.single().items.single()
+        assertTrue(paint.contours.isNotEmpty())
+        assertTrue(paint.stroke != null)
+        assertEquals(12.5, paint.stroke!!.width, 0.001)
+    }
+
+    @Test
+    fun importsAnimatedKnotPositionsAsEditablePathKeyframes() {
+        val xml = """
+            <scene title="Animated knots" width="512" height="512" fps="30" totalTime="3000">
+              <shape label="Animated path" startTime="0" endTime="3000" fillType="color">
+                <transform><location value="256,256,0"/></transform>
+                <fillColor value="#ffff0000"/>
+                <path>
+                  <contour closed="true">
+                    <knot><p><kf t="0" v="-40,-40"/><kf t="1" v="-80,-40"/></p></knot>
+                    <knot><p value="40,-40"/></knot>
+                    <knot><p value="40,40"/></knot>
+                    <knot><p value="-40,40"/></knot>
+                  </contour>
+                </path>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "fallback")
+        val first = SceneBuilder(imported.document).build(0.0).layers.single().items.single().contours.single()
+        val last = SceneBuilder(imported.document).build(89.0).layers.single().items.single().contours.single()
+        assertTrue(first.segments.isNotEmpty())
+        assertTrue(last.segments.isNotEmpty())
+        assertTrue(kotlin.math.abs(first.segments.first().x0 - last.segments.first().x0) > 30.0)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsXmlWithoutEditableLayers() {
         AlightMotionXmlImporter.parse("<svg/>".toByteArray(), "not a scene")
