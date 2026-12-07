@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import ir.sina.tgsstudio.data.ProjectStore
+import ir.sina.tgsstudio.data.AppPrefs
 import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.document.ShapeRef
@@ -210,6 +211,10 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     var showRename by remember { mutableStateOf(false) }
     var showLeave by remember { mutableStateOf(false) }
     var showCanvasSize by remember { mutableStateOf(false) }
+    var showFontSettings by remember { mutableStateOf(false) }
+    val uiPrefs = remember(context) { AppPrefs(context) }
+    var uiFontScale by remember { mutableStateOf(uiPrefs.uiFontScale) }
+    var uiFontFamily by remember { mutableStateOf(uiPrefs.uiFontFamily) }
     var menu by remember { mutableStateOf(false) }
     var pendingSelectedLayer by remember { mutableStateOf<LayerRef?>(null) }
     var pendingImportParent by remember { mutableStateOf<ir.sina.tgsstudio.editor.Target?>(null) }
@@ -533,7 +538,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         val screenHeight = maxHeight
         Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            if (!state.previewMode) Ltr { TopBar(state, { if (state.toolSettingsOpen) state.cancelToolSettings() else if (state.dirty) showLeave = true else onExit() }, ::save, { state.confirmToolSettings(); showExport = true }, { menu = true }, menu, { menu = false }, { state.confirmToolSettings(); state.previewMode = true }, { showRename = true }, { state.confirmToolSettings(); showCanvasSize = true }) }
+            if (!state.previewMode) Ltr { TopBar(state, { if (state.toolSettingsOpen) state.cancelToolSettings() else if (state.dirty) showLeave = true else onExit() }, ::save, { state.confirmToolSettings(); showExport = true }, { menu = true }, menu, { menu = false }, { state.confirmToolSettings(); state.previewMode = true }, { showRename = true }, { state.confirmToolSettings(); showCanvasSize = true }, { showFontSettings = true }) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 CanvasArea(state, { pendingImportParent = null; editingTextTarget = null; showText = true }, { showMediaChooser = true })
                 Box(
@@ -587,8 +592,50 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             }
         }
         if (!state.previewMode) ToolSettingsWindow(state, screenHeight - workspacePanelHeight, workspacePanelHeight)
-        if (!state.previewMode && state.touchpadWindowOpen) PathTouchpadWindow(state)
+        if (!state.previewMode && state.touchpadWindowOpen) PathTouchpadWindow(state, screenHeight - workspacePanelHeight, workspacePanelHeight)
         }
+    }
+
+    if (showFontSettings) {
+        var familyMenuOpen by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { showFontSettings = false },
+            containerColor = StudioColors.Panel,
+            title = { Text(tr("App font & text size", "فونت و اندازه نوشته‌های برنامه"), color = StudioColors.TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(tr("Text size", "اندازه نوشته") + " · ${(uiFontScale * 100).toInt()}%", color = StudioColors.TextPrimary)
+                    Slider(value = uiFontScale, onValueChange = { uiFontScale = it }, valueRange = 0.8f..1.4f)
+                    Box {
+                        SmallButton(tr("Font: ", "فونت: ") + when (uiFontFamily) {
+                            "serif" -> tr("Serif", "سریف")
+                            "mono" -> tr("Monospace", "تک‌فاصله")
+                            "cursive" -> tr("Cursive", "دست‌نویس")
+                            else -> tr("Sans", "ساده")
+                        }, { familyMenuOpen = true })
+                        DropdownMenu(expanded = familyMenuOpen, onDismissRequest = { familyMenuOpen = false }) {
+                            listOf("sans" to tr("Sans", "ساده"), "serif" to tr("Serif", "سریف"), "mono" to tr("Monospace", "تک‌فاصله"), "cursive" to tr("Cursive", "دست‌نویس")).forEach { (key, label) ->
+                                DropdownMenuItem(text = { Text(label, color = if (uiFontFamily == key) StudioColors.Accent else StudioColors.TextPrimary) }, onClick = { uiFontFamily = key; familyMenuOpen = false })
+                            }
+                        }
+                    }
+                    Text(tr("Applies to the app interface, not text objects in the composition.", "این تنظیم روی رابط برنامه اعمال می‌شود، نه متن‌های داخل پروژه."), color = StudioColors.TextMuted, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    uiPrefs.uiFontScale = uiFontScale
+                    uiPrefs.uiFontFamily = uiFontFamily
+                    ir.sina.tgsstudio.ui.StudioTextSettings.configure(uiFontScale, uiFontFamily)
+                    showFontSettings = false
+                }) { Text(tr("Apply", "اعمال"), color = StudioColors.Accent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { uiFontScale = uiPrefs.uiFontScale; uiFontFamily = uiPrefs.uiFontFamily; showFontSettings = false }) {
+                    Text(tr("Cancel", "انصراف"), color = StudioColors.TextMuted)
+                }
+            },
+        )
     }
 
     if (svgPathReplaceTarget != null && svgPathReplaceChoices.isNotEmpty()) {
@@ -1065,7 +1112,7 @@ private fun ToolDrawerAction(icon: Ic, label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TopBar(state: EditorState, onBack: () -> Unit, onSave: () -> Unit, onExport: () -> Unit, onMore: () -> Unit, menuOpen: Boolean, onMenuClose: () -> Unit, onPreview: () -> Unit, onRename: () -> Unit, onCanvasSize: () -> Unit) {
+private fun TopBar(state: EditorState, onBack: () -> Unit, onSave: () -> Unit, onExport: () -> Unit, onMore: () -> Unit, menuOpen: Boolean, onMenuClose: () -> Unit, onPreview: () -> Unit, onRename: () -> Unit, onCanvasSize: () -> Unit, onFontSettings: () -> Unit) {
     val tick = state.tick
     Row(
         Modifier.fillMaxWidth().height(48.dp).background(StudioColors.Panel).padding(horizontal = 6.dp),
@@ -1097,6 +1144,7 @@ private fun TopBar(state: EditorState, onBack: () -> Unit, onSave: () -> Unit, o
                 DropdownMenuItem(text = { Text(tr("Rename project", "تغییر نام پروژه"), color = StudioColors.TextPrimary) }, onClick = { onMenuClose(); onRename() })
                 DropdownMenuItem(text = { Text(tr("Fit to screen", "جای‌دهی در صفحه"), color = StudioColors.TextPrimary) }, onClick = { onMenuClose(); state.fit(state.fitSize.x, state.fitSize.y) })
                 DropdownMenuItem(text = { Text(tr("Canvas & workspace…", "تنظیمات بوم و محیط…"), color = StudioColors.TextPrimary) }, onClick = { state.confirmToolSettings(); state.toolSettingsOpen = false; onMenuClose(); onCanvasSize() })
+                DropdownMenuItem(text = { Text(tr("App font & text size…", "فونت و اندازه نوشته‌های برنامه…"), color = StudioColors.TextPrimary) }, onClick = { onMenuClose(); onFontSettings() })
             }
         }
     }
