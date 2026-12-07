@@ -352,7 +352,8 @@ internal object AlightMotionXmlImporter {
         "hard-light", "hardlight" -> 8
         "soft-light", "softlight" -> 9
         "difference" -> 10
-        "exclusion" -> 11
+        // Alight Motion calls the Exclusion blend mode "exclude"; Compose/Lottie call it "exclusion".
+        "exclude", "exclusion" -> 11
         "hue" -> 12
         "saturation" -> 13
         "color" -> 14
@@ -443,7 +444,10 @@ internal object AlightMotionXmlImporter {
     }
 
     private fun makeText(e: Element, index: Int, label: String, ip: Double, op: Double, ks: JsonObj, fonts: MutableMap<String, JsonObj>): JsonObj {
-        val content = e.descendants(includeSelf = true).firstOrNull { it.localTag() in setOf("content", "string", "value") }?.textContent?.trim().orEmpty().ifBlank { e.textContent?.trim().orEmpty() }
+        val contentElement = e.descendants(includeSelf = true).firstOrNull { it.localTag() in setOf("content", "string", "value") }
+        // Preserve intentional spaces in text nodes (for example, "Friday ").
+        // Only trim wrapper text when the XML has no explicit content element.
+        val content = contentElement?.textContent.orEmpty().ifEmpty { e.textContent?.trim().orEmpty() }
         val size = e.doubleAttr("size", e.doubleAttr("fontSize", 48.0)).coerceIn(1.0, 512.0)
         val spec = e.getAttribute("font")
         val family = Regex("name=([^&]+)").find(spec)?.groupValues?.get(1)?.replace('+', ' ') ?: "Roboto"
