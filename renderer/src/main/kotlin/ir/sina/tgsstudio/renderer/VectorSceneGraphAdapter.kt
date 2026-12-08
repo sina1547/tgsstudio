@@ -179,8 +179,13 @@ object VectorSceneGraphAdapter {
             }
             val warnings = buildList {
                 if (layer.imageData != null || layer.videoPath != null) add("Media is retained in the source document; SVG projection does not embed raster/video payloads.")
+                if (raw?.arr("ef")?.items?.isNotEmpty() == true || raw?.string("_amXml")?.contains("<effect") == true) {
+                    add("Effect definitions are retained in source data but are not evaluated by the vector SVG projection.")
+                }
+                if (raw?.has("tm") == true) add("Time-remap data is retained in source attributes; the current-frame projection does not evaluate it.")
+                if (raw?.bool("ao") == true) add("Auto-orient is retained in source attributes; the current-frame projection does not evaluate it.")
                 if (kind == VectorNodeKind.AUDIO) add("Audio metadata is retained in the source document; audio has no SVG geometry.")
-                if (masks.isNotEmpty()) add("Mask geometry is retained in the graph; native renderer remains authoritative for masking.")
+                if (masks.isNotEmpty()) add("Vector mask geometry is projected to SVG; native renderer remains authoritative for final compositing.")
                 if (matte != null) add("Track matte relationship is retained; native compositing remains authoritative.")
             }
             return VectorSceneNode(

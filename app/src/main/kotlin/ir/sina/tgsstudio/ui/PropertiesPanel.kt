@@ -234,7 +234,7 @@ private fun BlendModeSection(state: EditorState, target: LayerTarget) {
     val modes = listOf(
         "Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten",
         "Color Dodge", "Color Burn", "Hard Light", "Soft Light",
-        "Difference", "Exclusion", "Hue", "Saturation", "Color", "Luminosity", "Add",
+        "Difference", "Exclude", "Hue", "Saturation", "Color", "Luminosity", "Add",
     )
     val active = state.session.layerBlendMode(target.layer).coerceIn(0, modes.lastIndex)
     var expanded by rememberSaveable(target.layer.scope, target.layer.index) { mutableStateOf(false) }

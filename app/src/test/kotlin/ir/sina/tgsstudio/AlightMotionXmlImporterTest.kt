@@ -718,6 +718,25 @@ class AlightMotionXmlImporterTest {
     }
 
 
+
+    @Test
+    fun importsExcludeAsBlendModeWithoutCreatingTrackMatte() {
+        val xml = """
+            <scene title="Exclude mode" width="128" height="128" fps="30" totalTime="1000">
+              <shape id="exclude" label="Exclude layer" blending="exclude" s=".rect" fillType="color">
+                <transform><location value="64,64,0"/></transform>
+                <fillColor value="#ffff0000"/><property name="size" value="20,20"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+        val imported = AlightMotionXmlImporter.parse(xml, "exclude")
+        val raw = imported.document.root.arr("layers")!!.items.filterIsInstance<JsonObj>().single()
+        assertEquals(11, raw.int("bm"))
+        assertTrue(raw.int("td") == null)
+        assertTrue(raw.int("tt") == null)
+        assertEquals(11, SceneBuilder(imported.document).build(0.0).layers.single().blendMode)
+    }
+
     @Test
     fun importsAlphaInvertedAndLumaTrackMatteModes() {
         val modes = listOf("mask" to 1, "mask-inverted" to 2, "luma" to 3, "luma-inverted" to 4, "matte" to 1)
