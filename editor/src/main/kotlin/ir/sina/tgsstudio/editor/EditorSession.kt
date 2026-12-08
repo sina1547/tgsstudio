@@ -190,7 +190,10 @@ class EditorSession(val doc: LottieDocument) {
         if (hit == null) { if (!additive) clearSelection(); return }
         val layerT = LayerTarget(hit.layer)
         val shapeT = if (hit.shapePath.isNotEmpty()) ShapeTarget(ShapeRef(hit.layer, hit.shapePath)) else null
-        val next: Target = if (shapeT != null && selection.any { it == layerT || (it is ShapeTarget && it.layer == hit.layer) }) shapeT else layerT
+        // Hit testing already returns the innermost editable group path. Select it on
+        // the first canvas tap; parent layers/groups remain independently selectable
+        // from the Layers panel instead of requiring a second tap on the same artwork.
+        val next: Target = shapeT ?: layerT
         if (additive) select(if (next in selection) selection - next else selection + next) else select(listOf(next))
     }
 
