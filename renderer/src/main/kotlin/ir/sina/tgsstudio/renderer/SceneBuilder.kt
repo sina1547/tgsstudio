@@ -90,6 +90,7 @@ class SceneBuilder(private val doc: LottieDocument) {
         val items = ArrayList<PaintItem>()
         val children = ArrayList<SceneLayer>()
         var imageData: String? = null
+        var imagePath: String? = null
         var imageWidth = 0
         var imageHeight = 0
         var videoPath: String? = null
