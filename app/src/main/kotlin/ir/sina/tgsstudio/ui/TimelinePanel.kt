@@ -265,8 +265,15 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
     val ppf = state.timelinePxPerFrame
     val rulerPx = 28f * density
     val rowPx = 42f * density
-    val selectedRef = state.session.selection.firstOrNull()?.layer?.takeIf { it.scope == null }
-    val selectedIndex = layerRows.indexOfFirst { it.ref == selectedRef }
+    val selectedTargetRef = state.session.selection.firstOrNull()?.layer
+    // Nested precomp layers are not composition-level clip rows. Still expose their
+    // transform tracks in the timeline by anchoring the property block after the
+    // visible composition rows instead of silently hiding all nested tracks.
+    val selectedIndex = when {
+        selectedTargetRef == null -> -1
+        selectedTargetRef.scope == null -> layerRows.indexOfFirst { it.ref == selectedTargetRef }
+        else -> layerRows.lastIndex
+    }
     // Show each animated property on its own full-height lane as soon as its layer is selected.
     // Keyframes are never compressed into the clip row: each diamond stays opposite its property.
     val hasInlineProperties = selectedIndex >= 0 && rows.isNotEmpty()
@@ -745,7 +752,22 @@ private fun TimelineCanvas(state: EditorState, rows: List<PropEntry>, scope: Str
             val top = rulerPx + i * rowPx
             drawLine(StudioColors.Divider, Offset(0f, top + rowPx), Offset(size.width, top + rowPx), 1f)
             val kfs = KeyframeOps.times(r.prop)
-            if (kfs.size >= 2) drawRoundBar(Offset(((kfs.first() - ip) * ppf).toFloat(), top + rowPx * 0.28f), Offset(((kfs.last() - ip) * ppf).toFloat(), top + rowPx * 0.72f), barColor(r.key))
+            if (kfs.size >= 2) {
+                drawRoundBar(
+                    Offset(((kfs.first() - ip) * ppf).toFloat(), top + rowPx * 0.28f),
+                    Offset(((kfs.last() - ip) * ppf).toFloat(), top + rowPx * 0.72f),
+                    barColor(r.key),
+                )
+            } else if (kfs.isEmpty()) {
+                // Static transform values are real editable tracks too. Show their
+                // active duration without fabricating a keyframe diamond.
+                val endX = ((doc.outPoint - ip).coerceAtLeast(0.0) * ppf).toFloat()
+                if (endX > 0f) drawRoundBar(
+                    Offset(0f, top + rowPx * 0.43f),
+                    Offset(endX, top + rowPx * 0.57f),
+                    barColor(r.key).copy(alpha = 0.22f),
+                )
+            }
             kfs.forEachIndexed { k, t ->
                 val sel = state.selectedKey == (i to k) || (i to k) in state.selectedKeys
                 drawDiamond(Offset(((t - ip) * ppf).toFloat(), top + rowPx / 2), (if (sel) 9f else 7f) * density, if (sel) Color.White else Color(0xFFDCE6FF), sel)

@@ -1,6 +1,10 @@
 package ir.sina.tgsstudio
 
+import ir.sina.tgsstudio.document.DocIndex
+import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.editor.AnimatedProps
+import ir.sina.tgsstudio.editor.LayerTarget
 import ir.sina.tgsstudio.document.json.JsonWriter
 import java.util.zip.GZIPInputStream
 import ir.sina.tgsstudio.renderer.SceneBuilder
@@ -51,6 +55,52 @@ class AlightMotionXmlImporterTest {
         assertNotNull(renderedText)
         assertEquals("Hello XML", renderedText!!.text)
         assertEquals(52.0, renderedText.fontSize, 0.001)
+    }
+
+
+    @Test
+    fun importsStaticAndAnimatedTransformPropertiesAsEditableTimelineTracks() {
+        val xml = """
+            <scene title="Transform tracks" width="512" height="512" fps="30" totalTime="2000">
+              <shape id="static" label="Static transform" s=".rect" fillType="color">
+                <transform>
+                  <location value="120,140,0"/>
+                  <pivot value="10,20,0"/>
+                  <scale value="1,1,1"/>
+                  <rotation value="15"/>
+                  <opacity value="0.75"/>
+                </transform>
+                <fillColor value="#ffff0000"/>
+                <property name="size" type="vec2" value="80,60"/>
+              </shape>
+              <shape id="animated" label="Animated transform" s=".rect" fillType="color">
+                <transform>
+                  <location><kf t="0" v="10,20,0"/><kf t="1" v="110,120,0"/></location>
+                  <scale><kf t="0" v="1,1,1"/><kf t="1" v="2,2,1"/></scale>
+                  <rotation><kf t="0" v="0"/><kf t="1" v="90"/></rotation>
+                  <opacity><kf t="0" v="1"/><kf t="1" v="0.5"/></opacity>
+                </transform>
+                <fillColor value="#ff00ff00"/>
+                <property name="size" type="vec2" value="80,60"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "fallback")
+        val index = DocIndex(imported.document)
+        val staticLayerIndex = imported.document.layers.indexOfFirst { it.name == "Static transform" }
+        val animatedLayerIndex = imported.document.layers.indexOfFirst { it.name == "Animated transform" }
+        assertTrue(staticLayerIndex >= 0)
+        assertTrue(animatedLayerIndex >= 0)
+
+        val staticTracks = AnimatedProps.of(index, LayerTarget(LayerRef(null, staticLayerIndex)))
+        val animatedTracks = AnimatedProps.of(index, LayerTarget(LayerRef(null, animatedLayerIndex)))
+        for (key in listOf("a", "p", "s", "r", "o")) {
+            assertTrue("Static transform track '$key' missing", staticTracks.any { it.key == key })
+            assertTrue("Animated transform track '$key' missing", animatedTracks.any { it.key == key })
+        }
+        assertTrue("Static position must remain a non-keyframed editable property", staticTracks.first { it.key == "p" }.let { !it.isAnimated })
+        assertTrue("Animated position must retain its two keyframes", animatedTracks.first { it.key == "p" }.let { it.isAnimated && it.prop.arr("k")!!.items.size == 2 })
     }
 
     @Test
