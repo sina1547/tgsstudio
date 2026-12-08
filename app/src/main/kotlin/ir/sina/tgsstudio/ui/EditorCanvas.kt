@@ -40,6 +40,7 @@ import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import ir.sina.tgsstudio.editor.Box
 import ir.sina.tgsstudio.editor.PathOps
 import ir.sina.tgsstudio.editor.Targets
@@ -76,6 +77,7 @@ private fun checkerTile(): ImageBitmap {
 
 @Composable
 fun EditorCanvas(state: EditorState, modifier: Modifier = Modifier) {
+    val contentResolver = LocalContext.current.contentResolver
     val density = LocalDensity.current.density
     val tile = remember { checkerTile() }
     val checker = remember(tile) { ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated)) }
@@ -95,7 +97,7 @@ fun EditorCanvas(state: EditorState, modifier: Modifier = Modifier) {
         requiresLottieRendererForCanvasPreview(state.session.doc, scene.unsupported.isNotEmpty())
     val rendererResult: Result<LottieFrameRenderer?> = remember(
         state.session, state.session.history.revision, state.session.soloLayers,
-        useLottiePreview, docW, docH,
+        useLottiePreview, docW, docH, contentResolver,
     ) {
         if (useLottiePreview) runCatching {
             LottieFrameRenderer(
@@ -103,6 +105,7 @@ fun EditorCanvas(state: EditorState, modifier: Modifier = Modifier) {
                 docW.toInt().coerceAtLeast(1),
                 docH.toInt().coerceAtLeast(1),
                 state.session.soloLayers,
+                contentResolver,
             )
         } else Result.success(null)
     }
@@ -189,7 +192,7 @@ fun EditorCanvas(state: EditorState, modifier: Modifier = Modifier) {
                         dstOffset = IntOffset.Zero,
                         dstSize = IntSize(docW.toInt().coerceAtLeast(1), docH.toInt().coerceAtLeast(1)),
                     )
-                } else drawScene(scene)
+                } else drawScene(scene, contentResolver)
             }
             drawRect(Color(0x88FFFFFF), size = Size(docW, docH), style = Stroke(1f / state.viewScale))
         }
