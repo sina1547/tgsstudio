@@ -112,7 +112,7 @@ object TextRaster {
             typeface = Typeface.create(baseTypeface, style)
             letterSpacing = if (sizePx > 0f) tracking / sizePx else 0f
         }
-        val measuredWidth = text.split('\\n').maxOfOrNull { paint.measureText(it) } ?: 0f
+        val measuredWidth = text.split('\n').maxOfOrNull { paint.measureText(it) } ?: 0f
         val pad = 12
         val layoutWidth = (wrapWidth ?: ceil(measuredWidth).toInt()).coerceIn(8, 4096)
         val textAlignment = when (alignment) {
