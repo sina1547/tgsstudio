@@ -232,6 +232,10 @@ fun LayersPanel(
                             onClick = {
                                 val cur = state.session.selection
                                 state.act { select(if (state.multiSelect) (if (row.target in cur) cur - row.target else cur + row.target) else listOf(row.target)) }
+                                // A normal tap from the Layers tree must open the same inspector
+                                // as a canvas long-press. Selection stays shared with the session,
+                                // so Path rows feed Masks and multi-selected Layer rows feed Track Matte.
+                                state.openToolSettingsForSelection()
                             },
                             onLongClick = {
                                 state.multiSelect = false
