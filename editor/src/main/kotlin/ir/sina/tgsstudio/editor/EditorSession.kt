@@ -190,7 +190,10 @@ class EditorSession(val doc: LottieDocument) {
         if (hit == null) { if (!additive) clearSelection(); return }
         val layerT = LayerTarget(hit.layer)
         val shapeT = if (hit.shapePath.isNotEmpty()) ShapeTarget(ShapeRef(hit.layer, hit.shapePath)) else null
-        val next: Target = if (shapeT != null && selection.any { it == layerT || (it is ShapeTarget && it.layer == hit.layer) }) shapeT else layerT
+        // Hit testing already returns the innermost editable group path. Select it on
+        // the first canvas tap; parent layers/groups remain independently selectable
+        // from the Layers panel instead of requiring a second tap on the same artwork.
+        val next: Target = shapeT ?: layerT
         if (additive) select(if (next in selection) selection - next else selection + next) else select(listOf(next))
     }
 
@@ -208,13 +211,22 @@ class EditorSession(val doc: LottieDocument) {
                         // Null/group rows have no pixels of their own; outline the rendered bounds
                         // of all descendants so selecting a subgroup is visible on the canvas.
                         val rootId = index.layerRaw(target.layer)?.int("ind") ?: continue
-                        for ((arrayIndex, layer) in doc.layers.withIndex()) {
+                        // Parent-linked layers live inside a composition scope. Resolve descendants
+                        // in the selected layer's own composition (root or nested precomp), not only
+                        // in the root document; otherwise empty/null parents in nested groups have
+                        // no selection outline even though their children render on the canvas.
+                        val scopeLayers = if (target.layer.scope == null) {
+                            doc.layers
+                        } else {
+                            doc.precomps.firstOrNull { it.id == target.layer.scope }?.layers.orEmpty()
+                        }
+                        for ((arrayIndex, layer) in scopeLayers.withIndex()) {
                             var parentId = layer.parentIndex
-                            var depth = 0
+                            val visitedParents = HashSet<Int>()
                             var descendant = false
-                            while (parentId != null && depth++ < 32) {
+                            while (parentId != null && visitedParents.add(parentId)) {
                                 if (parentId == rootId) { descendant = true; break }
-                                parentId = doc.layers.firstOrNull { it.index == parentId }?.parentIndex
+                                parentId = scopeLayers.firstOrNull { it.index == parentId }?.parentIndex
                             }
                             if (descendant) include(Hit.bounds(sc, LayerRef(target.layer.scope, arrayIndex)))
                         }
