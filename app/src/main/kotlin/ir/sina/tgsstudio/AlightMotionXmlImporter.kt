@@ -156,12 +156,15 @@ internal object AlightMotionXmlImporter {
                 child.getAttribute("id").takeIf { it.isNotBlank() }?.let { it to (childIndex + 1) }
             }.toMap()
             var pendingMatteType: Int? = null
+            var pendingMatteSource: JsonObj? = null
             children.forEachIndexed { index, element ->
                 // A matte only targets its immediately following XML sibling. Consume the
                 // pending relation before attempting to import this element so a skipped or
                 // unsupported sibling cannot silently retarget the matte to a later layer.
                 val matteForThisElement = pendingMatteType
+                val sourceForThisElement = pendingMatteSource
                 pendingMatteType = null
+                pendingMatteSource = null
                 val tag = element.localTag()
                 val startMs = element.doubleAttr("startTime", element.doubleAttr("start", 0.0)).coerceAtLeast(0.0)
                 val start = startMs * fps / 1000.0
@@ -214,6 +217,9 @@ internal object AlightMotionXmlImporter {
                     else -> null
                 }
                 if (layer == null) {
+                    // If the immediate sibling cannot be imported, the source is no longer
+                    // a valid track-matte source. Restore it as an ordinary visible layer.
+                    sourceForThisElement?.remove("td")
                     if (tag !in setOf("embedscene")) skipped++
                 } else {
                     // The preceding AM sibling in document order is above this one. After the
@@ -235,6 +241,7 @@ internal object AlightMotionXmlImporter {
                     if (matteType != null) {
                         layer.putInt("td", 1)
                         pendingMatteType = matteType
+                        pendingMatteSource = layer
                     } else {
                         // "exclude" remains the Exclusion blend mode (11); it is distinct from
                         // inverted-alpha matte type and must remain a regular blend mode.
