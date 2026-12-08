@@ -157,6 +157,11 @@ internal object AlightMotionXmlImporter {
             }.toMap()
             var pendingMatteType: Int? = null
             children.forEachIndexed { index, element ->
+                // A matte only targets its immediately following XML sibling. Consume the
+                // pending relation before attempting to import this element so a skipped or
+                // unsupported sibling cannot silently retarget the matte to a later layer.
+                val matteForThisElement = pendingMatteType
+                pendingMatteType = null
                 val tag = element.localTag()
                 val startMs = element.doubleAttr("startTime", element.doubleAttr("start", 0.0)).coerceAtLeast(0.0)
                 val start = startMs * fps / 1000.0
@@ -215,9 +220,8 @@ internal object AlightMotionXmlImporter {
                     // bottom-to-top -> top-to-bottom reversal, a mask layer is therefore the
                     // immediately preceding Lottie layer and the following imported layer is
                     // its target (Lottie's tt/td track-matte convention).
-                    pendingMatteType?.let { matteType ->
+                    matteForThisElement?.let { matteType ->
                         layer.putInt("tt", matteType)
-                        pendingMatteType = null
                     }
                     val blending = element.getAttribute("blending").trim().lowercase()
                     val matteType = when {
