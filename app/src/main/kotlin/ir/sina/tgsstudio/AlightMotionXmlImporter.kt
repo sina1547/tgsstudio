@@ -440,7 +440,7 @@ internal object AlightMotionXmlImporter {
                 ?.mapNotNull { it.getAttribute("t").toDoubleOrNull()?.takeIf(Double::isFinite) }
                 .orEmpty()
 
-        val knotProperties = knots.flatMap { knot -> listOf("p", "in", "out").mapNotNull(knot::child) }
+        val knotProperties = knots.flatMap { knot -> listOf("p", "in", "out").mapNotNull { name -> knot.child(name) } }
         val times = knotProperties.flatMap(::propertyTimes).toMutableSet().apply {
             // Evaluate the full local window, even when endpoint keys are omitted.
             add(0.0)
