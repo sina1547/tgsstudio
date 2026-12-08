@@ -106,7 +106,7 @@ internal suspend fun embedExternalImageAssets(context: Context, document: Lottie
                 "jpg", "jpeg" -> "image/jpeg"
                 else -> null
             })?.let { if (it == "image/jpg") "image/jpeg" else it }
-            require(mime in setOf("image/png", "image/jpeg", "image/webp")) { "Unsupported external image format: " + (mime ?: extension) }
+            require(mime != null && mime in setOf("image/png", "image/jpeg", "image/webp")) { "Unsupported external image format: " + (mime ?: extension) }
             asset.putString("p", "data:" + mime + ";base64," + Base64.encodeToString(bytes, Base64.NO_WRAP))
             asset.putInt("e", 1)
             asset.fields.remove("sinaImagePath")
