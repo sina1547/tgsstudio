@@ -24,8 +24,8 @@ android {
         minSdk = 24
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 170
-        versionName = "0.41.2"
+        versionCode = 171
+        versionName = "0.42.0"
     }
 
     signingConfigs {
@@ -68,6 +68,7 @@ dependencies {
     implementation("com.airbnb.android:lottie:6.6.7")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation(kotlin("test"))
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
 

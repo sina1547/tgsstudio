@@ -139,10 +139,15 @@ fun ToolWindowProperties(state: EditorState) {
 private fun MaskSection(state: EditorState, target: LayerTarget) {
     val masks = state.session.maskInversions(target.layer)
     val modes = state.session.maskModes(target.layer)
+    val enabledStates = state.session.maskEnabledStates(target.layer)
+    val opacities = state.session.maskOpacities(target.layer)
+    val feathers = state.session.maskFeathers(target.layer)
+    val expansions = state.session.maskExpansions(target.layer)
     val selectedPaths = state.session.selection.filterIsInstance<ShapeTarget>()
         .map { it.ref }.distinct()
     var expandedMask by remember { mutableStateOf<Int?>(null) }
     val modeOptions = listOf(
+        "n" to tr("None", "غیرفعال"),
         "a" to tr("Add", "افزودن"),
         "s" to tr("Subtract", "تفریق"),
         "i" to tr("Intersect", "اشتراک"),
@@ -187,6 +192,48 @@ private fun MaskSection(state: EditorState, target: LayerTarget) {
                         )
                         IconBtn(Ic.Trash, { state.act { removeMask(target.layer, index) } }, size = 34.dp, iconSize = 17.dp)
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(tr("Enabled", "فعال"), color = StudioColors.TextMuted, fontSize = 11.sp)
+                        Switch(
+                            checked = enabledStates.getOrElse(index) { true },
+                            onCheckedChange = { state.act { setMaskEnabled(target.layer, index, it) } },
+                            colors = SwitchDefaults.colors(checkedThumbColor = StudioColors.Accent),
+                        )
+                        Text(tr("Opacity", "شفافیت") + " " + (opacities.getOrElse(index) { 1.0 } * 100).toInt() + "%",
+                            color = StudioColors.TextMuted, fontSize = 11.sp)
+                    }
+                    Slider(
+                        value = opacities.getOrElse(index) { 1.0 }.toFloat(),
+                        onValueChange = { value -> state.act { setMaskOpacity(target.layer, index, value.toDouble()) } },
+                        valueRange = 0f..1f,
+                    )
+                    Text(tr("Feather X", "نرمی افقی") + ": " + feathers.getOrElse(index) { 0.0 to 0.0 }.first.toInt(),
+                        color = StudioColors.TextMuted, fontSize = 11.sp)
+                    Slider(
+                        value = feathers.getOrElse(index) { 0.0 to 0.0 }.first.toFloat().coerceIn(0f, 100f),
+                        onValueChange = { value ->
+                            val current = feathers.getOrElse(index) { 0.0 to 0.0 }
+                            state.act { setMaskFeather(target.layer, index, value.toDouble(), current.second) }
+                        },
+                        valueRange = 0f..100f,
+                    )
+                    Text(tr("Feather Y", "نرمی عمودی") + ": " + feathers.getOrElse(index) { 0.0 to 0.0 }.second.toInt(),
+                        color = StudioColors.TextMuted, fontSize = 11.sp)
+                    Slider(
+                        value = feathers.getOrElse(index) { 0.0 to 0.0 }.second.toFloat().coerceIn(0f, 100f),
+                        onValueChange = { value ->
+                            val current = feathers.getOrElse(index) { 0.0 to 0.0 }
+                            state.act { setMaskFeather(target.layer, index, current.first, value.toDouble()) }
+                        },
+                        valueRange = 0f..100f,
+                    )
+                    Text(tr("Expansion", "گسترش") + ": " + expansions.getOrElse(index) { 0.0 }.toInt(),
+                        color = StudioColors.TextMuted, fontSize = 11.sp)
+                    Slider(
+                        value = expansions.getOrElse(index) { 0.0 }.toFloat().coerceIn(-100f, 100f),
+                        onValueChange = { value -> state.act { setMaskExpansion(target.layer, index, value.toDouble()) } },
+                        valueRange = -100f..100f,
+                    )
                 }
             }
         }

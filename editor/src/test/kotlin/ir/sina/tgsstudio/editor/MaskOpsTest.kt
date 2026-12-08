@@ -32,6 +32,7 @@ class MaskOpsTest {
 
         assertEquals(true, session.setTrackMatte(target, source, 3))
         assertEquals(3, session.index.layerRaw(target)?.int("tt"))
+        assertEquals(1, session.index.layerRaw(target)?.int("sinaMatteSourceInd"))
         assertEquals(1, session.index.layerRaw(source)?.int("td"))
         session.undo()
         assertEquals(null, session.index.layerRaw(target)?.int("tt"))
@@ -93,4 +94,46 @@ class MaskOpsTest {
         session.undo()
         assertEquals(listOf(false, true), session.maskInversions(ref))
     }
+    @Test fun maskControlsPersistAndAreUndoable() {
+        val path = """{"ty":"sh","nm":"Mask path","ks":{"a":0,"k":{"c":true,"v":[[0,0],[100,0],[100,100],[0,100]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}"""
+        val doc = docOf("[${layerJson(1, "Masked", ks(), shapes = path)}]")
+        val session = EditorSession(doc)
+        val ref = LayerRef(null, 0)
+        assertEquals(true, session.addMaskFromPath(ref, ir.sina.tgsstudio.document.ShapeRef(ref, listOf(0))))
+
+        session.setMaskOpacity(ref, 0, 0.4)
+        session.setMaskFeather(ref, 0, 8.0, 12.0)
+        session.setMaskExpansion(ref, 0, -3.0)
+        session.setMaskEnabled(ref, 0, false)
+        assertEquals(listOf(0.4), session.maskOpacities(ref))
+        assertEquals(listOf(8.0 to 12.0), session.maskFeathers(ref))
+        assertEquals(listOf(-3.0), session.maskExpansions(ref))
+        assertEquals(listOf(false), session.maskEnabledStates(ref))
+
+        session.undo()
+        assertEquals(listOf(true), session.maskEnabledStates(ref))
+        session.undo()
+        assertEquals(listOf(0.0), session.maskExpansions(ref))
+        session.undo()
+        assertEquals(listOf(0.0 to 0.0), session.maskFeathers(ref))
+        session.undo()
+        assertEquals(listOf(1.0), session.maskOpacities(ref))
+    }
+
+
+    @Test fun deletingMovedMatteSourceDoesNotClearUnrelatedAdjacentMatte() {
+        val source = layerJson(1, "Matte source", ks())
+        val target = layerJson(2, "Matte target", ks())
+        val unrelated = layerJson(3, "Unrelated target", ks(), extra = ""","tt":2""")
+        val session = EditorSession(docOf("[$source,$target,$unrelated]"))
+        assertEquals(true, session.setTrackMatte(LayerRef(null, 1), LayerRef(null, 0), 1))
+        LayerOps.reorder(session.index, LayerRef(null, 1), 2)
+        // The source is now followed by a different target with its own matte type.
+        LayerOps.delete(session.index, LayerRef(null, 0))
+        val remaining = session.doc.layers
+        assertEquals(null, remaining.single { it.name == "Matte target" }.raw.int("tt"))
+        assertEquals(2, remaining.single { it.name == "Unrelated target" }.raw.int("tt"))
+    }
+
+
 }

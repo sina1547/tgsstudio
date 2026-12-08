@@ -727,6 +727,7 @@ class AlightMotionXmlImporterTest {
         assertEquals(1, rawLayers[0].int("td"))
         assertEquals("Target", rawLayers[1].string("nm"))
         assertEquals(1, rawLayers[1].int("tt"))
+        assertEquals(rawLayers[0].int("ind"), rawLayers[1].int("sinaMatteSourceInd"))
 
         val rendered = SceneBuilder(imported.document).build(0.0)
         assertEquals(1, rendered.layers.size) // matte source is consumed by its target
@@ -786,4 +787,30 @@ class AlightMotionXmlImporterTest {
     fun rejectsXmlWithoutEditableLayers() {
         AlightMotionXmlImporter.parse("<svg/>".toByteArray(), "not a scene")
     }
+
+    @Test
+    fun skippedImmediateSiblingDoesNotStealOrRetargetTrackMatte() {
+        val xml = """
+            <scene title="Skipped matte target" width="128" height="128" fps="30" totalTime="1000">
+              <shape id="target" label="Later target" s=".rect" fillType="color">
+                <transform><location value="64,64,0"/></transform>
+                <fillColor value="#ffff0000"/><property name="size" value="80,80"/>
+              </shape>
+              <embedscene id="missing-precomp" label="Skipped sibling"/>
+              <shape id="matte" label="Matte source" blending="mask" s=".circle" fillType="color">
+                <transform><location value="64,64,0"/></transform>
+                <fillColor value="#ffffffff"/><property name="size" value="40,40"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "skipped matte sibling")
+        val rawLayers = imported.document.root.arr("layers")!!.items.filterIsInstance<JsonObj>()
+        assertTrue(rawLayers.single { it.string("nm") == "Matte source" }.int("td") == null)
+        assertTrue(rawLayers.single { it.string("nm") == "Later target" }.int("tt") == null)
+        val scene = SceneBuilder(imported.document).build(0.0)
+        assertEquals(setOf("Later target", "Matte source"), scene.layers.map { it.name }.toSet())
+        assertTrue(scene.layers.all { it.matte == null })
+    }
+
 }

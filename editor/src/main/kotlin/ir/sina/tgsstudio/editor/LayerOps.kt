@@ -26,8 +26,23 @@ object LayerOps {
         val arr = idx.layerArray(ref.scope) ?: return OpResult.Refused(OpResult.Reason.NOT_FOUND)
         val l = arr.items.getOrNull(ref.index) as? JsonObj ?: return OpResult.Refused(OpResult.Reason.NOT_FOUND)
         val ind = l.int("ind")
-        // a matte source takes its target's matte with it
-        if (l.int("td") == 1) (arr.items.getOrNull(ref.index + 1) as? JsonObj)?.let { it.remove("tt") }
+        // Disconnect only targets that explicitly reference this source. A moved matte
+        // source must never clear an unrelated layer's adjacent tt value.
+        if (ind != null && l.int("td") == 1) {
+            val explicitTargets = arr.items.filterIsInstance<JsonObj>()
+                .filter { it.int("sinaMatteSourceInd") == ind }
+            if (explicitTargets.isNotEmpty()) {
+                explicitTargets.forEach {
+                    it.remove("tt")
+                    it.remove("sinaMatteSourceInd")
+                }
+            } else {
+                val adjacentLegacyTarget = arr.items.getOrNull(ref.index + 1) as? JsonObj
+                if (adjacentLegacyTarget?.int("sinaMatteSourceInd") == null) {
+                    adjacentLegacyTarget?.remove("tt")
+                }
+            }
+        }
         arr.items.removeAt(ref.index)
         if (ind != null) arr.items.filterIsInstance<JsonObj>().forEach { if (it.int("parent") == ind) it.remove("parent") }
         return OpResult.Ok()
@@ -39,7 +54,7 @@ object LayerOps {
         val src = arr.items.getOrNull(ref.index) as? JsonObj ?: return OpResult.Refused(OpResult.Reason.NOT_FOUND)
         val copy = src.deepCopy() as JsonObj
         copy.putInt("ind", Creator.nextIndex(arr))
-        copy.remove("td"); copy.remove("tt")
+        copy.remove("td"); copy.remove("tt"); copy.remove("sinaMatteSourceInd")
         copy.putString("nm", (src.string("nm") ?: "Layer") + " copy")
         arr.items.add(ref.index, copy)
         return OpResult.Ok(LayerRef(ref.scope, ref.index))
@@ -63,10 +78,27 @@ object LayerOps {
                 else if (oldParent !in existingIds) copy.remove("parent")
             }
             // Matte relationships are only safe when both adjacent partner layers are in this copied block.
-            val hasPreviousMatte = offset > 0 && source[offset - 1].int("td") == 1
-            val hasNextMatte = offset + 1 < source.size && source[offset + 1].int("tt") != null
+            val originalMatteSourceId = copy.int("sinaMatteSourceInd")
+            if (originalMatteSourceId != null) {
+                val mappedSourceId = idMap[originalMatteSourceId]
+                if (mappedSourceId != null) copy.putInt("sinaMatteSourceInd", mappedSourceId)
+                else if (originalMatteSourceId !in existingIds) {
+                    copy.remove("sinaMatteSourceInd")
+                    copy.remove("tt")
+                }
+            }
+            val copiedLayerId = original.int("ind")
+            val hasNextMatte = offset + 1 < source.size && (
+                source[offset + 1].int("tt") != null ||
+                    (copiedLayerId != null && source.any { it.int("sinaMatteSourceInd") == copiedLayerId })
+                )
+            val hasPreviousMatte = copy.int("sinaMatteSourceInd") != null ||
+                (offset > 0 && source[offset - 1].int("td") == 1)
             if (copy.int("td") == 1 && !hasNextMatte) copy.remove("td")
-            if (copy.int("tt") != null && !hasPreviousMatte) copy.remove("tt")
+            if (copy.int("tt") != null && !hasPreviousMatte) {
+                copy.remove("tt")
+                copy.remove("sinaMatteSourceInd")
+            }
             copy
         }
         copies.forEachIndexed { offset, copy -> arr.items.add(insertAt + offset, copy) }

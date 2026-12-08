@@ -598,8 +598,10 @@ class EditorSession(val doc: LottieDocument) {
             val layers = index.layerArray(target.scope) ?: return@edit
             val targetRaw = layers.items.getOrNull(target.index) as? JsonObj ?: return@edit
             val sourceRaw = layers.items.getOrNull(source.index) as? JsonObj ?: return@edit
+            val sourceId = sourceRaw.int("ind") ?: return@edit
             sourceRaw.putInt("td", 1)
             targetRaw.putInt("tt", type)
+            targetRaw.putInt("sinaMatteSourceInd", sourceId)
             applied = true
         }
         return applied
@@ -611,8 +613,16 @@ class EditorSession(val doc: LottieDocument) {
             val layers = index.layerArray(target.scope) ?: return@edit
             val raw = layers.items.getOrNull(target.index) as? JsonObj ?: return@edit
             if ((raw.int("tt") ?: 0) != 0) {
+                val sourceId = raw.int("sinaMatteSourceInd")
                 raw.remove("tt")
-                (layers.items.getOrNull(target.index - 1) as? JsonObj)?.remove("td")
+                raw.remove("sinaMatteSourceInd")
+                val source = sourceId?.let { id ->
+                    layers.items.filterIsInstance<JsonObj>().firstOrNull { it.int("ind") == id }
+                } ?: layers.items.getOrNull(target.index - 1) as? JsonObj
+                val stillReferenced = sourceId != null && layers.items.filterIsInstance<JsonObj>().any {
+                    it.int("tt")?.let { type -> type in 1..4 } == true && it.int("sinaMatteSourceInd") == sourceId
+                }
+                if (!stillReferenced) source?.remove("td")
                 cleared = true
             }
         }
@@ -765,8 +775,27 @@ class EditorSession(val doc: LottieDocument) {
     fun maskModes(ref: LayerRef): List<String> =
         index.layerRaw(ref)?.arr("masksProperties")?.items?.filterIsInstance<JsonObj>()?.map { it.string("mode") ?: "a" }.orEmpty()
 
+    fun maskEnabledStates(ref: LayerRef): List<Boolean> =
+        index.layerRaw(ref)?.arr("masksProperties")?.items?.filterIsInstance<JsonObj>()
+            ?.map { (it.string("mode") ?: "a") != "n" && it.bool("sinaEnabled") != false }.orEmpty()
+
+    fun maskOpacities(ref: LayerRef): List<Double> =
+        index.layerRaw(ref)?.arr("masksProperties")?.items?.filterIsInstance<JsonObj>()
+            ?.map { (PropEval.number(it.obj("o"), frame, 100.0) / 100.0).coerceIn(0.0, 1.0) }.orEmpty()
+
+    fun maskFeathers(ref: LayerRef): List<Pair<Double, Double>> =
+        index.layerRaw(ref)?.arr("masksProperties")?.items?.filterIsInstance<JsonObj>()?.map {
+            val values = PropEval.values(it.obj("f"), frame)
+            val x = values?.getOrNull(0)?.coerceIn(0.0, 4096.0) ?: 0.0
+            x to (values?.getOrNull(1)?.coerceIn(0.0, 4096.0) ?: x)
+        }.orEmpty()
+
+    fun maskExpansions(ref: LayerRef): List<Double> =
+        index.layerRaw(ref)?.arr("masksProperties")?.items?.filterIsInstance<JsonObj>()
+            ?.map { PropEval.number(it.obj("x"), frame, 0.0).coerceIn(-4096.0, 4096.0) }.orEmpty()
+
     fun setMaskMode(ref: LayerRef, maskIndex: Int, mode: String) = edit("Mask mode") {
-        if (mode !in setOf("a", "s", "i", "f")) return@edit
+        if (mode !in setOf("n", "a", "s", "i", "f")) return@edit
         val mask = index.layerRaw(ref)?.arr("masksProperties")?.items?.getOrNull(maskIndex) as? JsonObj ?: return@edit
         mask.putString("mode", mode)
     }
@@ -774,6 +803,26 @@ class EditorSession(val doc: LottieDocument) {
     fun setMaskInverted(ref: LayerRef, maskIndex: Int, inverted: Boolean) = edit("Invert mask") {
         val mask = index.layerRaw(ref)?.arr("masksProperties")?.items?.getOrNull(maskIndex) as? JsonObj ?: return@edit
         mask.putBool("inv", inverted)
+    }
+
+    fun setMaskEnabled(ref: LayerRef, maskIndex: Int, enabled: Boolean) = edit("Mask enabled") {
+        val mask = index.layerRaw(ref)?.arr("masksProperties")?.items?.getOrNull(maskIndex) as? JsonObj ?: return@edit
+        mask.putBool("sinaEnabled", enabled)
+    }
+
+    fun setMaskOpacity(ref: LayerRef, maskIndex: Int, opacity: Double) = edit("Mask opacity") {
+        val mask = index.layerRaw(ref)?.arr("masksProperties")?.items?.getOrNull(maskIndex) as? JsonObj ?: return@edit
+        mask["o"] = staticProp(opacity.coerceIn(0.0, 1.0) * 100.0)
+    }
+
+    fun setMaskFeather(ref: LayerRef, maskIndex: Int, x: Double, y: Double) = edit("Mask feather") {
+        val mask = index.layerRaw(ref)?.arr("masksProperties")?.items?.getOrNull(maskIndex) as? JsonObj ?: return@edit
+        mask["f"] = staticProp(x.coerceIn(0.0, 4096.0), y.coerceIn(0.0, 4096.0))
+    }
+
+    fun setMaskExpansion(ref: LayerRef, maskIndex: Int, expansion: Double) = edit("Mask expansion") {
+        val mask = index.layerRaw(ref)?.arr("masksProperties")?.items?.getOrNull(maskIndex) as? JsonObj ?: return@edit
+        mask["x"] = staticProp(expansion.coerceIn(-4096.0, 4096.0))
     }
 
     fun removeMask(ref: LayerRef, maskIndex: Int) = edit("Remove mask") {

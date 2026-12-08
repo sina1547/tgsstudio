@@ -31,7 +31,16 @@ class PaintItem(
     val shapePath: List<Int> = emptyList(),
 )
 
-class SceneMask(val contours: List<Contour>, val inverted: Boolean, val mode: String = "a")
+class SceneMask(
+    val contours: List<Contour>,
+    val inverted: Boolean,
+    val mode: String = "a",
+    val opacity: Double = 1.0,
+    val featherX: Double = 0.0,
+    val featherY: Double = 0.0,
+    val expansion: Double = 0.0,
+    val enabled: Boolean = true,
+)
 
 /** [inverted] flips an alpha matte (Lottie tt = 2). */
 class Matte(val inverted: Boolean, val layer: SceneLayer, val luma: Boolean = false)
