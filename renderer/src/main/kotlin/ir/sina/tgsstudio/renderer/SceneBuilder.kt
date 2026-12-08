@@ -73,7 +73,7 @@ class SceneBuilder(private val doc: LottieDocument) {
                         } else unsupported += "unknown matte type"
                     }
                 }
-                out += if (matte != null) SceneLayer(built.ref, built.name, built.matrix, built.opacity, built.items, built.children, built.masks, matte, built.blendMode, built.imageData, built.imageWidth, built.imageHeight, built.videoPath, built.videoTimeUs, built.text) else built
+                out += if (matte != null) SceneLayer(built.ref, built.name, built.matrix, built.opacity, built.items, built.children, built.masks, matte, built.blendMode, built.imageData, built.imageWidth, built.imageHeight, built.videoPath, built.videoTimeUs, built.text, built.imagePath) else built
             } catch (e: RuntimeException) {
                 unsupported += "malformed layer \"${l.name}\""
             }
@@ -111,6 +111,7 @@ class SceneBuilder(private val doc: LottieDocument) {
             LayerType.IMAGE -> {
                 val asset = doc.root.arr("assets")?.items?.filterIsInstance<JsonObj>()?.firstOrNull { it.string("id") == l.refId }
                 imageData = asset?.string("p")?.takeIf { it.startsWith("data:image/") && it.contains(";base64,") }
+                imagePath = asset?.string("sinaImagePath")?.takeIf { it.isNotBlank() }
                 imageWidth = asset?.int("w") ?: l.raw.int("sw") ?: 0
                 imageHeight = asset?.int("h") ?: l.raw.int("sh") ?: 0
                 videoPath = asset?.string("sinaVideoPath")?.takeIf { it.isNotBlank() }
@@ -121,7 +122,7 @@ class SceneBuilder(private val doc: LottieDocument) {
                     val elapsedUs = (((frame - l.startTime - sourceOffset).coerceAtLeast(0.0) / doc.frameRate.coerceAtLeast(1.0)) / speed * 1_000_000.0).toLong()
                     videoTimeUs = sourceStartUs + elapsedUs
                 }
-                if (imageData == null && videoPath == null) unsupported += "image asset ${l.refId ?: "(missing)"}"
+                if (imageData == null && imagePath == null && videoPath == null) unsupported += "image asset ${l.refId ?: "(missing)"}"
             }
             LayerType.AUDIO -> Unit
             LayerType.TEXT -> {
@@ -130,7 +131,7 @@ class SceneBuilder(private val doc: LottieDocument) {
             }
             else -> unsupported += "layer type ${l.typeCode}"
         }
-        return SceneLayer(ref, l.name, matrix, opacity, items, children, masksOf(l, frame), null, (l.raw.int("sinaBlend") ?: l.raw.int("bm") ?: 0).coerceIn(0, 16), imageData, imageWidth, imageHeight, videoPath, videoTimeUs, text)
+        return SceneLayer(ref, l.name, matrix, opacity, items, children, masksOf(l, frame), null, (l.raw.int("sinaBlend") ?: l.raw.int("bm") ?: 0).coerceIn(0, 16), imageData, imageWidth, imageHeight, videoPath, videoTimeUs, text, imagePath)
     }
 
     private fun textContent(layer: Layer): SceneText? {

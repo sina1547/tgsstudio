@@ -121,6 +121,7 @@ internal object AlightMotionXmlImporter {
                 "p" to str(source), "e" to num(if (embeddedImage) 1 else 0),
             )
             if (isVideo && source.isNotBlank()) asset.putString("sinaVideoPath", source)
+            else if (!embeddedImage && source.isNotBlank()) asset.putString("sinaImagePath", source)
             assets.items += asset
             if (!embeddedImage) media++
             return baseLayer(index, 2, label, start, end, transform).also { layer ->

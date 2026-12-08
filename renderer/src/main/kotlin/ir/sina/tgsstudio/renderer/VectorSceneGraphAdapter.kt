@@ -178,7 +178,7 @@ object VectorSceneGraphAdapter {
                 }
             }
             val warnings = buildList {
-                if (layer.imageData != null || layer.videoPath != null) add("Media is retained in the source document; SVG projection does not embed raster/video payloads.")
+                if (layer.imageData != null || layer.imagePath != null || layer.videoPath != null) add("Media is retained in the source document; SVG projection does not embed raster/video payloads.")
                 if (raw?.arr("ef")?.items?.isNotEmpty() == true || raw?.string("_amXml")?.contains("<effect") == true) {
                     add("Effect definitions are retained in source data but are not evaluated by the vector SVG projection.")
                 }

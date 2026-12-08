@@ -71,6 +71,8 @@ class SceneLayer(
     val videoTimeUs: Long = 0L,
     /** Live text remains text; it is not destructively converted to a path. */
     val text: SceneText? = null,
+    /** External still-image path retained from an Alight Motion media asset. */
+    val imagePath: String? = null,
 )
 
 class Scene(val width: Int, val height: Int, val layers: List<SceneLayer>, val unsupported: Set<String>)
@@ -84,6 +86,7 @@ fun Scene.hasDrawableContent(): Boolean {
     fun SceneLayer.hasContent(): Boolean =
         items.isNotEmpty() ||
             imageData != null ||
+            imagePath != null ||
             videoPath != null ||
             text != null ||
             children.any { it.hasContent() } ||

@@ -129,6 +129,19 @@ private object EmbeddedImageCache {
     }
 }
 
+private object ExternalImageCache {
+    private val cache = LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(8)
+    fun get(path: String): androidx.compose.ui.graphics.ImageBitmap? {
+        cache.get(path)?.let { return it }
+        val filePath = path.removePrefix("file://")
+        val file = java.io.File(filePath)
+        if (!file.isFile) return null
+        val image = runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull() ?: return null
+        cache.put(path, image)
+        return image
+    }
+}
+
 private object VideoFrameCache {
     private val lock = Any()
     private val frames = LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(6)
@@ -156,8 +169,15 @@ private fun DrawScope.drawLayerBody(l: SceneLayer) {
     withTransform({ transform(l.matrix.toMatrix()) }) {
         val body: DrawScope.() -> Unit = {
             val mediaFrame = l.videoPath?.let { VideoFrameCache.get(it, l.videoTimeUs) }
-            val image = mediaFrame ?: l.imageData?.let { EmbeddedImageCache.get(it) }
-            if (image != null) drawImage(image, dstOffset = IntOffset.Zero, dstSize = IntSize(l.imageWidth.coerceAtLeast(1), l.imageHeight.coerceAtLeast(1)))
+            val image = mediaFrame ?: l.imageData?.let { EmbeddedImageCache.get(it) } ?: l.imagePath?.let { ExternalImageCache.get(it) }
+            if (image != null) drawImage(
+                image,
+                dstOffset = IntOffset.Zero,
+                dstSize = IntSize(
+                    l.imageWidth.takeIf { it > 0 } ?: image.width,
+                    l.imageHeight.takeIf { it > 0 } ?: image.height,
+                ),
+            )
             l.text?.let { drawTextLayer(it) }
             for (item in l.items) drawItem(item)
             for (child in l.children) drawSceneLayer(child)
