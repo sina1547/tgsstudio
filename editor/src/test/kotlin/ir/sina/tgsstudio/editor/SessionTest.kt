@@ -70,12 +70,12 @@ class SessionTest {
         assertEquals(0, s.doc.layers.size); assertTrue(s.selection.isEmpty(), "selection must not point at removed layers")
     }
 
-    @Test fun tapSelectsLayerThenDrillsIntoShape() {
+    @Test fun tapSelectsEditableShapeOnFirstTapAndSupportsAdditiveSelection() {
         val s = session()
         s.addEllipse(150.0, 150.0, 80.0, 80.0); s.addRect(350.0, 350.0, 100.0, 100.0)
         s.clearSelection()
         s.tap(150.0, 150.0, 4.0, additive = false)
-        assertEquals(LayerTarget(LayerRef(null, 1)), s.selection.single())
+        assertEquals(ShapeTarget(ShapeRef(LayerRef(null, 1), listOf(0))), s.selection.single())
         s.tap(150.0, 150.0, 4.0, additive = false)
         assertEquals(ShapeTarget(ShapeRef(LayerRef(null, 1), listOf(0))), s.selection.single())
         s.tap(350.0, 350.0, 4.0, additive = true); assertEquals(2, s.selection.size)
