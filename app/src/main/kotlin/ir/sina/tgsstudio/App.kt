@@ -1,6 +1,8 @@
 package ir.sina.tgsstudio
 
 import android.content.Context
+import android.graphics.BitmapFactory
+import android.util.Base64
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -12,7 +14,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
 import androidx.compose.ui.platform.LocalContext
 import ir.sina.tgsstudio.data.AppPrefs
 import ir.sina.tgsstudio.data.ProjectInfo
@@ -20,6 +28,7 @@ import ir.sina.tgsstudio.data.ProjectStore
 import ir.sina.tgsstudio.document.DocumentException
 import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.editor.Creator
 import ir.sina.tgsstudio.editor.EditorSession
 import ir.sina.tgsstudio.export.Exporter
@@ -46,11 +55,71 @@ private fun retainExternalImageUriPermissions(context: Context, document: Lottie
     }
 }
 
+/**
+ * Makes external still-image assets self-contained for portable Lottie/TGS export.
+ * The editor's source document is never mutated. Missing or inaccessible media fails
+ * the export explicitly instead of producing a package that silently drops its images.
+ */
+internal suspend fun embedExternalImageAssets(context: Context, document: LottieDocument): LottieDocument =
+    withContext(Dispatchers.IO) {
+        val root = document.root.deepCopy() as JsonObj
+        val assets = root.arr("assets")?.items?.filterIsInstance<JsonObj>().orEmpty()
+        var totalBytes = 0L
+        for (asset in assets) {
+            val embedded = asset.string("p").orEmpty()
+            if (embedded.startsWith("data:image/") && embedded.contains(";base64,")) continue
+            val source = asset.string("sinaImagePath")?.takeIf { it.isNotBlank() }
+                ?: embedded.takeIf { it.startsWith("content://") || it.startsWith("file://") || it.startsWith("/") }
+                ?: continue
+            val bytes = runCatching {
+                val input = if (source.startsWith("content://", ignoreCase = true)) {
+                    context.contentResolver.openInputStream(Uri.parse(source))
+                } else {
+                    File(source.removePrefix("file://")).inputStream()
+                } ?: error("External image source is unavailable.")
+                input.use { stream ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(64 * 1024)
+                    var size = 0L
+                    while (true) {
+                        val count = stream.read(buffer)
+                        if (count < 0) break
+                        size += count
+                        require(size <= 32L * 1024L * 1024L) { "External image exceeds the 32 MB export limit." }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+            }.getOrElse { error ->
+                throw IllegalStateException("Could not package image asset " + asset.string("id").orEmpty() + ": " + (error.message ?: error.javaClass.simpleName), error)
+            }
+            totalBytes += bytes.size
+            require(totalBytes <= 64L * 1024L * 1024L) { "External images exceed the 64 MB total export budget." }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            require(bounds.outWidth > 0 && bounds.outHeight > 0) { "External image asset is not a valid raster image." }
+            val uri = if (source.startsWith("content://")) Uri.parse(source) else null
+            val extension = source.substringBefore('?').substringAfterLast('.', "").lowercase()
+            val mime = (uri?.let { runCatching { context.contentResolver.getType(it) }.getOrNull() } ?: when (extension) {
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                "jpg", "jpeg" -> "image/jpeg"
+                else -> null
+            })?.let { if (it == "image/jpg") "image/jpeg" else it }
+            require(mime in setOf("image/png", "image/jpeg", "image/webp")) { "Unsupported external image format: " + (mime ?: extension) }
+            asset.putString("p", "data:" + mime + ";base64," + Base64.encodeToString(bytes, Base64.NO_WRAP))
+            asset.putInt("e", 1)
+            asset.fields.remove("sinaImagePath")
+        }
+        LottieDocument(root)
+    }
+
 @Composable
 fun StudioApp(onThemeChange: (String) -> Unit, onAccentChange: (String) -> Unit) {
     val context = LocalContext.current
     val prefs = remember { AppPrefs(context) }
     val store = remember { ProjectStore(context) }
+    val exportScope = rememberCoroutineScope()
     var setting by remember { mutableStateOf(prefs.languageSetting) }
     val lang = remember(setting) { prefs.language() }
     var editor by remember { mutableStateOf<EditorState?>(null) }
@@ -149,19 +218,26 @@ fun StudioApp(onThemeChange: (String) -> Unit, onAccentChange: (String) -> Unit)
         pendingExport = null
         if (uri != null && pending != null) {
             val (project, format) = pending
-            val success = runCatching {
-                val bytes = when (format) {
-                    "project" -> store.exportProjectArchive(project.id)
-                    "tgs" -> Exporter.tgs(store.load(project.id))
-                    "json" -> Exporter.lottieJson(store.load(project.id)).toByteArray(Charsets.UTF_8)
-                    "svg" -> Exporter.svgFrame(store.load(project.id), 0.0).toByteArray(Charsets.UTF_8)
-                    "xml" -> AlightMotionXmlExporter.export(store.load(project.id))
-                    else -> error("Unsupported export format")
-                }
-                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("no output stream")
-            }.isSuccess
-            if (success) toast("خروجی ذخیره شد", "Export saved")
-            else toast("ذخیره خروجی ناموفق بود", "Export failed")
+            exportScope.launch {
+                val success = runCatching {
+                    val bytes = withContext(Dispatchers.IO) {
+                        val source = store.load(project.id)
+                        when (format) {
+                            "project" -> store.exportProjectArchive(project.id)
+                            "tgs" -> Exporter.tgs(embedExternalImageAssets(context, source))
+                            "json" -> Exporter.lottieJson(embedExternalImageAssets(context, source)).toByteArray(Charsets.UTF_8)
+                            "svg" -> Exporter.svgFrame(source, 0.0).toByteArray(Charsets.UTF_8)
+                            "xml" -> AlightMotionXmlExporter.export(source)
+                            else -> error("Unsupported export format")
+                        }
+                    }
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("no output stream")
+                    }
+                }.isSuccess
+                if (success) toast("خروجی ذخیره شد", "Export saved")
+                else toast("ذخیره خروجی ناموفق بود", "Export failed")
+            }
         }
     }
 
