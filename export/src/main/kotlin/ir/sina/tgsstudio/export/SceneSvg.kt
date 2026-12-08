@@ -16,10 +16,12 @@ object SceneSvg {
     fun toSvg(scene: Scene): String {
         val defs = StringBuilder()
         val body = StringBuilder()
+        val warnings = linkedSetOf<String>()
         var uid = 0
         fun num(v: Double): String = if (v == Math.rint(v) && Math.abs(v) < 1e9) v.toLong().toString() else String.format(Locale.ROOT, "%.3f", v).trimEnd('0').trimEnd('.')
         fun rgb(c: Rgba) = String.format(Locale.ROOT, "#%02x%02x%02x", (c.r.coerceIn(0.0, 1.0) * 255).toInt(), (c.g.coerceIn(0.0, 1.0) * 255).toInt(), (c.b.coerceIn(0.0, 1.0) * 255).toInt())
         fun matrix(m: Affine) = "matrix(${num(m.a)} ${num(m.b)} ${num(m.c)} ${num(m.d)} ${num(m.e)} ${num(m.f)})"
+        fun xml(value: String) = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
         fun pathData(cs: List<Contour>): String {
             val sb = StringBuilder()
             for (c in cs) {
@@ -60,18 +62,35 @@ object SceneSvg {
         }
         fun layer(l: SceneLayer) {
             val activeMasks = l.masks.filter { it.enabled && it.opacity > 0.0 }
-            val clip = if (activeMasks.isNotEmpty()) {
+            val clipSupported = activeMasks.all {
+                it.mode == "a" && !it.inverted && it.opacity >= 0.999 &&
+                    it.featherX == 0.0 && it.featherY == 0.0 && it.expansion == 0.0
+            } && l.matte == null
+            val clip = if (activeMasks.isNotEmpty() && clipSupported) {
                 val id = "c${uid++}"
-                defs.append("<clipPath id=\"$id\"><path d=\"${pathData(activeMasks.flatMap { it.contours })}\" transform=\"${matrix(l.matrix)}\"/></clipPath>")
+                val paths = activeMasks.joinToString("") { mask ->
+                    "<path d=\"${pathData(mask.contours)}\" transform=\"${matrix(l.matrix)}\"/>"
+                }
+                defs.append("<clipPath id=\"$id\">$paths</clipPath>")
                 " clip-path=\"url(#$id)\""
-            } else ""
+            } else {
+                if (activeMasks.isNotEmpty()) {
+                    warnings += "Layer '${l.name}': SVG export omitted masks whose mode, inversion, opacity, feather, or expansion cannot be represented faithfully."
+                }
+                ""
+            }
+            if (l.matte != null) warnings += "Layer '${l.name}': Track Matte is not represented in SVG output."
             body.append("<g${if (clip.isNotEmpty()) clip else ""}>\n<g transform=\"${matrix(l.matrix)}\"${if (l.opacity < 1.0) " opacity=\"${num(l.opacity)}\"" else ""}>\n")
             l.items.forEach(::item)
             l.children.forEach(::layer)
             body.append("</g>\n</g>\n")
         }
+        scene.unsupported.forEach { warnings += "Renderer: $it" }
         scene.layers.forEach(::layer)
+        val metadata = if (warnings.isNotEmpty()) {
+            "<metadata>${warnings.joinToString("\n") { xml(it) }}</metadata>\n"
+        } else ""
         return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${scene.width}\" height=\"${scene.height}\" viewBox=\"0 0 ${scene.width} ${scene.height}\">\n" +
-            (if (defs.isNotEmpty()) "<defs>$defs</defs>\n" else "") + body + "</svg>\n"
+            (if (defs.isNotEmpty()) "<defs>$defs</defs>\n" else "") + metadata + body + "</svg>\n"
     }
 }
