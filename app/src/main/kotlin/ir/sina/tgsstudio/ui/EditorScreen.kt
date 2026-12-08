@@ -244,6 +244,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
     var pendingSelectedLayer by remember { mutableStateOf<LayerRef?>(null) }
     var pendingImportParent by remember { mutableStateOf<ir.sina.tgsstudio.editor.Target?>(null) }
     var editingTextTarget by remember { mutableStateOf<ir.sina.tgsstudio.editor.ShapeTarget?>(null) }
+    var editingLiveTextLayer by remember { mutableStateOf<LayerTarget?>(null) }
     var pendingAnimationSettings by remember { mutableStateOf(AnimationExportSettings()) }
     var svgPathReplaceTarget by remember { mutableStateOf<ShapeRef?>(null) }
     var svgPathReplaceChoices by remember { mutableStateOf<List<SvgPathReplacementChoice>>(emptyList()) }
@@ -616,6 +617,9 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                                     pendingImportParent = target
                                     mediaPicker.launch(arrayOf("image/svg+xml", "image/svg", "application/xml", "text/xml"))
                                 },
+                                onEditLiveTextLayer = { target ->
+                                    editingLiveTextLayer = target
+                                },
                                 onConvertLiveTextLayer = { target ->
                                     val scene = SceneBuilder(state.session.doc).build(state.session.frame)
                                     fun findLayer(layers: List<SceneLayer>): SceneLayer? {
@@ -884,6 +888,9 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         },
         onDismiss = { showCanvasSize = false },
     )
+    editingLiveTextLayer?.let { target ->
+        LiveTextDialog(state, target) { editingLiveTextLayer = null }
+    }
     if (showText) TextDialog(
         state = state,
         onImportFont = { fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream")) },

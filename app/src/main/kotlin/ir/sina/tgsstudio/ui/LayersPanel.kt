@@ -178,6 +178,7 @@ fun LayersPanel(
     onImportSvgToTarget: (Target) -> Unit = {},
     onEditText: (ShapeTarget) -> Unit = {},
     onConvertLiveTextLayer: (LayerTarget) -> Unit = {},
+    onEditLiveTextLayer: (LayerTarget) -> Unit = {},
 ) {
     val tick = state.tick
     val expanded = remember { mutableStateListOf<String>() }
@@ -273,6 +274,7 @@ fun LayersPanel(
                             }
                             if (row.target is LayerTarget) {
                                 if (state.session.index.layerRaw(row.target.layer)?.int("ty") == 5) {
+                                    item(tr("Edit live text", "ویرایش متن زنده")) { onEditLiveTextLayer(row.target) }
                                     item(tr("Convert text to shapes", "تبدیل متن به شکل")) { onConvertLiveTextLayer(row.target) }
                                 }
                                 item(tr("Copy layer + sublayers", "کپی لایه و زیرلایه‌ها")) {
