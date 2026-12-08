@@ -70,6 +70,29 @@ class VectorSceneGraphAdapterTest {
     }
 
     @Test
+    fun animatedBezierPathKeyframesRemainInVectorSceneGraph() {
+        val root = JsonParser.parse(
+            """{"v":"5.7.4","fr":30,"ip":0,"op":30,"w":256,"h":256,
+              "layers":[{"ddd":0,"ind":1,"ty":4,"nm":"Animated path","ip":0,"op":30,"st":0,
+                "ks":{"a":{"a":0,"k":[0,0,0]},"p":{"a":0,"k":[128,128,0]},"s":{"a":0,"k":[100,100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                "shapes":[
+                  {"ty":"sh","nm":"Path","ks":{"a":1,"k":[
+                    {"t":0,"s":[{"c":false,"v":[[0,0],[100,0]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}],"e":[{"c":false,"v":[[50,0],[150,0]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}]},
+                    {"t":30,"s":[{"c":false,"v":[[50,0],[150,0]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}]}
+                  ]}},
+                  {"ty":"fl","nm":"Fill","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100},"r":1}
+                ]}]}"""
+        ) as JsonObj
+        val node = VectorSceneGraphAdapter.fromDocument(LottieDocument(root), 0.0).root.children.single()
+        assertEquals(1, node.pathTracks.size)
+        val track = node.pathTracks.single()
+        assertEquals(listOf(0.0, 30.0), track.keyframes.map { it.frame })
+        assertEquals(2, track.keyframes.size)
+        assertEquals(50.0, track.keyframes.last().contours.single().segments.first().x0, 0.001)
+        assertEquals("linear", track.keyframes.last().interpolation)
+    }
+
+    @Test
     fun liveTextTypographySurvivesSceneGraphProjectionAndSvgExport() {
         val root = JsonParser.parse(
             """{"v":"5.7.4","fr":30,"ip":0,"op":60,"w":512,"h":512,

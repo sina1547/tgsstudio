@@ -63,6 +63,10 @@ data class VectorPath(
     val matrix: Affine = Affine.IDENTITY,
 )
 
+data class VectorPathKeyframe(val frame: Double, val contours: List<Contour>, val interpolation: String = "linear")
+
+data class VectorPathTrack(val sourcePath: List<Int>, val keyframes: List<VectorPathKeyframe>)
+
 data class VectorMaskGeometry(val contours: List<Contour>, val inverted: Boolean, val mode: String)
 
 data class VectorSceneNode(
@@ -71,6 +75,8 @@ data class VectorSceneNode(
     val kind: VectorNodeKind,
     val transform: VectorTransform = VectorTransform(),
     val paths: List<VectorPath> = emptyList(),
+    /** Animated Bezier path source tracks, retained independently of the current-frame projection. */
+    val pathTracks: List<VectorPathTrack> = emptyList(),
     val children: List<VectorSceneNode> = emptyList(),
     val sourceXml: String? = null,
     val sourceAttributes: Map<String, String> = emptyMap(),

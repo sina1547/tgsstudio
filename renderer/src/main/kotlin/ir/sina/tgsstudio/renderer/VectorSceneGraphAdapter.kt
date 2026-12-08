@@ -101,6 +101,35 @@ object VectorSceneGraphAdapter {
             return out.mapValues { it.value.toList() }
         }
 
+        fun collectPathTracks(items: JsonArr?, prefix: List<Int> = emptyList()): List<VectorPathTrack> {
+            if (items == null) return emptyList()
+            val out = ArrayList<VectorPathTrack>()
+            items.items.forEachIndexed { indexInGroup, value ->
+                val item = value as? JsonObj ?: return@forEachIndexed
+                when (item.string("ty")) {
+                    "gr" -> out += collectPathTracks(item.arr("it"), prefix + indexInGroup)
+                    "sh" -> {
+                        val ks = item.obj("ks") ?: return@forEachIndexed
+                        val rawFrames = ks.arr("k")?.items?.filterIsInstance<JsonObj>()?.filter { it.has("t") }.orEmpty()
+                        if (rawFrames.isNotEmpty()) {
+                            val frames = rawFrames.mapNotNull { keyframe ->
+                                val time = keyframe.double("t") ?: return@mapNotNull null
+                                val path = PropEval.path(ks, time) ?: return@mapNotNull null
+                                val interpolation = when {
+                                    keyframe.bool("h") == true -> "hold"
+                                    keyframe.obj("o") != null && keyframe.obj("i") != null -> "bezier"
+                                    else -> "linear"
+                                }
+                                VectorPathKeyframe(time, listOf(path.toContour()), interpolation)
+                            }
+                            if (frames.isNotEmpty()) out += VectorPathTrack(prefix + indexInGroup, frames)
+                        }
+                    }
+                }
+            }
+            return out
+        }
+
         fun node(layer: SceneLayer): VectorSceneNode {
             val raw = index.layerRaw(layer.ref)
             val ks = raw?.obj("ks")
@@ -171,6 +200,7 @@ object VectorSceneGraphAdapter {
                     matrixOverride = layer.matrix,
                 ),
                 paths = paths,
+                pathTracks = collectPathTracks(raw?.arr("shapes")),
                 children = layer.children.map(::node),
                 sourceXml = raw?.string("_amXml"),
                 sourceAttributes = raw?.fields?.mapValues { (_, value) -> value.toString() }.orEmpty(),
