@@ -183,8 +183,8 @@ private fun naturalCompare(left: String, right: String): Int {
 fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: () -> Unit) {
     // Resolve localized status strings in the Composable scope; callbacks below are not Composable.
     val noEditableTextMessage = tr("The selected layer has no editable text content.", "این لایه متن قابل‌تبدیل ندارد.")
-    val conversionSuccessMessage = conversionSuccessMessage
-    val conversionFailedMessage = conversionFailedMessage
+    val conversionSuccessMessage = tr("Text converted to editable vector shapes. Undo is available.", "متن به شکل‌های برداری قابل‌ویرایش تبدیل شد. بازگشت در دسترس است.")
+    val conversionFailedMessage = tr("Text conversion failed; the original text layer was kept.", "تبدیل متن انجام نشد؛ لایهٔ متن اصلی حفظ شد.")
     val context = LocalContext.current
     val activity = remember(context) {
         generateSequence(context) { (it as? ContextWrapper)?.baseContext }
@@ -636,9 +636,9 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                                             convertLiveTextLayerToShapes(target.layer, paths, text.color)
                                         }
                                         state.message = if (converted) {
-                                            tr("Text converted to editable vector shapes. Undo is available.", "متن به شکل‌های برداری قابل‌ویرایش تبدیل شد. بازگشت در دسترس است.")
+                                            conversionSuccessMessage
                                         } else {
-                                            tr("Text conversion failed; the original text layer was kept.", "تبدیل متن انجام نشد؛ لایهٔ متن اصلی حفظ شد.")
+                                            conversionFailedMessage
                                         }
                                     }
                                 },
