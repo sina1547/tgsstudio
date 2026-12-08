@@ -296,6 +296,25 @@ private fun DrawScope.drawTextLayer(text: SceneText) {
         val native = canvas.nativeCanvas
         val save = native.save()
         native.translate(anchorOffset, 0f)
+        val stroke = text.strokeColor
+        if (stroke != null && text.strokeWidth > 0.0) {
+            paint.color = android.graphics.Color.argb(
+                (stroke.a * 255).toInt().coerceIn(0, 255),
+                (stroke.r * 255).toInt().coerceIn(0, 255),
+                (stroke.g * 255).toInt().coerceIn(0, 255),
+                (stroke.b * 255).toInt().coerceIn(0, 255),
+            )
+            paint.style = android.graphics.Paint.Style.STROKE
+            paint.strokeWidth = text.strokeWidth.toFloat()
+            layout.draw(native)
+        }
+        paint.color = android.graphics.Color.argb(
+            (text.color.a * 255).toInt().coerceIn(0, 255),
+            (text.color.r * 255).toInt().coerceIn(0, 255),
+            (text.color.g * 255).toInt().coerceIn(0, 255),
+            (text.color.b * 255).toInt().coerceIn(0, 255),
+        )
+        paint.style = android.graphics.Paint.Style.FILL
         layout.draw(native)
         native.restoreToCount(save)
     }
