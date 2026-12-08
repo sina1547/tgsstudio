@@ -504,6 +504,45 @@ class SessionTest {
     }
 
 
+    @Test
+    fun emptyLiveTextOutlineConversionKeepsOriginalLayerUnchanged() {
+        val s = session()
+        val layer = JsonParser.parse(
+            """{"ddd":0,"ind":1,"ty":5,"nm":"Live text","ip":0,"op":90,"st":0,
+              "ks":{"a":{"a":0,"k":[0,0,0]},"p":{"a":0,"k":[256,256,0]},"s":{"a":0,"k":[100,100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+              "t":{"d":{"k":[{"s":{"t":"سلام","f":"Roboto","s":120,"j":2,"lh":140,"fc":[1,1,1],"fa":1,"sz":[512,0]}}]}}}"""
+        ) as ir.sina.tgsstudio.document.json.JsonObj
+        s.edit("Add source live text") { s.doc.root.arr("layers")!!.items.add(layer) }
+        val ref = LayerRef(null, 0)
+        val before = s.index.layerRaw(ref)!!.toString()
+
+        assertFalse(s.convertLiveTextLayerToShapes(ref, emptyList(), Rgba(1.0, 1.0, 1.0, 1.0)))
+        assertEquals(5, s.index.layerRaw(ref)!!.int("ty"))
+        assertNotNull(s.index.layerRaw(ref)!!.obj("t"))
+        assertEquals(before, s.index.layerRaw(ref)!!.toString())
+    }
+
+    @Test
+    fun liveTextConversionRetainsMultipleGlyphContoursForCounters() {
+        val s = session()
+        val layer = JsonParser.parse(
+            """{"ddd":0,"ind":1,"ty":5,"nm":"Counter text","ip":0,"op":90,"st":0,
+              "ks":{"a":{"a":0,"k":[0,0,0]},"p":{"a":0,"k":[256,256,0]},"s":{"a":0,"k":[100,100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+              "t":{"d":{"k":[{"s":{"t":"O","f":"Roboto","s":120,"j":2,"lh":140,"fc":[1,1,1],"fa":1,"sz":[512,0]}}]}}}"""
+        ) as ir.sina.tgsstudio.document.json.JsonObj
+        s.edit("Add counter text") { s.doc.root.arr("layers")!!.items.add(layer) }
+        val ref = LayerRef(null, 0)
+        val outer = Bezier(true, doubleArrayOf(0.0, 0.0, 40.0, 0.0, 40.0, 40.0, 0.0, 40.0), DoubleArray(8), DoubleArray(8))
+        // Reverse winding for the inner contour so a non-zero fill preserves the glyph counter.
+        val inner = Bezier(true, doubleArrayOf(10.0, 10.0, 10.0, 30.0, 30.0, 30.0, 30.0, 10.0), DoubleArray(8), DoubleArray(8))
+
+        assertTrue(s.convertLiveTextLayerToShapes(ref, listOf(outer, inner), Rgba(1.0, 1.0, 1.0, 1.0)))
+        val group = s.index.layerRaw(ref)!!.arr("shapes")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().single()
+        val items = group.arr("it")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
+        assertEquals(2, items.count { it.string("ty") == "sh" })
+        assertTrue(items.any { it.string("ty") == "fl" })
+    }
+
     @Test fun alignSelectionToSelectionMovesObjectsToCombinedSelectionEdges() {
         val s = session()
         s.addRect(80.0, 100.0, 40.0, 40.0)!!
