@@ -8,6 +8,7 @@ import ir.sina.tgsstudio.editor.LayerTarget
 import ir.sina.tgsstudio.document.json.JsonWriter
 import java.util.zip.GZIPInputStream
 import ir.sina.tgsstudio.renderer.SceneBuilder
+import ir.sina.tgsstudio.renderer.hasDrawableContent
 import ir.sina.tgsstudio.ui.hasNativeRenderableContent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
