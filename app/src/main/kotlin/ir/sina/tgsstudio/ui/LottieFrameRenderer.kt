@@ -1,7 +1,9 @@
 package ir.sina.tgsstudio.ui
 
 import android.graphics.Bitmap
+import android.content.ContentResolver
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.graphics.Canvas
 import android.util.Base64
 import com.airbnb.lottie.LottieCompositionFactory
@@ -14,6 +16,7 @@ import ir.sina.tgsstudio.document.json.JsonValue
 import ir.sina.tgsstudio.document.json.JsonParser
 import ir.sina.tgsstudio.document.json.deepCopy
 import java.io.Closeable
+import java.io.ByteArrayOutputStream
 
 /**
  * Standards-compliant export fallback for Lottie features not yet represented by the native vector Scene.
@@ -24,6 +27,7 @@ internal class LottieFrameRenderer(
     private val width: Int,
     private val height: Int,
     soloLayers: Set<LayerRef> = emptySet(),
+    private val contentResolver: ContentResolver? = null,
 ) : Closeable {
     // TGS projects can coexist with app-only audio tracks (layer type 6). Audio is mixed by
     // FFmpeg after video rendering; passing those private layer types into Airbnb Lottie makes
@@ -60,14 +64,41 @@ internal class LottieFrameRenderer(
                 val path = raw?.string("sinaImagePath")?.takeIf { it.isNotBlank() }
                     ?: uri.takeIf { it.isNotBlank() && !it.startsWith("data:") }
                 path?.let { source ->
-                    val file = java.io.File(source.removePrefix("file://"))
-                    if (!file.isFile) null else {
-                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeFile(file.absolutePath, bounds)
-                        BitmapFactory.decodeFile(
-                            file.absolutePath,
-                            BitmapFactory.Options().apply { inSampleSize = exportImageSampleSize(bounds.outWidth, bounds.outHeight) },
-                        )
+                    if (source.startsWith("content://", ignoreCase = true)) {
+                        val bytes = runCatching {
+                            contentResolver?.openInputStream(Uri.parse(source))?.use { input ->
+                                val output = ByteArrayOutputStream()
+                                val buffer = ByteArray(64 * 1024)
+                                var total = 0L
+                                while (true) {
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    total += count
+                                    require(total <= 32L * 1024L * 1024L) { "External image exceeds the 32 MB export limit." }
+                                    output.write(buffer, 0, count)
+                                }
+                                output.toByteArray()
+                            } ?: error("External image URI is unavailable.")
+                        }.getOrNull()
+                        bytes?.let { data ->
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+                            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null else
+                                BitmapFactory.decodeByteArray(
+                                    data, 0, data.size,
+                                    BitmapFactory.Options().apply { inSampleSize = exportImageSampleSize(bounds.outWidth, bounds.outHeight) },
+                                )
+                        }
+                    } else {
+                        val file = java.io.File(source.removePrefix("file://"))
+                        if (!file.isFile) null else {
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeFile(file.absolutePath, bounds)
+                            BitmapFactory.decodeFile(
+                                file.absolutePath,
+                                BitmapFactory.Options().apply { inSampleSize = exportImageSampleSize(bounds.outWidth, bounds.outHeight) },
+                            )
+                        }
                     }
                 }
             }
