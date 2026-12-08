@@ -432,15 +432,26 @@ internal object AlightMotionXmlImporter {
                 ?.mapNotNull { it.getAttribute("t").toDoubleOrNull()?.takeIf(Double::isFinite) }
                 .orEmpty()
 
-        val times = knots.flatMap { knot ->
-            listOf("p", "in", "out").flatMap { name ->
-                propertyTimes(knot.child(name))
-            }
-        }.toMutableSet().apply {
-            // Match AM's SVG reference implementation: evaluate the full local window,
-            // even when the first or last knot keyframe is not at exactly 0 or 1.
+        val knotProperties = knots.flatMap { knot -> listOf("p", "in", "out").mapNotNull(knot::child) }
+        val times = knotProperties.flatMap(::propertyTimes).toMutableSet().apply {
+            // Evaluate the full local window, even when endpoint keys are omitted.
             add(0.0)
             add(1.0)
+            // Path morphing has no native cubic-easing channel in Lottie's shape
+            // keyframes. Subsample eased AM intervals so the resulting path track
+            // approximates the original cubic curve instead of becoming linear.
+            knotProperties.forEach { property ->
+                val frames = property.elements().filter { it.localTag() == "kf" }
+                    .mapNotNull { frame ->
+                        frame.getAttribute("t").toDoubleOrNull()?.takeIf(Double::isFinite)?.let { it to frame }
+                    }.sortedBy { it.first }
+                frames.zipWithNext().forEach { (start, end) ->
+                    if (!start.second.getAttribute("e").contains("cubicBezier")) return@forEach
+                    val span = end.first - start.first
+                    if (span <= 0.0) return@forEach
+                    for (step in 1 until 8) add(start.first + span * step / 8.0)
+                }
+            }
         }.sorted()
 
         fun valueAt(property: Element?, t: Double): DoubleArray {
