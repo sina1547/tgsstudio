@@ -82,6 +82,25 @@ jobs:
           mkdir -p app/build/outputs/apk/named
           cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/named/TGSStudio_v${VERSION_NAME}_debug.apk"
 
+      - name: Android runtime instrumentation tests (best effort on hosted runner)
+        id: android_runtime
+        uses: ReactiveCircus/android-emulator-runner@v2
+        continue-on-error: true
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 900
+          disable-animations: true
+          script: gradle --no-daemon --stacktrace :app:connectedDebugAndroidTest
+
+      - name: Surface Android instrumentation result
+        if: steps.android_runtime.outcome == 'failure'
+        run: echo "::warning::Android instrumentation did not complete successfully on the hosted emulator; inspect the runtime step log. Unit tests and instrumentation APK compilation remain separate checks."
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v6
