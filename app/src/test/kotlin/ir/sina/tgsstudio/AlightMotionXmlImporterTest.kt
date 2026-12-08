@@ -805,11 +805,11 @@ class AlightMotionXmlImporterTest {
 
         val imported = AlightMotionXmlImporter.parse(xml, "skipped matte sibling")
         val rawLayers = imported.document.root.arr("layers")!!.items.filterIsInstance<JsonObj>()
-        assertEquals(1, rawLayers.single { it.string("nm") == "Matte source" }.int("td"))
+        assertTrue(rawLayers.single { it.string("nm") == "Matte source" }.int("td") == null)
         assertTrue(rawLayers.single { it.string("nm") == "Later target" }.int("tt") == null)
         val scene = SceneBuilder(imported.document).build(0.0)
-        assertEquals("Later target", scene.layers.single().name)
-        assertTrue(scene.layers.single().matte == null)
+        assertEquals(setOf("Later target", "Matte source"), scene.layers.map { it.name }.toSet())
+        assertTrue(scene.layers.all { it.matte == null })
     }
 
 }
