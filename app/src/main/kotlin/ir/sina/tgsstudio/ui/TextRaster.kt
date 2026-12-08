@@ -79,6 +79,98 @@ object TextRaster {
         return Mask(w, h, ink)
     }
 
+    data class VectorTextOutlines(val width: Int, val height: Int, val contours: List<Bezier>)
+
+    /**
+     * Extracts actual Android font glyph paths. Unlike [mask] + [outlines], this does not
+     * trace a bitmap: Paint.getTextPath returns the font's vector glyph contours after Android
+     * text layout/shaping, including closed counter contours.
+     */
+    fun vectorOutlines(
+        text: String,
+        sizePx: Float = 220f,
+        bold: Boolean = false,
+        fontPath: String? = null,
+        lineSpacingMultiplier: Float = 1f,
+        italic: Boolean = false,
+        fontFamily: String? = null,
+        alignment: Int = 2,
+        tracking: Float = 0f,
+        wrapWidth: Int? = null,
+        lineHeightPx: Float? = null,
+        tolerance: Double = 1.0,
+    ): VectorTextOutlines? {
+        if (text.isBlank()) return null
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = sizePx.coerceIn(12f, 600f)
+            val style = (if (bold) Typeface.BOLD else Typeface.NORMAL) or (if (italic) Typeface.ITALIC else 0)
+            val baseTypeface = if (!fontPath.isNullOrBlank()) {
+                runCatching { Typeface.createFromFile(fontPath) }.getOrNull() ?: return null
+            } else {
+                fontFamily?.takeIf { it.isNotBlank() }?.let { Typeface.create(it, Typeface.NORMAL) } ?: Typeface.DEFAULT
+            }
+            typeface = Typeface.create(baseTypeface, style)
+            letterSpacing = if (sizePx > 0f) tracking / sizePx else 0f
+        }
+        val measuredWidth = text.split('\\n').maxOfOrNull { paint.measureText(it) } ?: 0f
+        val pad = 12
+        val layoutWidth = (wrapWidth ?: ceil(measuredWidth).toInt()).coerceIn(8, 4096)
+        val textAlignment = when (alignment) {
+            1 -> Layout.Alignment.ALIGN_OPPOSITE
+            2 -> Layout.Alignment.ALIGN_CENTER
+            else -> Layout.Alignment.ALIGN_NORMAL
+        }
+        val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, layoutWidth)
+            .setAlignment(textAlignment)
+            .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
+            .setIncludePad(false)
+            .apply {
+                if (lineHeightPx != null) setLineSpacing((lineHeightPx - paint.textSize).coerceAtLeast(0f), 1f)
+                else setLineSpacing(0f, lineSpacingMultiplier.coerceIn(0.8f, 2.5f))
+            }
+            .build()
+        val width = (layoutWidth + pad * 2).coerceIn(8, 4096)
+        val height = (layout.height + pad * 2).coerceIn(8, 2048)
+        val glyphPath = android.graphics.Path()
+        for (line in 0 until layout.lineCount) {
+            val start = layout.getLineStart(line)
+            val end = layout.getLineVisibleEnd(line)
+            if (end <= start) continue
+            paint.getTextPath(
+                text, start, end,
+                pad + layout.getLineLeft(line),
+                pad + layout.getLineBaseline(line).toFloat(),
+                glyphPath,
+            )
+        }
+        val contours = pathOutlines(glyphPath, tolerance)
+        return contours.takeIf { it.isNotEmpty() }?.let { VectorTextOutlines(width, height, it) }
+    }
+
+    /** Converts closed native glyph contours into editable cubic Bezier paths without rasterizing. */
+    private fun pathOutlines(path: android.graphics.Path, tolerance: Double): List<Bezier> {
+        val measure = android.graphics.PathMeasure(path, false)
+        val contours = ArrayList<Bezier>()
+        var remainingPoints = 250_000
+        do {
+            val length = measure.length
+            if (length > 0f && measure.isClosed && remainingPoints >= 3) {
+                val step = tolerance.coerceIn(0.35, 4.0).toFloat()
+                val samples = kotlin.math.ceil(length / step).toInt().coerceIn(8, minOf(8192, remainingPoints))
+                val position = FloatArray(2)
+                val points = ArrayList<Pair<Double, Double>>(samples)
+                for (i in 0 until samples) {
+                    if (measure.getPosTan(length * i / samples, position, null)) {
+                        points += position[0].toDouble() to position[1].toDouble()
+                    }
+                }
+                if (points.size >= 3) contours += fitClosedContour(points)
+                remainingPoints -= points.size
+            }
+            if (remainingPoints < 3) break
+        } while (measure.nextContour())
+        return contours
+    }
     /** Converts the rendered glyph mask to closed vector contours (outer edges and counters). */
     fun outlines(mask: Mask, tolerance: Double = 1.25): List<Bezier> {
         val w = mask.width
