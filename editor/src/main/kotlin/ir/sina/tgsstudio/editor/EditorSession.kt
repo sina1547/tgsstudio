@@ -1438,6 +1438,30 @@ class EditorSession(val doc: LottieDocument) {
         return true
     }
 
+
+    /**
+     * Converts a native Lottie text layer to editable vector contours without changing
+     * its layer transform, timing, parenting, matte or blend properties. Geometry is
+     * supplied by the Android text shaper so this module remains UI/platform independent.
+     */
+    fun convertLiveTextLayerToShapes(ref: LayerRef, paths: List<Bezier>, color: Rgba): Boolean {
+        val existing = index.layerRaw(ref) ?: return false
+        if (existing.int("ty") != 5 || paths.isEmpty()) return false
+        edit("Convert live text layer to shapes") {
+            val layer = index.layerRaw(ref) ?: return@edit
+            val pathItems = paths.mapIndexed { i, path -> Creator.pathItem(path, "Glyph contour ${i + 1}") }
+            val group = Creator.group(
+                layer.string("nm")?.takeIf(String::isNotBlank) ?: "Text outlines",
+                *(pathItems + Creator.fill(color)).toTypedArray(),
+            )
+            layer.putInt("ty", 4)
+            layer["shapes"] = JsonArr(mutableListOf<JsonValue>(group))
+            layer.fields.remove("t")
+            layer.putString("_amTextConverted", "1")
+        }
+        return true
+    }
+
     // ---- path (node) editing -----------------------------------------------------------------------
 
     /** The `sh` item the node editor works on for the current selection (a path, or a group's first path). */
