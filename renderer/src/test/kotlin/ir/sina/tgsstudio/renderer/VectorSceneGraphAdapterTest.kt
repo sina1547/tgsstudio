@@ -46,6 +46,27 @@ class VectorSceneGraphAdapterTest {
         assertEquals(0.75, node.transform.opacity, 0.001)
         assertEquals(10.0, node.transform.pivotX, 0.001)
         assertEquals(20.0, node.transform.pivotY, 0.001)
+        assertEquals(0.0, node.transform.tracks["pivotX"]!!.first().frame, 0.001)
+        assertEquals(10.0, node.transform.tracks["pivotX"]!!.first().value, 0.001)
+        assertEquals(15.0, node.transform.tracks["rotation"]!!.first().value, 0.001)
+        assertEquals(0.75, node.transform.tracks["opacity"]!!.first().value, 0.001)
+    }
+
+    @Test
+    fun staticTransformValuesAreProjectedAsEditableSingleFrameTracks() {
+        val root = JsonParser.parse(
+            """{"v":"5.7.4","fr":30,"ip":0,"op":60,"w":256,"h":256,
+              "layers":[{"ddd":0,"ind":1,"ty":3,"nm":"Static","ip":0,"op":60,"st":0,
+                "ks":{"a":{"a":0,"k":[4,8,0]},"p":{"a":0,"k":[32,48,0]},
+                  "s":{"a":0,"k":[125,80,100]},"r":{"a":0,"k":-12},"o":{"a":0,"k":50}}}]}"""
+        ) as JsonObj
+        val node = VectorSceneGraphAdapter.fromDocument(LottieDocument(root)).root.children.single()
+        assertEquals(32.0, node.transform.tracks["positionX"]!!.single().value, 0.001)
+        assertEquals(48.0, node.transform.tracks["positionY"]!!.single().value, 0.001)
+        assertEquals(1.25, node.transform.tracks["scaleX"]!!.single().value, 0.001)
+        assertEquals(0.8, node.transform.tracks["scaleY"]!!.single().value, 0.001)
+        assertEquals(-12.0, node.transform.tracks["rotation"]!!.single().value, 0.001)
+        assertEquals(0.5, node.transform.tracks["opacity"]!!.single().value, 0.001)
     }
 
     @Test

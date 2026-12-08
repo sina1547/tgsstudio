@@ -56,17 +56,27 @@ object VectorSceneGraphAdapter {
             listOf("a" to "pivot", "p" to "position", "s" to "scale", "r" to "rotation", "o" to "opacity")
                 .forEach { (propertyName, trackName) ->
                     val prop = ks.obj(propertyName) ?: return@forEach
-                    val frames = prop.arr("k")?.items?.filterIsInstance<JsonObj>()?.filter { it.has("t") }.orEmpty()
-                    frames.forEach frameLoop@{ frame ->
-                        val values = numericValues(frame["s"]) ?: return@frameLoop
-                        val outgoing = frame.obj("o")
-                        val incoming = frame.obj("i")
+                    val key = prop["k"] ?: return@forEach
+                    val frames = (key as? JsonArr)?.items?.filterIsInstance<JsonObj>()?.filter { it.has("t") }.orEmpty()
+                    val evaluatedFrames: List<Pair<Double, JsonObj?>> = if (frames.isNotEmpty()) {
+                        frames.map { (it.double("t") ?: 0.0) to it }
+                    } else {
+                        // Static values must remain editable tracks, not disappear from the graph.
+                        listOf(0.0 to null)
+                    }
+                    evaluatedFrames.forEach frameLoop@{ (time, frame) ->
+                        val values = if (frame == null) numericValues(key) else numericValues(frame["s"])
+                        if (values == null) return@frameLoop
+                        val outgoing = frame?.obj("o")
+                        val incoming = frame?.obj("i")
                         val outX = component(outgoing, "x"); val outY = component(outgoing, "y")
                         val inX = component(incoming, "x"); val inY = component(incoming, "y")
                         val outPair = if (outX != null && outY != null) outX to outY else null
                         val inPair = if (inX != null && inY != null) inX to inY else null
+                        val spatialOutValues = frame?.let { numericValues(it["to"]) }
+                        val spatialInValues = frame?.let { numericValues(it["ti"]) }
                         val interpolation = when {
-                            frame.bool("h") == true -> "hold"
+                            frame?.bool("h") == true -> "hold"
                             outPair != null && inPair != null -> "bezier"
                             else -> "linear"
                         }
@@ -77,11 +87,13 @@ object VectorSceneGraphAdapter {
                             }
                             val multiplier = if (propertyName == "s" || propertyName == "o") 0.01 else 1.0
                             out.getOrPut(trackName + suffix) { mutableListOf() } += VectorKeyframe(
-                                frame = frame.double("t") ?: 0.0,
+                                frame = time,
                                 value = rawValue * multiplier,
                                 interpolation = interpolation,
                                 outgoing = outPair,
                                 incoming = inPair,
+                                spatialOut = if (axis < 2) spatialOutValues?.getOrNull(axis)?.let { v -> if (axis == 0) v to 0.0 else 0.0 to v } else null,
+                                spatialIn = if (axis < 2) spatialInValues?.getOrNull(axis)?.let { v -> if (axis == 0) v to 0.0 else 0.0 to v } else null,
                             )
                         }
                     }

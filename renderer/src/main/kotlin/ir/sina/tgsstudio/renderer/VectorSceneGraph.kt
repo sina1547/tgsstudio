@@ -15,6 +15,9 @@ data class VectorKeyframe<T>(
     val interpolation: String? = null,
     val outgoing: Pair<Double, Double>? = null,
     val incoming: Pair<Double, Double>? = null,
+    /** Spatial tangent vectors retained separately from temporal easing handles. */
+    val spatialOut: Pair<Double, Double>? = null,
+    val spatialIn: Pair<Double, Double>? = null,
 )
 
 data class VectorTransform(
