@@ -158,7 +158,7 @@ class SceneBuilder(private val doc: LottieDocument) {
             "bold" in normalizedStyle -> 700
             else -> 400
         }
-        val weight = (fontInfo?.int("fWeight") ?: parsedWeight).coerceIn(100, 900)
+        val weight = (fontInfo?.int("fWeight")?.takeIf { it in 100..900 } ?: parsedWeight).coerceIn(100, 900)
         val colorValues = style.arr("fc")?.items?.mapNotNull { (it as? JsonNum)?.value?.toDouble() }.orEmpty()
         val color = Rgba(
             colorValues.getOrElse(0) { 1.0 }.coerceIn(0.0, 1.0),

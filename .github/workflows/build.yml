@@ -40,7 +40,7 @@ jobs:
       - name: Unit tests and debug APK
         run: gradle --no-daemon --stacktrace :document:test :parser:test :renderer:test :editor:test :export:test :app:test :app:assembleDebug
 
-      - name: Android runtime tests on API 35 emulator
+      - name: Android runtime tests on API 34 emulator
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
           api-level: 34
