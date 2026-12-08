@@ -479,7 +479,7 @@ class SessionTest {
         assertEquals("World", updated.string("sinaText"))
         assertEquals(64.0, updated.double("sinaTextSize"))
         assertEquals(900, updated.int("sinaTextWeight"))
-        assertEquals(-1.25, updated.double("sinaTextTracking"), 0.001)
+        assertEquals(-1.25, updated.double("sinaTextTracking") ?: 0.0, 0.001)
         assertEquals(2, updated.int("sinaTextAlignment"))
         assertTrue(s.convertEditableTextToShapes(target))
         val converted = s.index.shapeRaw(target.ref)
