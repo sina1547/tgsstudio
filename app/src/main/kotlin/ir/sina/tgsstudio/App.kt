@@ -39,6 +39,32 @@ import ir.sina.tgsstudio.ui.GalleryScreen
 import ir.sina.tgsstudio.ui.Lang
 import ir.sina.tgsstudio.ui.WithLanguage
 
+private const val MAX_XML_IMPORT_BYTES = 32 * 1024 * 1024
+private const val MAX_TGS_IMPORT_BYTES = 64 * 1024 * 1024
+private const val MAX_PROJECT_ARCHIVE_IMPORT_BYTES = 256 * 1024 * 1024
+
+internal fun readBoundedImportBytes(input: java.io.InputStream, maxBytes: Int): ByteArray {
+    require(maxBytes > 0) { "Import byte limit must be positive." }
+    val output = ByteArrayOutputStream(minOf(maxBytes, 64 * 1024))
+    val buffer = ByteArray(64 * 1024)
+    var total = 0L
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        if (count == 0) {
+            val single = input.read()
+            if (single < 0) break
+            total++
+            require(total <= maxBytes.toLong()) { "Imported file exceeds the configured import limit." }
+            output.write(single)
+            continue
+        }
+        total += count
+        require(total <= maxBytes.toLong()) { "Imported file exceeds the configured import limit." }
+        output.write(buffer, 0, count)
+    }
+    return output.toByteArray()
+}
 private fun retainExternalImageUriPermissions(context: Context, document: LottieDocument) {
     document.root.arr("assets")?.items?.filterIsInstance<JsonObj>()?.forEach { asset ->
         val source = asset.string("sinaImagePath") ?: return@forEach
@@ -144,7 +170,14 @@ fun StudioApp(onThemeChange: (String) -> Unit, onAccentChange: (String) -> Unit)
                 val displayName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                     if (c.moveToFirst()) c.getString(0) else null
                 } ?: "Imported.tgs"
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream")
+                val maxBytes = when {
+                    displayName.endsWith(".xml", ignoreCase = true) -> MAX_XML_IMPORT_BYTES
+                    displayName.endsWith(".tgsproj", ignoreCase = true) -> MAX_PROJECT_ARCHIVE_IMPORT_BYTES
+                    else -> MAX_TGS_IMPORT_BYTES
+                }
+                val bytes = context.contentResolver.openInputStream(uri)?.use {
+                    readBoundedImportBytes(it, maxBytes)
+                } ?: error("Selected file cannot be opened.")
                 val name = displayName.substringBeforeLast('.').takeIf { it.isNotBlank() } ?: "Imported"
                 when {
                     displayName.endsWith(".tgsproj", ignoreCase = true) -> store.importProjectArchive(bytes)
@@ -186,7 +219,9 @@ fun StudioApp(onThemeChange: (String) -> Unit, onAccentChange: (String) -> Unit)
                 val displayName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                     if (c.moveToFirst()) c.getString(0) else null
                 } ?: "AlightMotion.xml"
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("فایل قابل خواندن نیست")
+                val bytes = context.contentResolver.openInputStream(uri)?.use {
+                    readBoundedImportBytes(it, MAX_XML_IMPORT_BYTES)
+                } ?: error("فایل قابل خواندن نیست")
                 val name = displayName.substringBeforeLast('.').takeIf { it.isNotBlank() } ?: "Alight Motion"
                 val result = AlightMotionXmlImporter.parse(bytes, name)
                 retainExternalImageUriPermissions(context, result.document)
