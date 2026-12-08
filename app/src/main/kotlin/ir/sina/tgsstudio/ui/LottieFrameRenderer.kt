@@ -51,14 +51,17 @@ internal class LottieFrameRenderer(
             val embedded = uri.startsWith("data:image/") && uri.contains(";base64,")
             if (embedded) {
                 val encoded = uri.substringAfter("base64,")
-                val bytes = runCatching { Base64.decode(encoded, Base64.DEFAULT) }.getOrNull()
-                bytes?.let { data ->
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
-                    BitmapFactory.decodeByteArray(
-                        data, 0, data.size,
-                        BitmapFactory.Options().apply { inSampleSize = exportImageSampleSize(bounds.outWidth, bounds.outHeight) },
-                    )
+                if (encoded.length > 44_739_244) null else {
+                    val bytes = runCatching { Base64.decode(encoded, Base64.DEFAULT) }.getOrNull()
+                    bytes?.takeIf { it.size <= 32 * 1024 * 1024 }?.let { data ->
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+                        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null else
+                            BitmapFactory.decodeByteArray(
+                                data, 0, data.size,
+                                BitmapFactory.Options().apply { inSampleSize = exportImageSampleSize(bounds.outWidth, bounds.outHeight) },
+                            )
+                    }
                 }
             } else {
                 val path = raw?.string("sinaImagePath")?.takeIf { it.isNotBlank() }
