@@ -436,7 +436,12 @@ internal object AlightMotionXmlImporter {
             listOf("p", "in", "out").flatMap { name ->
                 propertyTimes(knot.child(name))
             }
-        }.distinct().sorted().ifEmpty { listOf(0.0) }
+        }.toMutableSet().apply {
+            // Match AM's SVG reference implementation: evaluate the full local window,
+            // even when the first or last knot keyframe is not at exactly 0 or 1.
+            add(0.0)
+            add(1.0)
+        }.sorted()
 
         fun valueAt(property: Element?, t: Double): DoubleArray {
             if (property == null) return doubleArrayOf(0.0, 0.0)
@@ -444,7 +449,7 @@ internal object AlightMotionXmlImporter {
                 .mapNotNull { frame ->
                     val time = frame.getAttribute("t").toDoubleOrNull() ?: return@mapNotNull null
                     val value = frame.getAttribute("v").numbers()
-                    if (value.size < 2 || !time.isFinite()) null else time to value
+                    if (value.size < 2 || !time.isFinite()) null else Triple(time, value, frame)
                 }.sortedBy { it.first }
             if (frames.isEmpty()) {
                 return property.getAttribute("value").numbers().takeIf { it.size >= 2 }
@@ -453,11 +458,29 @@ internal object AlightMotionXmlImporter {
             if (t <= frames.first().first) return frames.first().second
             if (t >= frames.last().first) return frames.last().second
             val index = frames.indexOfFirst { it.first >= t }.coerceAtLeast(1)
-            val (t0, a) = frames[index - 1]
+            val (t0, a, outgoingFrame) = frames[index - 1]
             val (t1, b) = frames[index]
             val fraction = if (t1 > t0) ((t - t0) / (t1 - t0)).coerceIn(0.0, 1.0) else 1.0
+            val easing = Regex("""cubicBezier\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)""")
+                .find(outgoingFrame.getAttribute("e"))
+            val progress = if (easing == null) fraction else {
+                val (x1, y1, x2, y2) = easing.groupValues.drop(1).map { it.toDouble() }
+                var lo = 0.0
+                var hi = 1.0
+                repeat(30) {
+                    val u = (lo + hi) / 2.0
+                    val oneMinus = 1.0 - u
+                    val x = 3.0 * oneMinus * oneMinus * u * x1 +
+                        3.0 * oneMinus * u * u * x2 + u * u * u
+                    if (x < fraction) lo = u else hi = u
+                }
+                val u = (lo + hi) / 2.0
+                val oneMinus = 1.0 - u
+                3.0 * oneMinus * oneMinus * u * y1 +
+                    3.0 * oneMinus * u * u * y2 + u * u * u
+            }
             return DoubleArray(2) { axis ->
-                a.getOrElse(axis) { 0.0 } + (b.getOrElse(axis) { 0.0 } - a.getOrElse(axis) { 0.0 }) * fraction
+                a.getOrElse(axis) { 0.0 } + (b.getOrElse(axis) { 0.0 } - a.getOrElse(axis) { 0.0 }) * progress
             }
         }
 

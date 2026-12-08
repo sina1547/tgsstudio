@@ -152,7 +152,7 @@ class SceneBuilder(private val doc: LottieDocument) {
             colorValues.getOrElse(2) { 1.0 }.coerceIn(0.0, 1.0),
             (style.double("fa") ?: 1.0).coerceIn(0.0, 1.0),
         )
-        val size = (style.double("s") ?: 48.0).coerceIn(1.0, 512.0)
+        val size = (style.double("s") ?: 48.0).coerceIn(1.0, 1536.0)
         val wrapWidth = style.arr("sz")?.items?.firstOrNull()
             ?.let { (it as? JsonNum)?.value?.toDouble() }?.takeIf { it > 0.0 } ?: 512.0
         return SceneText(

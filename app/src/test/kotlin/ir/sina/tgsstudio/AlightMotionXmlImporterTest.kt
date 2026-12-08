@@ -133,6 +133,30 @@ class AlightMotionXmlImporterTest {
     }
 
     @Test
+    fun interpolatesNativeContourKeyframesWithAlightMotionCubicBezierEasing() {
+        val xml = """
+            <scene title="Knot easing" width="512" height="512" fps="30" totalTime="1000">
+              <shape id="eased" label="Eased contour" s=".custom" fillType="color">
+                <transform><location value="256,256,0"/></transform>
+                <fillColor value="#ffff0000"/>
+                <contour closed="false">
+                  <knot>
+                    <p><kf t="0" v="0,0" e="cubicBezier 0.42 0 1 1"/><kf t="1" v="100,0"/></p>
+                    <in value="0,0"/><out value="0,0"/>
+                  </knot>
+                  <knot><p value="0,100"/><in value="0,0"/><out value="0,0"/></knot>
+                </contour>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+        val imported = AlightMotionXmlImporter.parse(xml, "knot easing")
+        val layer = SceneBuilder(imported.document).build(15.0).layers.single()
+        val firstX = layer.items.flatMap { it.contours }.first().segments.first().x0
+        // cubic-bezier(0.42, 0, 1, 1) at x=.5 evaluates to about .315, not .5.
+        assertEquals(31.5, firstX, 0.8)
+    }
+
+    @Test
     fun importsLayersNestedUnderProjectRootAndNamespace() {
         val xml = """
             <am:project xmlns:am="urn:alight-motion" name="Wrapped XML" width="640" height="360" fps="24" duration="1500">
