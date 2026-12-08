@@ -30,7 +30,10 @@ object Hit {
             val m = outer * layer.matrix
             hitLayers(layer.children, m, x, y, tol)?.let { return it }
             for (item in layer.items.asReversed()) {
-                if (hitItem(item, m * item.matrix, x, y, tol)) return HitResult(layer.ref, item.shapePath.take(1))
+                if (hitItem(item, m * item.matrix, x, y, tol)) // A paint item's path ends at its fill/stroke operator. Select its
+                // containing (innermost) group by dropping only that final index;
+                // take(1) incorrectly collapses nested groups to their root parent.
+                return HitResult(layer.ref, item.shapePath.dropLast(1))
             }
         }
         return null

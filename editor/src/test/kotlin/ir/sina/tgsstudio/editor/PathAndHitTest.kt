@@ -116,4 +116,17 @@ class PathAndHitTest {
         assertNull(Hit.at(scene, 300.0, 50.0, 4.0))
         assertEquals(listOf(0), Hit.at(scene, 100.0, 100.0, 4.0)!!.shapePath)
     }
+
+    @Test fun hitTestingReturnsTheInnermostNestedGroupPath() {
+        val nested = groupJson(rectJson(100, 100), fillJson, trJson)
+        val outer = """{"ty":"gr","it":[$nested,$trJson]}"""
+        val layer = layerJson(1, "nested", ks(pos = "[100,100,0]"), outer)
+        val scene = SceneBuilder(docOf("[$layer]")).build(0.0)
+
+        val hit = Hit.at(scene, 100.0, 100.0, 4.0)
+        assertNotNull(hit)
+        assertEquals(LayerRef(null, 0), hit.layer)
+        // [0] is the outer group; [0,0] is the nested group containing the rectangle.
+        assertEquals(listOf(0, 0), hit.shapePath)
+    }
 }
