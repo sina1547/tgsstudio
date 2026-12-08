@@ -48,6 +48,8 @@ class SceneText(
     val lineHeight: Double,
     val tracking: Double,
     val wrapWidth: Double,
+    val strokeColor: Rgba? = null,
+    val strokeWidth: Double = 0.0,
 )
 
 class SceneLayer(
