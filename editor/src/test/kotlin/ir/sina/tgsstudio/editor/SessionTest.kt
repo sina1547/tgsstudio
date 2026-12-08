@@ -489,7 +489,7 @@ class SessionTest {
         val ref = LayerRef(null, 0)
         val originalTransform = s.index.layerRaw(ref)!!.obj("ks").toString()
         val path = Bezier(true, doubleArrayOf(0.0, 0.0, 40.0, 0.0, 40.0, 40.0, 0.0, 40.0), DoubleArray(8), DoubleArray(8))
-        assertTrue(s.convertLiveTextLayerToShapes(ref, listOf(path), Rgba(1.0, 1.0, 1.0, 1.0)))
+        assertTrue(s.convertLiveTextLayerToShapes(ref, listOf(path), Rgba(1.0, 1.0, 1.0, 1.0), Rgba(0.1, 0.2, 0.3, 1.0), 2.5))
         val converted = s.index.layerRaw(ref)!!
         assertEquals(4, converted.int("ty"))
         assertEquals("Live Persian text", converted.string("nm"))
@@ -499,6 +499,7 @@ class SessionTest {
         val items = group.arr("it")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
         assertTrue(items.any { it.string("ty") == "sh" })
         assertTrue(items.any { it.string("ty") == "fl" })
+        assertTrue(items.any { it.string("ty") == "st" })
         s.undo()
         assertEquals(5, s.index.layerRaw(ref)!!.int("ty"))
     }
