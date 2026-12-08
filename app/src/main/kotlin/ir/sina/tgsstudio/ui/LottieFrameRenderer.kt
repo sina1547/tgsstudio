@@ -44,11 +44,32 @@ internal class LottieFrameRenderer(
                 ?.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
                 ?.firstOrNull { it.string("id") == imageAsset.id }
             val uri = raw?.string("p").orEmpty()
-            if (!uri.startsWith("data:image/") || !uri.contains(";base64,")) null
-            else {
+            val embedded = uri.startsWith("data:image/") && uri.contains(";base64,")
+            if (embedded) {
                 val encoded = uri.substringAfter("base64,")
                 val bytes = runCatching { Base64.decode(encoded, Base64.DEFAULT) }.getOrNull()
-                bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                bytes?.let { data ->
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+                    BitmapFactory.decodeByteArray(
+                        data, 0, data.size,
+                        BitmapFactory.Options().apply { inSampleSize = exportImageSampleSize(bounds.outWidth, bounds.outHeight) },
+                    )
+                }
+            } else {
+                val path = raw?.string("sinaImagePath")?.takeIf { it.isNotBlank() }
+                    ?: uri.takeIf { it.isNotBlank() && !it.startsWith("data:") }
+                path?.let { source ->
+                    val file = java.io.File(source.removePrefix("file://"))
+                    if (!file.isFile) null else {
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(file.absolutePath, bounds)
+                        BitmapFactory.decodeFile(
+                            file.absolutePath,
+                            BitmapFactory.Options().apply { inSampleSize = exportImageSampleSize(bounds.outWidth, bounds.outHeight) },
+                        )
+                    }
+                }
             }
         }
         enableMergePathsForKitKatAndAbove(true)
@@ -73,6 +94,14 @@ internal class LottieFrameRenderer(
         drawable.clearComposition()
     }
 
+}
+
+
+private fun exportImageSampleSize(width: Int, height: Int): Int {
+    var sample = 1
+    val largest = maxOf(width, height).coerceAtLeast(1)
+    while (largest / sample > 2048) sample *= 2
+    return sample
 }
 
 private fun soloFilteredRoot(
