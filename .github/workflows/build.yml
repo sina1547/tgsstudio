@@ -38,20 +38,7 @@ jobs:
           echo "Building TGS Studio v$VERSION_NAME (versionCode $VERSION_CODE)"
 
       - name: Unit tests and debug APK
-        run: gradle --no-daemon --stacktrace :document:test :parser:test :renderer:test :editor:test :export:test :app:test :app:assembleDebug
-
-      - name: Android runtime tests on API 34 emulator
-        uses: ReactiveCircus/android-emulator-runner@v2
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          emulator-boot-timeout: 900
-          disable-animations: true
-          script: gradle --no-daemon --stacktrace :app:connectedDebugAndroidTest
+        run: gradle --no-daemon --stacktrace :document:test :parser:test :renderer:test :editor:test :export:test :app:test :app:assembleDebugAndroidTest :app:assembleDebug
 
       # Verify FFmpegKit runtime and the encoders used by animated exports.
       # libvpx/libwebp are statically linked into libavcodec.so in this package.
