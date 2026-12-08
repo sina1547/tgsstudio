@@ -167,7 +167,7 @@ fun EditorCanvas(state: EditorState, modifier: Modifier = Modifier) {
                 state.fitSize = Offset(s.width.toFloat(), s.height.toFloat())
                 if (!state.viewFitted) state.fit(s.width.toFloat(), s.height.toFloat())
             }
-            .pointerInput(state, state.tool, density) { canvasGestures(state, density) },
+            .pointerInput(state, state.tool, density, contentResolver) { canvasGestures(state, density, contentResolver) },
     ) {
         withTransform({ translate(state.viewOffset.x, state.viewOffset.y); scale(state.viewScale, state.viewScale, Offset.Zero) }) {
             if (compositionBackground != null) drawRect(compositionBackground, size = Size(docW, docH)) else drawRect(checker, size = Size(docW, docH))
@@ -362,7 +362,7 @@ private fun DrawScope.drawPenPreview(state: EditorState, b: Bezier, density: Flo
  * Render the current composition off-screen and sample its actual composited pixel.
  * Sampling uses document coordinates and the same SceneDrawer as the visible canvas.
  */
-private fun sampleCompositionColor(state: EditorState, point: Offset): ir.sina.tgsstudio.renderer.Rgba? {
+private fun sampleCompositionColor(state: EditorState, point: Offset, contentResolver: android.content.ContentResolver): ir.sina.tgsstudio.renderer.Rgba? {
     val doc = state.session.doc
     if (point.x < 0f || point.y < 0f || point.x >= doc.width || point.y >= doc.height) return null
     val maxSide = 2048
@@ -376,7 +376,7 @@ private fun sampleCompositionColor(state: EditorState, point: Offset): ir.sina.t
         ?.let { runCatching { Color(android.graphics.Color.parseColor("#$it")) }.getOrNull() }
     CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(bitmap), Size(width.toFloat(), height.toFloat())) {
         if (bg != null) drawRect(bg, size = Size(width.toFloat(), height.toFloat()))
-        withTransform({ scale(scale, scale, Offset.Zero) }) { drawScene(scene) }
+        withTransform({ scale(scale, scale, Offset.Zero) }) { drawScene(scene, contentResolver) }
     }
     val x = (point.x * scale).toInt().coerceIn(0, width - 1)
     val y = (point.y * scale).toInt().coerceIn(0, height - 1)
@@ -392,7 +392,7 @@ private fun sampleCompositionColor(state: EditorState, point: Offset): ir.sina.t
 // ------------------------------------------------------------------------------------------------------
 // gestures
 
-private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGestures(state: EditorState, density: Float) {
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGestures(state: EditorState, density: Float, contentResolver: android.content.ContentResolver) {
     val slop = 8f * density
     val hitRadius = 22f * density
     awaitEachGesture {
@@ -406,7 +406,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.canvasGe
         val startDoc = state.toDoc(down.position)
 
         if (state.eyedropperActive) {
-            val sampled = sampleCompositionColor(state, startDoc)
+            val sampled = sampleCompositionColor(state, startDoc, contentResolver)
             if (sampled != null) state.eyedropperCallback?.invoke(sampled)
             state.eyedropperActive = false
             state.eyedropperCallback = null
