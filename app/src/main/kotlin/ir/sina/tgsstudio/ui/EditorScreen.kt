@@ -181,6 +181,10 @@ private fun naturalCompare(left: String, right: String): Int {
 
 @Composable
 fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: () -> Unit) {
+    // Resolve localized status strings in the Composable scope; callbacks below are not Composable.
+    val noEditableTextMessage = tr("The selected layer has no editable text content.", "این لایه متن قابل‌تبدیل ندارد.")
+    val conversionSuccessMessage = conversionSuccessMessage
+    val conversionFailedMessage = conversionFailedMessage
     val context = LocalContext.current
     val activity = remember(context) {
         generateSequence(context) { (it as? ContextWrapper)?.baseContext }
@@ -600,9 +604,9 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                                     }
                                     val text = findLayer(scene.layers)?.text
                                     if (text == null) {
-                                        state.message = tr("The selected layer has no editable text content.", "این لایه متن قابل‌تبدیل ندارد.")
+                                        state.message = noEditableTextMessage
                                     } else {
-                                        val width = text.wrapWidth.coerceIn(8, 4096)
+                                        val width = text.wrapWidth.coerceIn(8.0, 4096.0)
                                         val mask = TextRaster.mask(
                                             text = text.text,
                                             sizePx = text.fontSize.toFloat(),
@@ -611,7 +615,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                                             fontFamily = text.fontFamily,
                                             alignment = text.alignment,
                                             tracking = text.tracking.toFloat(),
-                                            wrapWidth = width,
+                                            wrapWidth = width.toInt(),
                                             lineHeightPx = text.lineHeight.toFloat(),
                                         )
                                         val outlines = mask?.let { TextRaster.outlines(it) }.orEmpty()
