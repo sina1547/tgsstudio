@@ -1,6 +1,7 @@
 package ir.sina.tgsstudio.ui
 
 import android.content.Context
+import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.graphics.Movie
@@ -149,7 +150,7 @@ object AnimationExporter {
                 var nativeFailure: Exception? = null
                 val nativeImage = if (!preferLottieForImportedTgs && scene.unsupported.isEmpty() && scene.hasDrawableContent()) {
                     try {
-                        renderFrame(scene, width, height, background, doc.width, doc.height).let { candidate ->
+                        renderFrame(scene, width, height, background, doc.width, doc.height, context.contentResolver).let { candidate ->
                             if (hasVisiblePixels(candidate, background)) candidate
                             else {
                                 candidate.recycle()
@@ -166,7 +167,7 @@ object AnimationExporter {
                     // assets are parsed but produce an empty bitmap in LottieDrawable; in that
                     // case try the native scene renderer before declaring the frame unusable.
                     val lottieAttempt = runCatching {
-                        val renderer = fallbackRenderer ?: LottieFrameRenderer(doc, width, height)
+                        val renderer = fallbackRenderer ?: LottieFrameRenderer(doc, width, height, contentResolver = context.contentResolver)
                             .also { fallbackRenderer = it }
                         renderer.render(frame, background)
                     }
@@ -176,7 +177,7 @@ object AnimationExporter {
                     } else {
                         lottieImage?.recycle()
                         val nativeAttempt = if (scene.unsupported.isEmpty() && scene.hasDrawableContent()) {
-                            runCatching { renderFrame(scene, width, height, background, doc.width, doc.height) }
+                            runCatching { renderFrame(scene, width, height, background, doc.width, doc.height, context.contentResolver) }
                         } else null
                         val nativeImageForFrame = nativeAttempt?.getOrNull()
                         if (nativeImageForFrame != null && hasVisiblePixels(nativeImageForFrame, background)) {
@@ -199,18 +200,18 @@ object AnimationExporter {
                     }
                     val videoOnly = scene.videoOnly()
                     if (videoOnly.layers.isNotEmpty()) {
-                        val overlay = renderFrame(videoOnly, width, height, null, doc.width, doc.height)
+                        val overlay = renderFrame(videoOnly, width, height, null, doc.width, doc.height, context.contentResolver)
                         android.graphics.Canvas(chosen).drawBitmap(overlay, 0f, 0f, null)
                         overlay.recycle()
                     }
                     chosen
                 } else nativeImage ?: try {
-                    val renderer = fallbackRenderer ?: LottieFrameRenderer(doc, width, height)
+                    val renderer = fallbackRenderer ?: LottieFrameRenderer(doc, width, height, contentResolver = context.contentResolver)
                         .also { fallbackRenderer = it }
                     val fallback = renderer.render(frame, background)
                     val videoOnly = scene.videoOnly()
                     if (videoOnly.layers.isNotEmpty()) {
-                        val overlay = renderFrame(videoOnly, width, height, null, doc.width, doc.height)
+                        val overlay = renderFrame(videoOnly, width, height, null, doc.width, doc.height, context.contentResolver)
                         android.graphics.Canvas(fallback).drawBitmap(overlay, 0f, 0f, null)
                         overlay.recycle()
                     }
@@ -598,6 +599,7 @@ object AnimationExporter {
         background: Int?,
         documentWidth: Int,
         documentHeight: Int,
+        contentResolver: ContentResolver? = null,
     ): Bitmap {
         val image = ImageBitmap(width, height)
         CanvasDrawScope().draw(
@@ -608,7 +610,7 @@ object AnimationExporter {
         ) {
             if (background != null) drawRect(Color(background), size = Size(width.toFloat(), height.toFloat()))
             scale(width.toFloat() / documentWidth.coerceAtLeast(1), height.toFloat() / documentHeight.coerceAtLeast(1), Offset.Zero) {
-                drawScene(scene)
+                drawScene(scene, contentResolver)
             }
         }
         return image.asAndroidBitmap()
