@@ -218,7 +218,7 @@ class SceneBuilder(private val doc: LottieDocument) {
             val featherX = feather?.getOrNull(0)?.coerceIn(0.0, 4096.0) ?: 0.0
             val featherY = feather?.getOrNull(1)?.coerceIn(0.0, 4096.0) ?: featherX
             val expansion = PropEval.number(m.obj("x"), frame, 0.0).coerceIn(-4096.0, 4096.0)
-            val enabled = mode != "n" && m.bool("enabled") != false
+            val enabled = mode != "n" && m.bool("sinaEnabled") != false
             if (enabled && opacity < 0.999) unsupported += "mask opacity"
             if (enabled && (featherX > 0.0 || featherY > 0.0)) unsupported += "mask feather"
             if (enabled && expansion != 0.0) unsupported += "mask expansion"
