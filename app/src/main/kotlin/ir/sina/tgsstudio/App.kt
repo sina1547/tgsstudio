@@ -62,9 +62,10 @@ fun StudioApp(onThemeChange: (String) -> Unit, onAccentChange: (String) -> Unit)
                     displayName.endsWith(".xml", ignoreCase = true) -> {
                         val result = AlightMotionXmlImporter.parse(bytes, name)
                         val info = store.create(result.document, result.document.name ?: name)
+                        val fontNote = result.fontWarnings.takeIf { it.isNotEmpty() }?.joinToString(", ")
                         toast(
-                            "XML وارد شد: ${result.importedLayers} لایه؛ ${result.skippedLayers} لایه پشتیبانی‌نشده؛ ${result.skippedEffects} افکت تبدیل‌نشده؛ ${result.skippedMedia} رسانهٔ وابسته",
-                            "XML imported: ${result.importedLayers} layers; ${result.skippedLayers} unsupported layers; ${result.skippedEffects} effects not converted; ${result.skippedMedia} external media layers",
+                            "XML وارد شد: ${result.importedLayers} لایه؛ ${result.skippedLayers} لایه پشتیبانی‌نشده؛ ${result.skippedEffects} افکت تبدیل‌نشده؛ ${result.skippedMedia} رسانهٔ وابسته" + (fontNote?.let { "؛ فونت‌های بدون فایل: $it" } ?: ""),
+                            "XML imported: ${result.importedLayers} layers; ${result.skippedLayers} unsupported layers; ${result.skippedEffects} effects not converted; ${result.skippedMedia} external media layers" + (fontNote?.let { "; font files not embedded: $it" } ?: ""),
                         )
                         info
                     }

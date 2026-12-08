@@ -22,6 +22,8 @@ internal data class AlightXmlImportResult(
     val skippedLayers: Int,
     val skippedEffects: Int,
     val skippedMedia: Int,
+    /** Font families referenced by XML but not embedded as font files in the project. */
+    val fontWarnings: List<String> = emptyList(),
 )
 
 /** Standalone adapter for Alight Motion scene XML; it does not depend on Alight Motion code. */
@@ -71,6 +73,7 @@ internal object AlightMotionXmlImporter {
 
         val assets = JsonArr()
         val fonts = linkedMapOf<String, JsonObj>()
+        val fontWarnings = linkedSetOf<String>()
         var imported = 0
         var skipped = 0
         var effects = 0
@@ -192,7 +195,7 @@ internal object AlightMotionXmlImporter {
                         }
                     }
                     tag in shapeTags || tag == "drawing" -> makeShape(element, index + 1, label, start, end, transform)
-                    tag == "text" -> makeText(element, index + 1, label, start, end, transform, fonts)
+                    tag == "text" -> makeText(element, index + 1, label, start, end, transform, fonts, fontWarnings)
                     tag in setOf("color", "solid", "solidcolor") -> makeSolid(element, index + 1, label, start, end, transform, canvasWidth, canvasHeight)
                     tag == "nullobj" ->
                         baseLayer(index + 1, 3, label, start, end, transform)
@@ -266,7 +269,7 @@ internal object AlightMotionXmlImporter {
         }
         doc.root["_amXmlRootAttrs"] = sourceAttributes
         if (fonts.isNotEmpty()) doc.root["fonts"] = obj("list" to JsonArr(fonts.values.mapTo(mutableListOf()) { it }))
-        return AlightXmlImportResult(doc, imported, skipped, effects, media)
+        return AlightXmlImportResult(doc, imported, skipped, effects, media, fontWarnings.toList())
     }
 
     private fun DocumentBuilderFactory.safeSetFeature(name: String, value: Boolean) {
@@ -565,7 +568,7 @@ internal object AlightMotionXmlImporter {
         return obj("ty" to str("sh"), "ks" to property, "nm" to str("Path"))
     }
 
-    private fun makeText(e: Element, index: Int, label: String, ip: Double, op: Double, ks: JsonObj, fonts: MutableMap<String, JsonObj>): JsonObj {
+    private fun makeText(e: Element, index: Int, label: String, ip: Double, op: Double, ks: JsonObj, fonts: MutableMap<String, JsonObj>, fontWarnings: MutableSet<String>): JsonObj {
         val textNodes = e.descendants(includeSelf = true)
         // Prefer the actual text payload over unrelated <value> nodes used by other properties.
         // Some Alight Motion exports place font/style values before the <content> element.
@@ -578,6 +581,8 @@ internal object AlightMotionXmlImporter {
         val size = (e.doubleAttr("size", e.doubleAttr("fontSize", 48.0)) * 3.0).coerceIn(1.0, 1536.0)
         val spec = e.getAttribute("font")
         val family = Regex("name=([^&]+)").find(spec)?.groupValues?.get(1)?.replace('+', ' ') ?: "Roboto"
+        // XML references a family name but does not embed the TTF/OTF bytes; report this so the user can verify fallback typography.
+        fontWarnings += family
         val weight = Regex("weight=(\\d+)").find(spec)?.groupValues?.get(1)?.toIntOrNull() ?: 400
         val style = if (weight >= 600) "Bold" else "Regular"
         val font = family.replace(Regex("[^A-Za-z0-9_-]"), "") + "-" + style
