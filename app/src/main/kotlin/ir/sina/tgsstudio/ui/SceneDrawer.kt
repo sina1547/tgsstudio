@@ -281,13 +281,14 @@ private fun DrawScope.drawLayerBody(l: SceneLayer, contentResolver: ContentResol
             for (child in l.children) drawSceneLayer(child, contentResolver)
         }
         var content: DrawScope.() -> Unit = body
-        val additive = l.masks.filter { it.mode == "a" && !it.inverted }
+        val activeMasks = l.masks.filter { it.enabled && it.opacity > 0.0 }
+        val additive = activeMasks.filter { it.mode == "a" && !it.inverted }
         if (additive.isNotEmpty()) {
             val clip = additive.flatMap { it.contours }.toPath()
             val inner = content
             content = { clipPath(clip) { inner() } }
         }
-        l.masks.filterNot { it in additive }.forEach { mask ->
+        activeMasks.filterNot { it in additive }.forEach { mask ->
             val clip = mask.contours.toPath()
             val op = when {
                 mask.mode == "i" && !mask.inverted -> ClipOp.Intersect
