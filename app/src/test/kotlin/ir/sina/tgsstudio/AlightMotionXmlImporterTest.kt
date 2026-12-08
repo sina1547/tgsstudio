@@ -186,6 +186,20 @@ class AlightMotionXmlImporterTest {
     }
 
     @Test
+    fun preservesContentUriForExternalStillImageAssets() {
+        val source = "content://com.example.media/images/still-01"
+        val xml = """
+            <scene title="Content URI image" width="320" height="240" fps="30" totalTime="1000">
+              <media id="uri-image" label="SAF image" type="image" src="$source" width="640" height="480"/>
+            </scene>
+        """.trimIndent().toByteArray()
+        val imported = AlightMotionXmlImporter.parse(xml, "content uri")
+        val layer = SceneBuilder(imported.document).build(0.0).layers.single()
+        assertEquals(source, layer.imagePath)
+        assertTrue(SceneBuilder(imported.document).build(0.0).hasDrawableContent())
+    }
+
+    @Test
     fun importsLayersNestedUnderProjectRootAndNamespace() {
         val xml = """
             <am:project xmlns:am="urn:alight-motion" name="Wrapped XML" width="640" height="360" fps="24" duration="1500">
