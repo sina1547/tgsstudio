@@ -305,7 +305,7 @@ fun LiveTextDialog(state: EditorState, target: LayerTarget, onDismiss: () -> Uni
                 val lineHeight = lineHeightText.toDoubleOrNull()?.takeIf { it > 0.0 }
                 val tracking = trackingText.toDoubleOrNull()
                 if (fontSize == null || weight == null || lineHeight == null || tracking == null || family.isBlank()) {
-                    error = tr("Check the font and numeric values.", "فونت و مقادیر عددی را بررسی کنید.")
+                    error = if (state.isFa) "فونت و مقادیر عددی را بررسی کنید." else "Check the font and numeric values."
                 } else {
                     val safeFamily = family.trim()
                     val styleName = when {
