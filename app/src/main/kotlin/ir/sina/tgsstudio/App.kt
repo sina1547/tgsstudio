@@ -224,7 +224,7 @@ fun StudioApp(onThemeChange: (String) -> Unit, onAccentChange: (String) -> Unit)
                         val source = store.load(project.id)
                         when (format) {
                             "project" -> store.exportProjectArchive(project.id)
-                            "tgs" -> Exporter.tgs(embedExternalImageAssets(context, source))
+                            "tgs" -> Exporter.tgs(source)
                             "json" -> Exporter.lottieJson(embedExternalImageAssets(context, source)).toByteArray(Charsets.UTF_8)
                             "svg" -> Exporter.svgFrame(source, 0.0).toByteArray(Charsets.UTF_8)
                             "xml" -> AlightMotionXmlExporter.export(source)
