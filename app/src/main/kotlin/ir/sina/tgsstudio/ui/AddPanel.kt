@@ -141,21 +141,24 @@ fun TextDialog(
             TextButton({
                 val px = fontSize.toFloatOrNull()?.coerceIn(12f, 600f) ?: 220f
                 val leading = lineSpacing.toFloatOrNull()?.coerceIn(0.8f, 2.5f) ?: 1f
-                val mask = TextRaster.mask(text, px, bold, activeFontPath, leading, italic)
-                if (mask == null) {
+                val vector = if (filledOutline) TextRaster.vectorOutlines(text, px, bold, activeFontPath, leading, italic) else null
+                val mask = if (!filledOutline) TextRaster.mask(text, px, bold, activeFontPath, leading, italic) else null
+                val layoutWidth = vector?.width ?: mask?.width ?: 0
+                val layoutHeight = vector?.height ?: mask?.height ?: 0
+                if (layoutWidth <= 0 || layoutHeight <= 0) {
                     error = noText
                 } else {
-                    val scale = minOf(380.0 / mask.width, 200.0 / mask.height).coerceAtMost(1.0)
+                    val scale = minOf(380.0 / layoutWidth, 200.0 / layoutHeight).coerceAtMost(1.0)
                     val layerName = text.lineSequence().first().take(24).ifBlank { "Text" }
                     val added = if (filledOutline) {
-                        val contours = TextRaster.outlines(mask)
+                        val contours = vector?.contours.orEmpty()
                         if (contours.isEmpty()) false else if (editingTarget != null) {
                             state.act { replaceOutlinedText(editingTarget, contours, scale, color, layerName, text, px.toDouble(), leading.toDouble(), activeFontPath, bold, italic) }
                         } else {
                             state.act { addOutlinedText(contours, scale, color, layerName, parent, text, px.toDouble(), leading.toDouble(), activeFontPath, bold, italic) } != null
                         }
                     } else {
-                        val lines = Skeleton.centerline(mask)
+                        val lines = Skeleton.centerline(mask ?: return@TextButton)
                         if (lines.paths.isEmpty()) false else if (editingTarget != null) {
                             state.act { replaceCenterlineText(editingTarget, lines, scale, color, layerName, text, px.toDouble(), leading.toDouble(), state.fontPath, bold, italic) }
                         } else {
