@@ -121,4 +121,19 @@ class MaskOpsTest {
     }
 
 
+    @Test fun deletingMovedMatteSourceDoesNotClearUnrelatedAdjacentMatte() {
+        val source = layerJson(1, "Matte source", ks())
+        val target = layerJson(2, "Matte target", ks())
+        val unrelated = layerJson(3, "Unrelated target", ks(), extra = ""","tt":2""")
+        val session = EditorSession(docOf("[$source,$target,$unrelated]"))
+        assertEquals(true, session.setTrackMatte(LayerRef(null, 1), LayerRef(null, 0), 1))
+        LayerOps.reorder(session.index, LayerRef(null, 1), 2)
+        // The source is now followed by a different target with its own matte type.
+        LayerOps.delete(session.index, LayerRef(null, 0))
+        val remaining = session.doc.layers
+        assertEquals(null, remaining.single { it.name == "Matte target" }.raw.int("tt"))
+        assertEquals(2, remaining.single { it.name == "Unrelated target" }.raw.int("tt"))
+    }
+
+
 }

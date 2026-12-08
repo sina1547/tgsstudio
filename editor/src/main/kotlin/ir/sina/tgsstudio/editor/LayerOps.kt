@@ -26,8 +26,23 @@ object LayerOps {
         val arr = idx.layerArray(ref.scope) ?: return OpResult.Refused(OpResult.Reason.NOT_FOUND)
         val l = arr.items.getOrNull(ref.index) as? JsonObj ?: return OpResult.Refused(OpResult.Reason.NOT_FOUND)
         val ind = l.int("ind")
-        // a matte source takes its target's matte with it
-        if (l.int("td") == 1) (arr.items.getOrNull(ref.index + 1) as? JsonObj)?.let { it.remove("tt") }
+        // Disconnect only targets that explicitly reference this source. A moved matte
+        // source must never clear an unrelated layer's adjacent tt value.
+        if (ind != null && l.int("td") == 1) {
+            val explicitTargets = arr.items.filterIsInstance<JsonObj>()
+                .filter { it.int("sinaMatteSourceInd") == ind }
+            if (explicitTargets.isNotEmpty()) {
+                explicitTargets.forEach {
+                    it.remove("tt")
+                    it.remove("sinaMatteSourceInd")
+                }
+            } else {
+                val adjacentLegacyTarget = arr.items.getOrNull(ref.index + 1) as? JsonObj
+                if (adjacentLegacyTarget?.int("sinaMatteSourceInd") == null) {
+                    adjacentLegacyTarget?.remove("tt")
+                }
+            }
+        }
         arr.items.removeAt(ref.index)
         if (ind != null) arr.items.filterIsInstance<JsonObj>().forEach { if (it.int("parent") == ind) it.remove("parent") }
         return OpResult.Ok()
