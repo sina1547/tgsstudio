@@ -645,7 +645,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                                             Bezier(outline.closed, vertices, outline.inT.copyOf(), outline.outT.copyOf())
                                         }
                                         val converted = paths.isNotEmpty() && state.act {
-                                            convertLiveTextLayerToShapes(target.layer, paths, text.color)
+                                            convertLiveTextLayerToShapes(target.layer, paths, text.color, text.strokeColor, text.strokeWidth)
                                         }
                                         state.message = if (converted) {
                                             conversionSuccessMessage
