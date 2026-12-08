@@ -19,7 +19,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
+import android.content.ContentResolver
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.media.MediaMetadataRetriever
 import android.text.Layout
 import android.text.StaticLayout
@@ -28,6 +30,7 @@ import android.text.TextPaint
 import android.graphics.Typeface
 import android.util.Base64
 import android.util.LruCache
+import java.io.ByteArrayOutputStream
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -65,19 +68,19 @@ fun List<Contour>.toPath(evenOdd: Boolean = false): Path = Path().also { p ->
 private val BIG = Rect(-20000f, -20000f, 20000f, 20000f)
 
 /** Draws a [Scene] in document coordinates. Alpha, masks and alpha mattes use offscreen layers only where needed. */
-fun DrawScope.drawScene(scene: Scene) {
-    for (l in scene.layers) drawSceneLayer(l)
+fun DrawScope.drawScene(scene: Scene, contentResolver: ContentResolver? = null) {
+    for (l in scene.layers) drawSceneLayer(l, contentResolver)
 }
 
-private fun DrawScope.drawSceneLayer(l: SceneLayer) {
+private fun DrawScope.drawSceneLayer(l: SceneLayer, contentResolver: ContentResolver?) {
     val needsLayer = l.opacity < 0.999 || l.matte != null || l.blendMode != 0
-    if (!needsLayer) { drawLayerBody(l); return }
+    if (!needsLayer) { drawLayerBody(l, contentResolver); return }
     drawIntoCanvas { canvas ->
         canvas.saveLayer(BIG, Paint().apply {
             alpha = l.opacity.toFloat().coerceIn(0f, 1f)
             blendMode = l.blendMode.toComposeBlendMode()
         })
-        drawLayerBody(l)
+        drawLayerBody(l, contentResolver)
         l.matte?.let { m ->
             canvas.saveLayer(BIG, Paint().apply {
                 blendMode = if (m.inverted) BlendMode.DstOut else BlendMode.DstIn
@@ -88,7 +91,7 @@ private fun DrawScope.drawSceneLayer(l: SceneLayer) {
                     0.2126f, 0.7152f, 0.0722f, 0f, 0f,
                 )))
             })
-            drawSceneLayer(m.layer)
+            drawSceneLayer(m.layer, contentResolver)
             canvas.restore()
         }
         canvas.restore()
@@ -148,16 +151,46 @@ private object EmbeddedImageCache {
 }
 
 private object ExternalImageCache {
+    private const val MAX_EXTERNAL_IMAGE_BYTES = 32L * 1024L * 1024L
     private val cache = imageBitmapCache()
-    fun get(path: String): androidx.compose.ui.graphics.ImageBitmap? {
+
+    fun get(path: String, contentResolver: ContentResolver?): androidx.compose.ui.graphics.ImageBitmap? {
         cache.get(path)?.let { return it }
-        val filePath = path.removePrefix("file://")
-        val file = java.io.File(filePath)
-        if (!file.isFile) return null
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        val options = BitmapFactory.Options().apply { inSampleSize = sampledImageSize(bounds.outWidth, bounds.outHeight) }
-        val image = runCatching { BitmapFactory.decodeFile(file.absolutePath, options)?.asImageBitmap() }.getOrNull() ?: return null
+        val image = if (path.startsWith("content://", ignoreCase = true)) {
+            val resolver = contentResolver ?: return null
+            val bytes = runCatching {
+                resolver.openInputStream(Uri.parse(path))?.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= MAX_EXTERNAL_IMAGE_BYTES) { "External image exceeds the 32 MB decode limit." }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                } ?: error("External image URI is unavailable.")
+            }.getOrNull() ?: return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            BitmapFactory.decodeByteArray(
+                bytes, 0, bytes.size,
+                BitmapFactory.Options().apply { inSampleSize = sampledImageSize(bounds.outWidth, bounds.outHeight) },
+            )?.asImageBitmap()
+        } else {
+            val file = java.io.File(path.removePrefix("file://"))
+            if (!file.isFile) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            BitmapFactory.decodeFile(
+                file.absolutePath,
+                BitmapFactory.Options().apply { inSampleSize = sampledImageSize(bounds.outWidth, bounds.outHeight) },
+            )?.asImageBitmap()
+        } ?: return null
         cache.put(path, image)
         return image
     }
@@ -186,11 +219,11 @@ private object VideoFrameCache {
     }
 }
 
-private fun DrawScope.drawLayerBody(l: SceneLayer) {
+private fun DrawScope.drawLayerBody(l: SceneLayer, contentResolver: ContentResolver?) {
     withTransform({ transform(l.matrix.toMatrix()) }) {
         val body: DrawScope.() -> Unit = {
             val mediaFrame = l.videoPath?.let { VideoFrameCache.get(it, l.videoTimeUs) }
-            val image = mediaFrame ?: l.imageData?.let { EmbeddedImageCache.get(it) } ?: l.imagePath?.let { ExternalImageCache.get(it) }
+            val image = mediaFrame ?: l.imageData?.let { EmbeddedImageCache.get(it) } ?: l.imagePath?.let { ExternalImageCache.get(it, contentResolver) }
             if (image != null) drawImage(
                 image,
                 dstOffset = IntOffset.Zero,
@@ -201,7 +234,7 @@ private fun DrawScope.drawLayerBody(l: SceneLayer) {
             )
             l.text?.let { drawTextLayer(it) }
             for (item in l.items) drawItem(item)
-            for (child in l.children) drawSceneLayer(child)
+            for (child in l.children) drawSceneLayer(child, contentResolver)
         }
         var content: DrawScope.() -> Unit = body
         val additive = l.masks.filter { it.mode == "a" && !it.inverted }
