@@ -126,6 +126,7 @@ object VectorSceneSvg {
         val body = StringBuilder()
         val defs = StringBuilder()
         var gradientIndex = 0
+        var maskIndex = 0
 
         fun n(value: Double): String =
             if (!value.isFinite()) "0" else String.format(Locale.ROOT, "%.5f", value)
@@ -189,6 +190,35 @@ object VectorSceneSvg {
             node.matteMode?.let { body.append(" data-matte-mode=\"${esc(it)}\"") }
             node.matteSourceId?.let { body.append(" data-matte-source=\"${esc(it)}\"") }
             body.append("><g transform=\"${matrix(node.transform.matrix())}\" opacity=\"${n(opacity)}\">")
+            var maskGroups = 0
+            val additiveMasks = node.masks.filter { it.mode == "a" && !it.inverted }
+            if (additiveMasks.isNotEmpty()) {
+                val id = "am-clip-${maskIndex++}"
+                defs.append("<clipPath id=\"$id\" clipPathUnits=\"userSpaceOnUse\">")
+                additiveMasks.forEach { mask ->
+                    val d = pathData(mask.contours)
+                    if (d.isNotEmpty()) defs.append("<path d=\"$d\" fill-rule=\"nonzero\"/>")
+                }
+                defs.append("</clipPath>")
+                body.append("<g clip-path=\"url(#$id)\">")
+                maskGroups++
+            }
+            node.masks.filterNot { it in additiveMasks }.forEach { mask ->
+                val d = pathData(mask.contours)
+                if (d.isEmpty()) return@forEach
+                val includeShape = when {
+                    mask.mode == "i" && !mask.inverted -> true
+                    mask.mode in setOf("s", "f") && mask.inverted -> true
+                    else -> false
+                }
+                val id = "am-mask-${maskIndex++}"
+                defs.append("<mask id=\"$id\" maskUnits=\"userSpaceOnUse\" maskContentUnits=\"userSpaceOnUse\" x=\"-20000\" y=\"-20000\" width=\"40000\" height=\"40000\">")
+                defs.append("<rect x=\"-20000\" y=\"-20000\" width=\"40000\" height=\"40000\" fill=\"${if (includeShape) "black" else "white"}\"/>")
+                defs.append("<path d=\"$d\" fill=\"${if (includeShape) "white" else "black"}\" fill-rule=\"nonzero\"/>")
+                defs.append("</mask>")
+                body.append("<g mask=\"url(#$id)\">")
+                maskGroups++
+            }
             node.paths.forEach { path ->
                 val d = pathData(path.contours)
                 if (d.isEmpty()) return@forEach
@@ -223,6 +253,7 @@ object VectorSceneSvg {
                 body.append(">${esc(node.textContent)}</text>")
             }
             node.children.forEach(::emit)
+            repeat(maskGroups) { body.append("</g>") }
             body.append("</g></g>")
         }
 
