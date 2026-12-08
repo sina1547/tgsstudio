@@ -139,10 +139,12 @@ private object EmbeddedImageCache {
         val key = "${dataUri.length}:${dataUri.hashCode()}"
         cache.get(key)?.let { return it }
         val payload = dataUri.substringAfter("base64,", "")
-        if (payload.isBlank()) return null
+        if (payload.isBlank() || payload.length > 44_739_244) return null
         val bytes = runCatching { Base64.decode(payload, Base64.DEFAULT) }.getOrNull() ?: return null
+        if (bytes.size > 32 * 1024 * 1024) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         val options = BitmapFactory.Options().apply { inSampleSize = sampledImageSize(bounds.outWidth, bounds.outHeight) }
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap() ?: return null
         cache.put(key, bitmap)
