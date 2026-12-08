@@ -613,6 +613,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                                             bold = text.fontWeight >= 600,
                                             italic = text.italic,
                                             fontFamily = text.fontFamily,
+                                            fontPath = state.fontPath.takeIf { it.isNotBlank() },
                                             alignment = text.alignment,
                                             tracking = text.tracking.toFloat(),
                                             wrapWidth = width.toInt(),
