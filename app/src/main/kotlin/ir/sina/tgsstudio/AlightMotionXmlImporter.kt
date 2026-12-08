@@ -193,12 +193,20 @@ internal object AlightMotionXmlImporter {
                         pendingMatteType = null
                     }
                     val blending = element.getAttribute("blending").trim().lowercase()
-                    if (blending == "mask") {
+                    val matteType = when {
+                        blending.contains("luma") && (blending.contains("invert") || blending.contains("inverted")) -> 4
+                        blending.contains("luma") -> 3
+                        (blending.contains("mask") || blending.contains("matte") || blending.contains("alpha")) &&
+                            (blending.contains("invert") || blending.contains("inverted")) -> 2
+                        blending.contains("mask") || blending.contains("matte") || blending.contains("alpha") -> 1
+                        else -> null
+                    }
+                    if (matteType != null) {
                         layer.putInt("td", 1)
-                        pendingMatteType = 1 // alpha matte
+                        pendingMatteType = matteType
                     } else {
                         // "exclude" remains the Exclusion blend mode (11); it is distinct from
-                        // the alpha-inverted matte type in Lottie and is covered by regression tests.
+                        // inverted-alpha matte type and must remain a regular blend mode.
                         blendingMode(blending)?.let { blend ->
                             if (blend == 16) layer.putInt("sinaBlend", blend) else layer.putInt("bm", blend)
                         }

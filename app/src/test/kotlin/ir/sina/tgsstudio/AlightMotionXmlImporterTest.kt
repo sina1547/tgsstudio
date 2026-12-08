@@ -693,6 +693,33 @@ class AlightMotionXmlImporterTest {
         assertEquals(false, rendered.layers.single().matte!!.inverted)
     }
 
+
+    @Test
+    fun importsAlphaInvertedAndLumaTrackMatteModes() {
+        val modes = listOf("mask" to 1, "mask-inverted" to 2, "luma" to 3, "luma-inverted" to 4, "matte" to 1)
+        modes.forEach { (sourceMode, expectedType) ->
+            val xml = """
+                <scene title="Matte $sourceMode" width="128" height="128" fps="30" totalTime="1000">
+                  <shape id="target" label="Target" s=".rect" fillType="color">
+                    <transform><location value="64,64,0"/></transform>
+                    <fillColor value="#ffff0000"/><property name="size" value="30,30"/>
+                  </shape>
+                  <shape id="matte" label="Matte" blending="$sourceMode" s=".circle" fillType="color">
+                    <transform><location value="64,64,0"/></transform>
+                    <fillColor value="#ffffffff"/><property name="size" value="20,20"/>
+                  </shape>
+                </scene>
+            """.trimIndent().toByteArray()
+            val imported = AlightMotionXmlImporter.parse(xml, "matte $sourceMode")
+            val raw = imported.document.root.arr("layers")!!.items.filterIsInstance<JsonObj>()
+            assertEquals(sourceMode, 1, raw[0].int("td"))
+            assertEquals(sourceMode, expectedType, raw[1].int("tt") ?: -1)
+            val rendered = SceneBuilder(imported.document).build(0.0).layers.single()
+            assertEquals(sourceMode, expectedType == 2 || expectedType == 4, rendered.matte!!.inverted)
+            assertEquals(sourceMode, expectedType == 3 || expectedType == 4, rendered.matte!!.luma)
+        }
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsXmlWithoutEditableLayers() {
         AlightMotionXmlImporter.parse("<svg/>".toByteArray(), "not a scene")
