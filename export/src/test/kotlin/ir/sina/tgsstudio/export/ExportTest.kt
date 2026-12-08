@@ -34,6 +34,28 @@ class ExportTest {
         assertTrue(error.message.orEmpty().contains("canvas_size"))
     }
 
+    @Test
+    fun rasterImagesRemainInLottieJsonButAreRejectedByTelegramTgsRules() {
+        val doc = LottieDocument(JsonParser.parse(
+            """{"v":"5.5.2","fr":60,"ip":0,"op":180,"w":512,"h":512,
+              "assets":[{"id":"image_1","w":1,"h":1,"u":"","p":"data:image/png;base64,aGVsbG8=","e":1}],
+              "layers":[{"ind":1,"ty":2,"nm":"Raster","refId":"image_1",
+                "ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"p":{"a":0,"k":[256,256,0]},
+                  "a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]}},
+                "ip":0,"op":180,"st":0,"sw":1,"sh":1}]}"""
+        ) as JsonObj)
+
+        val error = assertFailsWith<IllegalArgumentException> { Exporter.tgs(doc) }
+        assertTrue(error.message.orEmpty().contains("prohibited"))
+
+        val json = Exporter.lottieJson(doc)
+        val roundTrip = TgsCodec.fromJson(json)
+        assertEquals(
+            "data:image/png;base64,aGVsbG8=",
+            roundTrip.root.arr("assets")!!.items.filterIsInstance<JsonObj>().single().string("p"),
+        )
+    }
+
     @Test fun reportsTelegramLimits() {
         val d = Creator.blankDocument("x")
         d.root.putInt("w", 800); d.root.putInt("op", 400); d.root.putInt("fr", 24)
