@@ -222,8 +222,22 @@ fun LiveTextDialog(state: EditorState, target: LayerTarget, onDismiss: () -> Uni
         mutableStateOf(fontInfo?.string("fFamily") ?: fontKey.substringBeforeLast('-', "sans-serif"))
     }
     var sizeText by remember(target, state.tick) { mutableStateOf((style?.double("s") ?: 48.0).toString()) }
+    val detectedWeight = fontInfo?.int("fWeight") ?: run {
+        val styleName = fontInfo?.string("fStyle").orEmpty().lowercase().replace(" ", "").replace("-", "")
+        when {
+            "black" in styleName || "heavy" in styleName -> 900
+            "extrabold" in styleName || "ultrabold" in styleName -> 800
+            "bold" in styleName -> 700
+            "semibold" in styleName || "demibold" in styleName -> 600
+            "medium" in styleName -> 500
+            "light" in styleName -> 300
+            "extralight" in styleName || "ultralight" in styleName -> 200
+            "thin" in styleName -> 100
+            else -> 400
+        }
+    }
     var weightText by remember(target, state.tick) {
-        mutableStateOf((fontInfo?.int("fWeight") ?: 400).toString())
+        mutableStateOf(detectedWeight.toString())
     }
     var italic by remember(target, state.tick) {
         mutableStateOf(fontInfo?.string("fStyle")?.contains("italic", true) == true)
