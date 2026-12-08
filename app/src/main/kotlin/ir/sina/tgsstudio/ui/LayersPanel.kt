@@ -177,6 +177,7 @@ fun LayersPanel(
     onAddTextToTarget: (Target) -> Unit = {},
     onImportSvgToTarget: (Target) -> Unit = {},
     onEditText: (ShapeTarget) -> Unit = {},
+    onConvertLiveTextLayer: (LayerTarget) -> Unit = {},
 ) {
     val tick = state.tick
     val expanded = remember { mutableStateListOf<String>() }
@@ -271,6 +272,9 @@ fun LayersPanel(
                                 }
                             }
                             if (row.target is LayerTarget) {
+                                if (state.session.index.layerRaw(row.target.layer)?.int("ty") == 5) {
+                                    item(tr("Convert text to shapes", "تبدیل متن به شکل")) { onConvertLiveTextLayer(row.target) }
+                                }
                                 item(tr("Copy layer + sublayers", "کپی لایه و زیرلایه‌ها")) {
                                     val copied = state.act { copyLayer(row.target.layer) }
                                     state.message = if (copied) (if (state.isFa) "لایه و زیرلایه‌ها کپی شدند." else "Layer and sublayers copied.") else (if (state.isFa) "کپی انجام نشد." else "Copy failed.")

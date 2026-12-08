@@ -26,23 +26,39 @@ object TextRaster {
         fontPath: String? = null,
         lineSpacingMultiplier: Float = 1f,
         italic: Boolean = false,
+        fontFamily: String? = null,
+        alignment: Int = 2,
+        tracking: Float = 0f,
+        wrapWidth: Int? = null,
+        lineHeightPx: Float? = null,
     ): Mask? {
         if (text.isBlank()) return null
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = sizePx.coerceIn(12f, 600f)
             color = android.graphics.Color.BLACK
             val style = (if (bold) Typeface.BOLD else Typeface.NORMAL) or (if (italic) Typeface.ITALIC else 0)
-            val baseTypeface = fontPath?.let { runCatching { Typeface.createFromFile(it) }.getOrNull() } ?: Typeface.DEFAULT
+            val baseTypeface = fontPath?.let { runCatching { Typeface.createFromFile(it) }.getOrNull() }
+                ?: fontFamily?.takeIf { it.isNotBlank() }?.let { Typeface.create(it, Typeface.NORMAL) }
+                ?: Typeface.DEFAULT
             this.typeface = Typeface.create(baseTypeface, style)
+            letterSpacing = if (sizePx > 0f) tracking / sizePx else 0f
         }
         val measuredWidth = text.split('\n').maxOfOrNull { paint.measureText(it) } ?: 0f
         val pad = 12
-        val layoutWidth = ceil(measuredWidth).toInt().coerceIn(8, 4096)
+        val layoutWidth = (wrapWidth ?: ceil(measuredWidth).toInt()).coerceIn(8, 4096)
+        val textAlignment = when (alignment) {
+            1 -> Layout.Alignment.ALIGN_OPPOSITE
+            2 -> Layout.Alignment.ALIGN_CENTER
+            else -> Layout.Alignment.ALIGN_NORMAL
+        }
         val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, layoutWidth)
-            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setAlignment(textAlignment)
             .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
             .setIncludePad(false)
-            .setLineSpacing(0f, lineSpacingMultiplier.coerceIn(0.8f, 2.5f))
+            .apply {
+                if (lineHeightPx != null) setLineSpacing((lineHeightPx - paint.textSize).coerceAtLeast(0f), 1f)
+                else setLineSpacing(0f, lineSpacingMultiplier.coerceIn(0.8f, 2.5f))
+            }
             .build()
         val w = (layoutWidth + pad * 2).coerceIn(8, 4096)
         val h = (layout.height + pad * 2).coerceIn(8, 2048)
