@@ -630,7 +630,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                                         state.message = noEditableTextMessage
                                     } else {
                                         val width = text.wrapWidth.coerceIn(8.0, 4096.0)
-                                        val mask = TextRaster.mask(
+                                        val vector = TextRaster.vectorOutlines(
                                             text = text.text,
                                             sizePx = text.fontSize.toFloat(),
                                             bold = text.fontWeight >= 600,
@@ -642,7 +642,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                                             wrapWidth = width.toInt(),
                                             lineHeightPx = text.lineHeight.toFloat(),
                                         )
-                                        val outlines = mask?.let { TextRaster.outlines(it) }.orEmpty()
+                                        val outlines = vector?.contours.orEmpty()
                                         val anchorOffset = when (text.alignment) {
                                             1 -> -width.toDouble()
                                             2 -> -width / 2.0
