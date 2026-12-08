@@ -786,4 +786,30 @@ class AlightMotionXmlImporterTest {
     fun rejectsXmlWithoutEditableLayers() {
         AlightMotionXmlImporter.parse("<svg/>".toByteArray(), "not a scene")
     }
+
+    @Test
+    fun skippedImmediateSiblingDoesNotStealOrRetargetTrackMatte() {
+        val xml = """
+            <scene title="Skipped matte target" width="128" height="128" fps="30" totalTime="1000">
+              <shape id="target" label="Later target" s=".rect" fillType="color">
+                <transform><location value="64,64,0"/></transform>
+                <fillColor value="#ffff0000"/><property name="size" value="80,80"/>
+              </shape>
+              <embedscene id="missing-precomp" label="Skipped sibling"/>
+              <shape id="matte" label="Matte source" blending="mask" s=".circle" fillType="color">
+                <transform><location value="64,64,0"/></transform>
+                <fillColor value="#ffffffff"/><property name="size" value="40,40"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "skipped matte sibling")
+        val rawLayers = imported.document.root.arr("layers")!!.items.filterIsInstance<JsonObj>()
+        assertEquals(1, rawLayers.single { it.string("nm") == "Matte source" }.int("td"))
+        assertTrue(rawLayers.single { it.string("nm") == "Later target" }.int("tt") == null)
+        val scene = SceneBuilder(imported.document).build(0.0)
+        assertEquals("Later target", scene.layers.single().name)
+        assertTrue(scene.layers.single().matte == null)
+    }
+
 }
