@@ -1444,15 +1444,20 @@ class EditorSession(val doc: LottieDocument) {
      * its layer transform, timing, parenting, matte or blend properties. Geometry is
      * supplied by the Android text shaper so this module remains UI/platform independent.
      */
-    fun convertLiveTextLayerToShapes(ref: LayerRef, paths: List<Bezier>, color: Rgba): Boolean {
+    fun convertLiveTextLayerToShapes(ref: LayerRef, paths: List<Bezier>, color: Rgba, strokeColor: Rgba? = null, strokeWidth: Double = 0.0): Boolean {
         val existing = index.layerRaw(ref) ?: return false
         if (existing.int("ty") != 5 || paths.isEmpty()) return false
         edit("Convert live text layer to shapes") {
             val layer = index.layerRaw(ref) ?: return@edit
             val pathItems = paths.mapIndexed { i, path -> Creator.pathItem(path, "Glyph contour ${i + 1}") }
+            val paintItems = buildList {
+                addAll(pathItems)
+                add(Creator.fill(color))
+                if (strokeColor != null && strokeWidth > 0.0) add(Creator.stroke(strokeColor, strokeWidth.coerceIn(0.1, 256.0)))
+            }
             val group = Creator.group(
                 layer.string("nm")?.takeIf(String::isNotBlank) ?: "Text outlines",
-                *(pathItems + Creator.fill(color)).toTypedArray(),
+                *paintItems.toTypedArray(),
             )
             layer.putInt("ty", 4)
             layer["shapes"] = JsonArr(mutableListOf<JsonValue>(group))
