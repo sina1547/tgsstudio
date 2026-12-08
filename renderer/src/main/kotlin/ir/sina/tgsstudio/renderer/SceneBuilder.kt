@@ -155,6 +155,14 @@ class SceneBuilder(private val doc: LottieDocument) {
             (style.double("fa") ?: 1.0).coerceIn(0.0, 1.0),
         )
         val size = (style.double("s") ?: 48.0).coerceIn(1.0, 1536.0)
+        val strokeValues = style.arr("sc")?.items?.mapNotNull { (it as? JsonNum)?.value?.toDouble() }.orEmpty()
+        val strokeColor = if (strokeValues.size >= 3) Rgba(
+            strokeValues[0].coerceIn(0.0, 1.0),
+            strokeValues[1].coerceIn(0.0, 1.0),
+            strokeValues[2].coerceIn(0.0, 1.0),
+            (style.double("sa") ?: 1.0).coerceIn(0.0, 1.0),
+        ) else null
+        val strokeWidth = (style.double("sw") ?: 0.0).coerceIn(0.0, 256.0)
         val wrapWidth = style.arr("sz")?.items?.firstOrNull()
             ?.let { (it as? JsonNum)?.value?.toDouble() }?.takeIf { it > 0.0 } ?: 512.0
         return SceneText(
@@ -168,6 +176,8 @@ class SceneBuilder(private val doc: LottieDocument) {
             lineHeight = (style.double("lh") ?: size * 1.2).coerceAtLeast(size),
             tracking = style.double("tr") ?: style.double("ls") ?: 0.0,
             wrapWidth = wrapWidth.coerceIn(1.0, 8192.0),
+            strokeColor = strokeColor,
+            strokeWidth = strokeWidth,
         )
     }
 
