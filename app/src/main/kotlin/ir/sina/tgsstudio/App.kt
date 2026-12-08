@@ -1,5 +1,7 @@
 package ir.sina.tgsstudio
 
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -16,6 +18,8 @@ import ir.sina.tgsstudio.data.AppPrefs
 import ir.sina.tgsstudio.data.ProjectInfo
 import ir.sina.tgsstudio.data.ProjectStore
 import ir.sina.tgsstudio.document.DocumentException
+import ir.sina.tgsstudio.document.LottieDocument
+import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.editor.Creator
 import ir.sina.tgsstudio.editor.EditorSession
 import ir.sina.tgsstudio.export.Exporter
@@ -25,6 +29,22 @@ import ir.sina.tgsstudio.ui.EditorState
 import ir.sina.tgsstudio.ui.GalleryScreen
 import ir.sina.tgsstudio.ui.Lang
 import ir.sina.tgsstudio.ui.WithLanguage
+
+private fun retainExternalImageUriPermissions(context: Context, document: LottieDocument) {
+    document.root.arr("assets")?.items?.filterIsInstance<JsonObj>()?.forEach { asset ->
+        val source = asset.string("sinaImagePath") ?: return@forEach
+        if (source.startsWith("content://", ignoreCase = true)) {
+            // SAF grants may be persistable; providers that do not offer that grant are handled
+            // by the renderer's bounded ContentResolver read and a non-fatal missing-image result.
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    Uri.parse(source),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun StudioApp(onThemeChange: (String) -> Unit, onAccentChange: (String) -> Unit) {
@@ -61,6 +81,7 @@ fun StudioApp(onThemeChange: (String) -> Unit, onAccentChange: (String) -> Unit)
                     displayName.endsWith(".tgsproj", ignoreCase = true) -> store.importProjectArchive(bytes)
                     displayName.endsWith(".xml", ignoreCase = true) -> {
                         val result = AlightMotionXmlImporter.parse(bytes, name)
+                        retainExternalImageUriPermissions(context, result.document)
                         val info = store.create(result.document, result.document.name ?: name)
                         val fontNote = result.fontWarnings.takeIf { it.isNotEmpty() }?.joinToString(", ")
                         toast(
@@ -99,6 +120,7 @@ fun StudioApp(onThemeChange: (String) -> Unit, onAccentChange: (String) -> Unit)
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("فایل قابل خواندن نیست")
                 val name = displayName.substringBeforeLast('.').takeIf { it.isNotBlank() } ?: "Alight Motion"
                 val result = AlightMotionXmlImporter.parse(bytes, name)
+                retainExternalImageUriPermissions(context, result.document)
                 store.create(result.document, result.document.name ?: name)
             }.onSuccess { info ->
                 if (first == null) first = info
