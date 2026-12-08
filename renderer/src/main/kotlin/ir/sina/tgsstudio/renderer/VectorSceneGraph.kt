@@ -76,6 +76,11 @@ data class VectorSceneNode(
     val sourceAttributes: Map<String, String> = emptyMap(),
     val textContent: String? = null,
     val fontFamily: String? = null,
+    val fontSize: Double? = null,
+    val fontWeight: Int? = null,
+    val fontItalic: Boolean = false,
+    val textColor: Rgba? = null,
+    val textAlignment: Int = 0,
     val maskTargetId: String? = null,
     val matteMode: String? = null,
     val warnings: List<String> = emptyList(),
@@ -207,7 +212,15 @@ object VectorSceneSvg {
                 body.append(" fill-rule=\"${if (style.fillRule.equals("evenodd", true)) "evenodd" else "nonzero"}\"/></g>")
             }
             if (node.kind == VectorNodeKind.TEXT && node.textContent != null) {
-                body.append("<text data-live-text=\"true\">${esc(node.textContent)}</text>")
+                val size = node.fontSize ?: 48.0
+                body.append("<text data-live-text=\"true\" x=\"0\" y=\"${n(size)}\"")
+                body.append(" font-family=\"${esc(node.fontFamily ?: "sans-serif")}\"")
+                body.append(" font-size=\"${n(size)}\" font-weight=\"${node.fontWeight ?: 400}\"")
+                if (node.fontItalic) body.append(" font-style=\"italic\"")
+                body.append(" text-anchor=\"${when (node.textAlignment) { 1 -> "end"; 2 -> "middle"; else -> "start" }}\"")
+                body.append(" fill=\"${node.textColor?.let(::color) ?: "#ffffff"}\"")
+                node.textColor?.let { body.append(" fill-opacity=\"${n(it.a)}\"") }
+                body.append(">${esc(node.textContent)}</text>")
             }
             node.children.forEach(::emit)
             body.append("</g></g>")
