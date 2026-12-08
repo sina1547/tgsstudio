@@ -27,13 +27,16 @@ data class VectorTransform(
     val rotationDegrees: Double = 0.0,
     val opacity: Double = 1.0,
     val tracks: Map<String, List<VectorKeyframe<Double>>> = emptyMap(),
+    /** Exact renderer matrix when parent/precomp transforms cannot be safely decomposed. */
+    val matrixOverride: Affine? = null,
 ) {
     /** Pivot-aware matrix; rightmost operation is applied first. */
-    fun matrix(): Affine =
+    fun matrix(): Affine = matrixOverride ?: (
         Affine.translate(positionX, positionY) *
             Affine.rotate(rotationDegrees) *
             Affine.scale(scaleX, scaleY) *
             Affine.translate(-pivotX, -pivotY)
+        )
 }
 
 data class VectorStyle(
@@ -43,9 +46,21 @@ data class VectorStyle(
     val fillRule: String = "nonzero",
     val blendMode: String = "normal",
     val gradient: Gradient? = null,
+    val opacity: Double = 1.0,
+    val strokeCap: String? = null,
+    val strokeJoin: String? = null,
+    val strokeMiterLimit: Double? = null,
+    val strokeDashArray: List<Double>? = null,
+    val strokeDashOffset: Double? = null,
 )
 
-data class VectorPath(val contours: List<Contour>, val style: VectorStyle = VectorStyle())
+data class VectorPath(
+    val contours: List<Contour>,
+    val style: VectorStyle = VectorStyle(),
+    val matrix: Affine = Affine.IDENTITY,
+)
+
+data class VectorMaskGeometry(val contours: List<Contour>, val inverted: Boolean, val mode: String)
 
 data class VectorSceneNode(
     val id: String,
@@ -61,6 +76,9 @@ data class VectorSceneNode(
     val maskTargetId: String? = null,
     val matteMode: String? = null,
     val warnings: List<String> = emptyList(),
+    val blendMode: String = "normal",
+    val masks: List<VectorMaskGeometry> = emptyList(),
+    val matteSourceId: String? = null,
 ) {
     fun find(nodeId: String): VectorSceneNode? {
         if (id == nodeId) return this
@@ -98,6 +116,9 @@ data class VectorSceneGraph(
 object VectorSceneSvg {
     fun toSvg(graph: VectorSceneGraph): String {
         val body = StringBuilder()
+        val defs = StringBuilder()
+        var gradientIndex = 0
+
         fun n(value: Double): String =
             if (!value.isFinite()) "0" else String.format(Locale.ROOT, "%.5f", value)
                 .trimEnd('0').trimEnd('.').ifEmpty { "0" }
@@ -138,33 +159,59 @@ object VectorSceneSvg {
         fun matrix(m: Affine) =
             "matrix(${n(m.a)} ${n(m.b)} ${n(m.c)} ${n(m.d)} ${n(m.e)} ${n(m.f)})"
 
-        fun emit(node: VectorSceneNode, parentOpacity: Double) {
-            val t = node.transform
-            val opacity = (parentOpacity * t.opacity.coerceIn(0.0, 1.0)).coerceIn(0.0, 1.0)
-            body.append("<g data-node-id=\"${esc(node.id)}\" data-node-kind=\"${node.kind.name.lowercase()}\">")
-            body.append("<g transform=\"${matrix(t.matrix())}\" opacity=\"${n(opacity)}\">")
+        fun gradientPaint(gradient: Gradient): String {
+            val id = "am-gradient-${gradientIndex++}"
+            if (gradient.radial) {
+                val radius = kotlin.math.hypot(gradient.x1 - gradient.x0, gradient.y1 - gradient.y0)
+                defs.append("<radialGradient id=\"$id\" gradientUnits=\"userSpaceOnUse\" cx=\"${n(gradient.x0)}\" cy=\"${n(gradient.y0)}\" r=\"${n(radius)}\">")
+            } else {
+                defs.append("<linearGradient id=\"$id\" gradientUnits=\"userSpaceOnUse\" x1=\"${n(gradient.x0)}\" y1=\"${n(gradient.y0)}\" x2=\"${n(gradient.x1)}\" y2=\"${n(gradient.y1)}\">")
+            }
+            gradient.stops.forEach { stop ->
+                defs.append("<stop offset=\"${n(stop.position.coerceIn(0.0, 1.0) * 100)}%\" stop-color=\"${color(stop.color)}\" stop-opacity=\"${n(stop.color.a)}\"/>")
+            }
+            defs.append(if (gradient.radial) "</radialGradient>" else "</linearGradient>")
+            return "url(#$id)"
+        }
+
+        fun emit(node: VectorSceneNode) {
+            val opacity = node.transform.opacity.coerceIn(0.0, 1.0)
+            body.append("<g data-node-id=\"${esc(node.id)}\" data-node-kind=\"${node.kind.name.lowercase()}\" data-blend-mode=\"${esc(node.blendMode)}\"")
+            if (node.masks.isNotEmpty()) body.append(" data-mask-count=\"${node.masks.size}\"")
+            node.matteMode?.let { body.append(" data-matte-mode=\"${esc(it)}\"") }
+            node.matteSourceId?.let { body.append(" data-matte-source=\"${esc(it)}\"") }
+            body.append("><g transform=\"${matrix(node.transform.matrix())}\" opacity=\"${n(opacity)}\">")
             node.paths.forEach { path ->
                 val d = pathData(path.contours)
                 if (d.isEmpty()) return@forEach
                 val style = path.style
-                val fill = style.fill?.let(::color) ?: "none"
+                val fill = style.gradient?.let(::gradientPaint) ?: style.fill?.let(::color) ?: "none"
                 val stroke = style.stroke?.let(::color) ?: "none"
-                body.append("<path d=\"${d}\" fill=\"${fill}\" stroke=\"${stroke}\"")
+                body.append("<g transform=\"${matrix(path.matrix)}\"><path d=\"${d}\" fill=\"${fill}\" stroke=\"${stroke}\"")
                 if (style.fill != null) body.append(" fill-opacity=\"${n(style.fill.a)}\"")
                 if (style.stroke != null) {
                     body.append(" stroke-opacity=\"${n(style.stroke.a)}\"")
                     body.append(" stroke-width=\"${n(style.strokeWidth)}\"")
+                    style.strokeCap?.let { body.append(" stroke-linecap=\"${esc(it)}\"") }
+                    style.strokeJoin?.let { body.append(" stroke-linejoin=\"${esc(it)}\"") }
+                    style.strokeMiterLimit?.let { body.append(" stroke-miterlimit=\"${n(it)}\"") }
+                    style.strokeDashArray?.takeIf { it.isNotEmpty() }?.let { values ->
+                        body.append(" stroke-dasharray=\"${values.joinToString(" ") { n(it) }}\"")
+                    }
+                    style.strokeDashOffset?.let { body.append(" stroke-dashoffset=\"${n(it)}\"") }
                 }
-                body.append(" fill-rule=\"${if (style.fillRule.equals("evenodd", true)) "evenodd" else "nonzero"}\"/>")
+                body.append(" opacity=\"${n(style.opacity.coerceIn(0.0, 1.0))}\"")
+                body.append(" fill-rule=\"${if (style.fillRule.equals("evenodd", true)) "evenodd" else "nonzero"}\"/></g>")
             }
             if (node.kind == VectorNodeKind.TEXT && node.textContent != null) {
                 body.append("<text data-live-text=\"true\">${esc(node.textContent)}</text>")
             }
-            node.children.forEach { emit(it, opacity) }
+            node.children.forEach(::emit)
             body.append("</g></g>")
         }
 
-        graph.root.children.forEach { emit(it, 1.0) }
-        return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${graph.width}\" height=\"${graph.height}\" viewBox=\"0 0 ${graph.width} ${graph.height}\">$body</svg>"
+        graph.root.children.forEach(::emit)
+        val defsBlock = if (defs.isEmpty()) "" else "<defs>$defs</defs>"
+        return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${graph.width}\" height=\"${graph.height}\" viewBox=\"0 0 ${graph.width} ${graph.height}\">$defsBlock$body</svg>"
     }
 }

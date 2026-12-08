@@ -1,0 +1,76 @@
+package ir.sina.tgsstudio.renderer
+
+import ir.sina.tgsstudio.document.LottieDocument
+import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonParser
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class VectorSceneGraphAdapterTest {
+    @Test
+    fun projectsNativeSceneWhileRetainingXmlAndTransformTracks() {
+        val root = JsonParser.parse(
+            """
+            {
+              "v":"5.7.4","fr":30,"ip":0,"op":90,"w":512,"h":512,"nm":"Adapter test",
+              "layers":[{
+                "ddd":0,"ind":1,"ty":3,"nm":"Nested null","ip":0,"op":90,"st":0,
+                "_amXml":"<nullobj id=\"source-parent\" label=\"Nested null\"/>",
+                "ks":{
+                  "a":{"a":0,"k":[10,20,0]},
+                  "p":{"a":1,"k":[
+                    {"t":0,"s":[100,120,0],"e":[200,220,0],"o":{"x":[0.25],"y":[0.1]},"i":{"x":[0.75],"y":[1]}},
+                    {"t":90,"s":[200,220,0]}
+                  ]},
+                  "s":{"a":0,"k":[100,100,100]},
+                  "r":{"a":0,"k":15},
+                  "o":{"a":0,"k":75}
+                }
+              }]
+            }
+            """.trimIndent(),
+        ) as JsonObj
+        val document = LottieDocument(root)
+
+        val graph = VectorSceneGraphAdapter.fromDocument(document, 0.0)
+        val node = assertNotNull(graph.find("source-parent"))
+
+        assertEquals(VectorNodeKind.NULL, node.kind)
+        assertEquals("Nested null", node.name)
+        assertTrue(node.sourceXml!!.contains("nullobj"))
+        assertEquals(2, node.transform.tracks["positionX"]!!.size)
+        assertEquals(100.0, node.transform.tracks["positionX"]!!.first().value, 0.001)
+        assertEquals("bezier", node.transform.tracks["positionX"]!!.first().interpolation)
+        assertEquals(0.75, node.transform.opacity, 0.001)
+        assertEquals(10.0, node.transform.pivotX, 0.001)
+        assertEquals(20.0, node.transform.pivotY, 0.001)
+    }
+
+    @Test
+    fun svgProjectionUsesExactMatricesAndDoesNotMultiplyNestedOpacityTwice() {
+        val child = VectorSceneNode(
+            id = "child",
+            name = "Child",
+            kind = VectorNodeKind.SHAPE,
+            transform = VectorTransform(opacity = 0.5, matrixOverride = Affine.translate(20.0, 30.0)),
+        )
+        val parent = VectorSceneNode(
+            id = "parent",
+            name = "Parent",
+            kind = VectorNodeKind.GROUP,
+            transform = VectorTransform(opacity = 0.5),
+            children = listOf(child),
+        )
+        val graph = VectorSceneGraph(
+            100, 100, 30.0, 30.0,
+            VectorSceneNode("root", "Scene", VectorNodeKind.SCENE, children = listOf(parent)),
+        )
+        val svg = VectorSceneSvg.toSvg(graph)
+
+        assertTrue(svg.contains("matrix(1 0 0 1 20 30)"))
+        assertTrue(svg.contains("opacity=\"0.5\""))
+        assertTrue(!svg.contains("opacity=\"0.25\""))
+    }
+}
