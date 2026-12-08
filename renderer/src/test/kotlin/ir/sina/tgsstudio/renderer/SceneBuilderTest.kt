@@ -142,7 +142,12 @@ class SceneBuilderTest {
         val text = """{"ind":2,"ty":5,"nm":"t","ks":${ks()},"t":{"d":{"k":[{"s":{"t":"hello","s":40,"f":"Roboto","j":0,"lh":48,"ls":0,"fc":[1,1,1],"sc":[0,0,0],"sw":2,"sz":[512,0]}}]}},"ip":0,"op":60}"""
         val textScene = SceneBuilder(doc("[$text]")).build(0.0)
         assertEquals("hello", textScene.layers.single().text?.text)
-        assertEquals(Rgba(0.0, 0.0, 0.0, 1.0), textScene.layers.single().text?.strokeColor)
+        val textStroke = textScene.layers.single().text?.strokeColor
+        assertNotNull(textStroke)
+        assertEquals(0.0, textStroke!!.r)
+        assertEquals(0.0, textStroke.g)
+        assertEquals(0.0, textStroke.b)
+        assertEquals(1.0, textStroke.a)
         assertEquals(2.0, textScene.layers.single().text?.strokeWidth)
         assertTrue("text layers" !in textScene.unsupported)
     }
