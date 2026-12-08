@@ -234,13 +234,13 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
 
     fun save() {
         if (state.toolSettingsOpen) state.confirmToolSettings()
-        runCatching { store.save(state.projectId, doc, renderThumbnail(doc)) }
+        runCatching { store.save(state.projectId, doc, renderThumbnail(doc, contentResolver = context.contentResolver)) }
             .onSuccess { state.markSaved(); state.message = if (lang == Lang.FA) "ذخیره شد" else "Saved" }
             .onFailure { state.message = if (lang == Lang.FA) "ذخیره نشد" else "Couldn't save" }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         if (state.toolSettingsOpen) state.confirmToolSettings()
-        if (state.dirty) runCatching { store.save(state.projectId, doc, renderThumbnail(doc)); state.markSaved() }
+        if (state.dirty) runCatching { store.save(state.projectId, doc, renderThumbnail(doc, contentResolver = context.contentResolver)); state.markSaved() }
     }
 
     fun writeExport(uri: android.net.Uri?, kind: ExportKind) {
