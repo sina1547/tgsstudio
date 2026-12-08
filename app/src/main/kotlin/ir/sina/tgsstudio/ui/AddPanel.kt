@@ -32,6 +32,11 @@ import ir.sina.tgsstudio.editor.Creator
 import ir.sina.tgsstudio.editor.Skeleton
 import ir.sina.tgsstudio.editor.Target
 import ir.sina.tgsstudio.editor.ShapeTarget
+import ir.sina.tgsstudio.editor.LayerTarget
+import ir.sina.tgsstudio.document.json.JsonArr
+import ir.sina.tgsstudio.document.json.JsonNum
+import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonStr
 import ir.sina.tgsstudio.renderer.Rgba
 
 @Composable
@@ -192,6 +197,144 @@ fun TextDialog(
                     else onDismiss()
                 }
             }) { Text(if (editingTarget == null) tr("Add", "افزودن") else tr("Save text", "ذخیره متن"), color = StudioColors.Accent) }
+        },
+        dismissButton = { TextButton(onDismiss) { Text(tr("Cancel", "انصراف"), color = StudioColors.TextMuted) } },
+    )
+    if (picking) ColorPickerDialog(color, { color = it }, { picking = false })
+}
+
+
+/**
+ * Edits a native Lottie text layer in place. Unlike TextDialog (which creates
+ * editable vector outlines), this keeps the original type=5 text layer and
+ * updates its text-document payload so the text remains live after saving.
+ */
+@Composable
+fun LiveTextDialog(state: EditorState, target: LayerTarget, onDismiss: () -> Unit) {
+    val raw = state.session.index.layerRaw(target.layer)
+    val style = raw?.obj("t")?.obj("d")?.arr("k")?.items
+        ?.firstOrNull()?.let { (it as? JsonObj)?.obj("s") }
+    val fontKey = style?.string("f").orEmpty()
+    val fontInfo = state.session.doc.root.obj("fonts")?.arr("list")?.items
+        ?.filterIsInstance<JsonObj>()?.firstOrNull { it.string("fName") == fontKey }
+    var text by remember(target, state.tick) { mutableStateOf(style?.string("t").orEmpty()) }
+    var family by remember(target, state.tick) {
+        mutableStateOf(fontInfo?.string("fFamily") ?: fontKey.substringBeforeLast('-', "sans-serif"))
+    }
+    var sizeText by remember(target, state.tick) { mutableStateOf((style?.double("s") ?: 48.0).toString()) }
+    var weightText by remember(target, state.tick) {
+        mutableStateOf((fontInfo?.int("fWeight") ?: 400).toString())
+    }
+    var italic by remember(target, state.tick) {
+        mutableStateOf(fontInfo?.string("fStyle")?.contains("italic", true) == true)
+    }
+    var alignment by remember(target, state.tick) {
+        mutableStateOf((style?.int("j") ?: 0).coerceIn(0, 2))
+    }
+    var lineHeightText by remember(target, state.tick) {
+        mutableStateOf((style?.double("lh") ?: 57.6).toString())
+    }
+    var trackingText by remember(target, state.tick) {
+        mutableStateOf((style?.double("tr") ?: style?.double("ls") ?: 0.0).toString())
+    }
+    val colors = style?.arr("fc")?.items.orEmpty().mapNotNull { (it as? JsonNum)?.value?.toDouble() }
+    var color by remember(target, state.tick) {
+        mutableStateOf(Rgba(
+            colors.getOrElse(0) { 1.0 }, colors.getOrElse(1) { 1.0 },
+            colors.getOrElse(2) { 1.0 }, style?.double("fa") ?: 1.0,
+        ))
+    }
+    var picking by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudioColors.Panel,
+        title = { Text(tr("Edit live text", "ویرایش متن زنده"), color = StudioColors.TextPrimary) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                OutlinedTextField(text, { text = it; error = null }, minLines = 2, maxLines = 5,
+                    label = { Text(tr("Text content", "محتوای متن")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(family, { family = it }, singleLine = true,
+                    label = { Text(tr("Font family", "خانواده فونت")) }, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(sizeText, { sizeText = it.filter { c -> c.isDigit() || c == '.' } },
+                        singleLine = true, label = { Text(tr("Size", "اندازه")) }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(weightText, { weightText = it.filter(Char::isDigit) },
+                        singleLine = true, label = { Text(tr("Weight", "وزن")) }, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(lineHeightText, { lineHeightText = it.filter { c -> c.isDigit() || c == '.' } },
+                        singleLine = true, label = { Text(tr("Line height", "ارتفاع خط")) }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(trackingText, { trackingText = it.filter { c -> c.isDigit() || c == '.' || c == '-' } },
+                        singleLine = true, label = { Text(tr("Tracking", "فاصله حروف")) }, modifier = Modifier.weight(1f))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Swatch(color.toColor(), { picking = true })
+                    SmallButton(tr("Italic", "مورب"), { italic = !italic }, primary = italic)
+                    SmallButton(tr("Left", "چپ"), { alignment = 0 }, primary = alignment == 0)
+                    SmallButton(tr("Center", "وسط"), { alignment = 2 }, primary = alignment == 2)
+                    SmallButton(tr("Right", "راست"), { alignment = 1 }, primary = alignment == 1)
+                }
+                Text(
+                    tr("This edits the native text document directly. It does not rasterize or convert the layer to paths.",
+                        "این بخش خودِ متن زنده را ویرایش می‌کند و لایه را به تصویر یا مسیر تبدیل نمی‌کند."),
+                    color = StudioColors.TextMuted, fontSize = 12.sp,
+                )
+                error?.let { Text(it, color = StudioColors.Danger, fontSize = 12.sp) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val fontSize = sizeText.toDoubleOrNull()?.takeIf { it in 1.0..1536.0 }
+                val weight = weightText.toIntOrNull()?.coerceIn(100, 900)
+                val lineHeight = lineHeightText.toDoubleOrNull()?.takeIf { it > 0.0 }
+                val tracking = trackingText.toDoubleOrNull()
+                if (fontSize == null || weight == null || lineHeight == null || tracking == null || family.isBlank()) {
+                    error = tr("Check the font and numeric values.", "فونت و مقادیر عددی را بررسی کنید.")
+                } else {
+                    val safeFamily = family.trim()
+                    val styleName = when {
+                        italic && weight >= 600 -> "Bold Italic"
+                        italic -> "Italic"
+                        weight >= 600 -> "Bold"
+                        else -> "Regular"
+                    }
+                    val newFontKey = safeFamily.replace(Regex("\\s+"), "-") + "-" + styleName.replace(" ", "")
+                    state.act {
+                        edit("Edit live text layer") {
+                            val layer = index.layerRaw(target.layer) ?: return@edit
+                            if (layer.int("ty") != 5) return@edit
+                            val textFrames = layer.obj("t")?.obj("d")?.arr("k")?.items.orEmpty()
+                            val styles = textFrames.filterIsInstance<JsonObj>().mapNotNull { it.obj("s") }
+                            if (styles.isEmpty()) return@edit
+                            styles.forEach { item ->
+                                item.putString("t", text)
+                                item.putString("f", newFontKey)
+                                item.putDouble("s", fontSize)
+                                item.putInt("j", alignment)
+                                item.putDouble("lh", lineHeight)
+                                item.putDouble("tr", tracking)
+                                item["fc"] = JsonArr(mutableListOf(JsonNum(color.r), JsonNum(color.g), JsonNum(color.b)))
+                                item.putDouble("fa", color.a)
+                            }
+                            val fonts = doc.root.obj("fonts")?.arr("list")
+                                ?: JsonArr().also { list ->
+                                    val rootFonts = doc.root.obj("fonts") ?: JsonObj().also { doc.root["fonts"] = it }
+                                    rootFonts["list"] = list
+                                }
+                            val entry = fonts.items.filterIsInstance<JsonObj>().firstOrNull { it.string("fName") == newFontKey }
+                            val fontRecord = entry ?: JsonObj().also { fonts.items += it }
+                            fontRecord.putString("fName", newFontKey)
+                            fontRecord.putString("fFamily", safeFamily)
+                            fontRecord.putString("fStyle", styleName)
+                            fontRecord.putInt("fWeight", weight)
+                            if (!fontRecord.has("ascent")) fontRecord.putDouble("ascent", 75.0)
+                        }
+                    }
+                    onDismiss()
+                }
+            }) { Text(tr("Save live text", "ذخیره متن زنده"), color = StudioColors.Accent) }
         },
         dismissButton = { TextButton(onDismiss) { Text(tr("Cancel", "انصراف"), color = StudioColors.TextMuted) } },
     )
