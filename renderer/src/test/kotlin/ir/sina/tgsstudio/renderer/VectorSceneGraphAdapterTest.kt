@@ -88,9 +88,9 @@ class VectorSceneGraphAdapterTest {
         assertEquals(1, node.textAlignment)
         assertEquals(0.8, node.textColor!!.a, 0.001)
         val svg = VectorSceneSvg.toSvg(graph)
-        assertTrue(svg.contains("font-family=\\"Vazirmatn\\""))
-        assertTrue(svg.contains("font-weight=\\"700\\""))
-        assertTrue(svg.contains("text-anchor=\\"end\\""))
+        assertTrue(svg.contains("font-family=\"Vazirmatn\""))
+        assertTrue(svg.contains("font-weight=\"700\""))
+        assertTrue(svg.contains("text-anchor=\"end\""))
         assertTrue(svg.contains("سلام دنیا"))
     }
 

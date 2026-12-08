@@ -64,7 +64,7 @@ class VectorSceneGraphTest {
 
     @Test
     fun svgProjectionAppliesAdditiveAndSubtractMaskGeometry() {
-        val outer = Shapes.rect(0.0, 0.0, 80.0, 80.0)
+        val outer = Shapes.rect(0.0, 0.0, 80.0, 80.0, 0.0)
         val cutout = Shapes.ellipse(0.0, 0.0, 24.0, 24.0)
         val node = VectorSceneNode(
             id = "masked", name = "Masked shape", kind = VectorNodeKind.SHAPE,
@@ -77,10 +77,10 @@ class VectorSceneGraphTest {
         val graph = VectorSceneGraph(100, 100, 30.0, 30.0, VectorSceneNode("root", "Scene", VectorNodeKind.SCENE, children = listOf(node)))
         val svg = VectorSceneSvg.toSvg(graph)
         assertTrue(svg.contains("<clipPath"))
-        assertTrue(svg.contains("clip-path=\\"url(#am-clip-"))
+        assertTrue(svg.contains("clip-path=\"url(#am-clip-"))
         assertTrue(svg.contains("<mask"))
-        assertTrue(svg.contains("mask=\\"url(#am-mask-"))
-        assertTrue(svg.contains("fill=\\"black\\""))
+        assertTrue(svg.contains("mask=\"url(#am-mask-"))
+        assertTrue(svg.contains("fill=\"black\""))
     }
     @Test
     fun svgEscapesTextAndNodeIdentifiers() {
