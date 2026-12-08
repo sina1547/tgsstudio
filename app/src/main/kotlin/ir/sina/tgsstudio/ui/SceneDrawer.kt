@@ -85,21 +85,40 @@ private fun DrawScope.drawSceneLayer(l: SceneLayer, contentResolver: ContentReso
         })
         drawLayerBody(l, contentResolver)
         l.matte?.let { m ->
-            canvas.saveLayer(BIG, Paint().apply {
-                blendMode = if (m.inverted) BlendMode.DstOut else BlendMode.DstIn
-                if (m.luma) colorFilter = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
-                    1f, 0f, 0f, 0f, 0f,
-                    0f, 1f, 0f, 0f, 0f,
-                    0f, 0f, 1f, 0f, 0f,
-                    0.2126f, 0.7152f, 0.0722f, 0f, 0f,
-                )))
-            })
-            drawSceneLayer(m.layer, contentResolver)
-            canvas.restore()
+            if (!m.luma) {
+                canvas.saveLayer(BIG, Paint().apply {
+                    blendMode = if (m.inverted) BlendMode.DstOut else BlendMode.DstIn
+                })
+                drawSceneLayer(m.layer, contentResolver)
+                canvas.restore()
+            } else {
+                // Luma is an alpha operation, not a grayscale color operation. First convert
+                // source RGB to luminance in the alpha channel, then multiply by the source
+                // alpha in a second pass. This preserves transparent/partially-transparent
+                // matte pixels and source-layer opacity instead of accidentally treating every
+                // non-transparent matte pixel as fully opaque.
+                canvas.saveLayer(BIG, Paint().apply {
+                    blendMode = if (m.inverted) BlendMode.DstOut else BlendMode.DstIn
+                })
+                canvas.saveLayer(BIG, Paint().apply {
+                    colorFilter = ColorFilter.colorMatrix(ColorMatrix(MatteLuma.colorMatrix()))
+                })
+                drawSceneLayer(m.layer.withOpacity(1.0), contentResolver)
+                canvas.restore()
+                canvas.saveLayer(BIG, Paint().apply { blendMode = BlendMode.DstIn })
+                drawSceneLayer(m.layer, contentResolver)
+                canvas.restore()
+                canvas.restore()
+            }
         }
         canvas.restore()
     }
 }
+
+private fun SceneLayer.withOpacity(value: Double): SceneLayer = SceneLayer(
+    ref, name, matrix, value, items, children, masks, matte, blendMode,
+    imageData, imageWidth, imageHeight, videoPath, videoTimeUs, text, imagePath,
+)
 
 private fun Int.toComposeBlendMode(): BlendMode = when (this) {
     1 -> BlendMode.Multiply
