@@ -104,6 +104,35 @@ class AlightMotionXmlImporterTest {
     }
 
     @Test
+    fun convertsAlightMotionHalfExtentShapeSizesAndTextEmScale() {
+        val xml = """
+            <scene title="AM size units" width="512" height="512" fps="30" totalTime="1000">
+              <shape id="rect" label="Rect" s=".rect" fillType="color">
+                <transform><location value="256,256,0"/></transform>
+                <fillColor value="#ffff0000"/>
+                <property name="size" type="vec2" value="120,80"/>
+              </shape>
+              <text id="text" label="Text" size="40" font="googlefonts?name=Roboto&amp;weight=400">
+                <transform><location value="256,256,0"/></transform>
+                <content>سلام</content>
+              </text>
+            </scene>
+        """.trimIndent().toByteArray()
+        val imported = AlightMotionXmlImporter.parse(xml, "size units")
+        val scene = SceneBuilder(imported.document).build(0.0)
+        val rect = scene.layers.single { it.name == "Rect" }
+        val points = rect.items.flatMap { it.contours }.flatMap { contour ->
+            contour.segments.flatMap { segment ->
+                listOf(segment.x0, segment.x1, segment.x2, segment.x3)
+            }
+        }
+        assertEquals(240.0, points.maxOrNull()!! - points.minOrNull()!!, 0.001)
+        val text = scene.layers.single { it.name == "Text" }.text
+        assertNotNull(text)
+        assertEquals(120.0, text!!.fontSize, 0.001)
+    }
+
+    @Test
     fun importsLayersNestedUnderProjectRootAndNamespace() {
         val xml = """
             <am:project xmlns:am="urn:alight-motion" name="Wrapped XML" width="640" height="360" fps="24" duration="1500">

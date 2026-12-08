@@ -248,10 +248,15 @@ internal object AlightMotionXmlImporter {
         }.substringAfterLast('.').lowercase()
         val props = e.descendants().filter { it.localTag() == "property" }
             .associateBy { it.getAttribute("name").ifBlank { it.getAttribute("key") } }
-        val size = props["size"]?.getAttribute("value")?.numbers()
+        // AM's native size property stores half-extents (radius/half-width/half-height),
+        // while Lottie rc/el and the native editor store full width and height.
+        // Convert only the native property form; legacy width/height attributes are full sizes.
+        val nativeSize = props["size"]?.getAttribute("value")?.numbers()
+        val size = nativeSize
             ?: doubleArrayOf(e.doubleAttr("width", 200.0), e.doubleAttr("height", e.doubleAttr("width", 200.0)))
-        val w = size.getOrElse(0) { 200.0 }.coerceAtLeast(1.0)
-        val h = size.getOrElse(1) { w }.coerceAtLeast(1.0)
+        val sizeScale = if (nativeSize != null) 2.0 else 1.0
+        val w = (size.getOrElse(0) { 200.0 } * sizeScale).coerceAtLeast(1.0)
+        val h = (size.getOrElse(1) { size.getOrElse(0) { 200.0 } } * sizeScale).coerceAtLeast(1.0)
         val radius = props["cornerRadius"]?.doubleAttr("value", minOf(w, h) / 2.0)
             ?: props["roundness"]?.doubleAttr("value", 0.0) ?: e.doubleAttr("rx", 0.0)
         val inner = props["innerRadius"]?.doubleAttr("value", minOf(w, h) / 4.0) ?: minOf(w, h) / 4.0
@@ -504,7 +509,8 @@ internal object AlightMotionXmlImporter {
         // Preserve intentional spaces in text nodes (for example, "Friday ").
         // Only trim wrapper text when the XML has no explicit content element.
         val content = contentElement?.textContent.orEmpty().ifEmpty { e.textContent?.trim().orEmpty() }
-        val size = e.doubleAttr("size", e.doubleAttr("fontSize", 48.0)).coerceIn(1.0, 512.0)
+        // Alight Motion XML text size is one third of the actual em size used on canvas.
+        val size = (e.doubleAttr("size", e.doubleAttr("fontSize", 48.0)) * 3.0).coerceIn(1.0, 1536.0)
         val spec = e.getAttribute("font")
         val family = Regex("name=([^&]+)").find(spec)?.groupValues?.get(1)?.replace('+', ' ') ?: "Roboto"
         val weight = Regex("weight=(\\d+)").find(spec)?.groupValues?.get(1)?.toIntOrNull() ?: 400

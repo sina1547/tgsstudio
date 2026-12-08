@@ -188,7 +188,7 @@ private fun DrawScope.drawLayerBody(l: SceneLayer) {
 private fun DrawScope.drawTextLayer(text: SceneText) {
     if (text.text.isEmpty()) return
     val width = text.wrapWidth.toInt().coerceIn(1, 8192)
-    val size = text.fontSize.toFloat().coerceIn(1f, 512f)
+    val size = text.fontSize.toFloat().coerceIn(1f, 1536f)
     val paint = TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.argb(
             (text.color.a * 255).toInt().coerceIn(0, 255),
