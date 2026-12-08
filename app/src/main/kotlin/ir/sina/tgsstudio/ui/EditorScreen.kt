@@ -152,11 +152,25 @@ private fun mediaDisplayName(context: Context, uri: android.net.Uri, mime: Strin
     return if (extension.isEmpty()) raw else "$raw.$extension"
 }
 
+private fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray {
+    val output = ByteArrayOutputStream(minOf(maxBytes, 64 * 1024))
+    val buffer = ByteArray(64 * 1024)
+    var total = 0L
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        total += count
+        require(total <= maxBytes.toLong()) { "Imported file exceeds the " + (maxBytes / (1024 * 1024)) + " MB import limit." }
+        output.write(buffer, 0, count)
+    }
+    return output.toByteArray()
+}
+
 private suspend fun readRasterFrame(context: Context, uri: android.net.Uri): RasterFrameAsset {
     val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
     val name = mediaDisplayName(context, uri, mime)
     val bytes = withContext(Dispatchers.IO) {
-        context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read PNG sequence frame.")
+        context.contentResolver.openInputStream(uri)?.use { readBoundedBytes(it, 32 * 1024 * 1024) } ?: error("Could not read PNG sequence frame.")
     }
     require(bytes.size <= 32 * 1024 * 1024) { "PNG sequence frame exceeds the 32 MB import limit." }
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -340,7 +354,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             svgPathReplaceTarget = null
         } else {
             runCatching {
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream")
+                val bytes = context.contentResolver.openInputStream(uri)?.use { readBoundedBytes(it, 16 * 1024 * 1024) } ?: error("no stream")
                 parseSvgPathReplacementChoices(bytes.toString(Charsets.UTF_8))
             }.onSuccess { choices ->
                 when {
@@ -429,11 +443,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                     when {
                         name.endsWith(".svg", true) || mime.contains("svg") -> {
                             val svgText = withContext(Dispatchers.IO) {
-                                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
-                                    val text = reader.readText()
-                                    require(text.length <= MAX_SVG_IMPORT_CHARS) { "SVG exceeds the 8 MB import limit." }
-                                    text
-                                } ?: error("no stream")
+                                context.contentResolver.openInputStream(uri)?.use { input -> readBoundedBytes(input, 8 * 1024 * 1024).toString(Charsets.UTF_8) } ?: error("no stream")
                             }
                             val result = state.act { addSvg(svgText, pendingImportParent) }
                             if (result == null || result.groups.isEmpty()) error("No supported vector paths in SVG")
@@ -470,7 +480,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                                     ?: error("Could not add animated image frame")
                                 imageImported++
                             } else if (name.endsWith(".webp", true)) {
-                                val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream") }
+                                val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { readBoundedBytes(it, 32 * 1024 * 1024) } ?: error("no stream") }
                                 require(bytes.size <= 32 * 1024 * 1024) { "Image is larger than the 32 MB import limit." }
                                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -483,7 +493,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                         }
                         name.endsWith(".png", true) || name.endsWith(".jpg", true) || name.endsWith(".jpeg", true) ||
                             name.endsWith(".webp", true) || mime in setOf("image/png", "image/jpeg", "image/webp") -> {
-                            val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream") }
+                            val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { readBoundedBytes(it, 32 * 1024 * 1024) } ?: error("no stream") }
                             require(bytes.size <= 32 * 1024 * 1024) { "Image is larger than the 32 MB import limit." }
                             val imageMime = when {
                                 name.endsWith(".png", true) || mime == "image/png" -> "image/png"
@@ -499,7 +509,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                             imageImported++
                         }
                         name.endsWith(".tgs", true) || name.endsWith(".json", true) || mime.contains("gzip") || mime.contains("json") -> {
-                            val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no stream") }
+                            val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { readBoundedBytes(it, 64 * 1024 * 1024) } ?: error("no stream") }
                             val document = TgsCodec.read(bytes)
                             state.act { addTgsComposition(document) } ?: error("Could not add TGS composition")
                             tgsImported++
