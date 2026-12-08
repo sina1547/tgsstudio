@@ -115,28 +115,49 @@ private fun Int.toComposeBlendMode(): BlendMode = when (this) {
     else -> BlendMode.SrcOver
 }
 
+private const val MAX_MEDIA_BITMAP_DIMENSION = 2048
+
+private fun sampledImageSize(width: Int, height: Int): Int {
+    var sample = 1
+    val largest = maxOf(width, height).coerceAtLeast(1)
+    while (largest / sample > MAX_MEDIA_BITMAP_DIMENSION) sample *= 2
+    return sample
+}
+
+private fun imageBitmapCache(): LruCache<String, androidx.compose.ui.graphics.ImageBitmap> =
+    object : LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(24 * 1024) {
+        override fun sizeOf(key: String, value: androidx.compose.ui.graphics.ImageBitmap): Int =
+            (value.width.toLong() * value.height.toLong() * 4L / 1024L).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+    }
+
 private object EmbeddedImageCache {
-    private val cache = LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(12)
+    private val cache = imageBitmapCache()
     fun get(dataUri: String): androidx.compose.ui.graphics.ImageBitmap? {
         val key = "${dataUri.length}:${dataUri.hashCode()}"
         cache.get(key)?.let { return it }
         val payload = dataUri.substringAfter("base64,", "")
         if (payload.isBlank()) return null
         val bytes = runCatching { Base64.decode(payload, Base64.DEFAULT) }.getOrNull() ?: return null
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val options = BitmapFactory.Options().apply { inSampleSize = sampledImageSize(bounds.outWidth, bounds.outHeight) }
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap() ?: return null
         cache.put(key, bitmap)
         return bitmap
     }
 }
 
 private object ExternalImageCache {
-    private val cache = LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(8)
+    private val cache = imageBitmapCache()
     fun get(path: String): androidx.compose.ui.graphics.ImageBitmap? {
         cache.get(path)?.let { return it }
         val filePath = path.removePrefix("file://")
         val file = java.io.File(filePath)
         if (!file.isFile) return null
-        val image = runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull() ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        val options = BitmapFactory.Options().apply { inSampleSize = sampledImageSize(bounds.outWidth, bounds.outHeight) }
+        val image = runCatching { BitmapFactory.decodeFile(file.absolutePath, options)?.asImageBitmap() }.getOrNull() ?: return null
         cache.put(path, image)
         return image
     }
