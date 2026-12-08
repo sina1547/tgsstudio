@@ -1,6 +1,7 @@
 package ir.sina.tgsstudio.editor
 
 import ir.sina.tgsstudio.document.LayerRef
+import ir.sina.tgsstudio.document.json.JsonParser
 import ir.sina.tgsstudio.document.ShapeRef
 import ir.sina.tgsstudio.renderer.Bezier
 import ir.sina.tgsstudio.renderer.Rgba
@@ -476,6 +477,32 @@ class SessionTest {
         assertTrue(s.convertEditableTextToShapes(target))
         assertNull(s.index.shapeRaw(target.ref)?.string("sinaText"))
     }
+
+    @Test fun convertingImportedLiveTextLayerCreatesEditableShapesAndIsUndoable() {
+        val s = session()
+        val layer = JsonParser.parse(
+            """{"ddd":0,"ind":1,"ty":5,"nm":"Live Persian text","ip":0,"op":90,"st":0,
+              "ks":{"a":{"a":0,"k":[0,0,0]},"p":{"a":0,"k":[256,256,0]},"s":{"a":0,"k":[100,100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+              "t":{"d":{"k":[{"s":{"t":"سلام","f":"Roboto","s":120,"j":2,"lh":140,"fc":[1,1,1],"fa":1,"sz":[512,0]}}]}}}"""
+        ) as ir.sina.tgsstudio.document.json.JsonObj
+        s.edit("Add imported live text") { doc.root.arr("layers")!!.items.add(layer) }
+        val ref = LayerRef(null, 0)
+        val originalTransform = s.index.layerRaw(ref)!!.obj("ks").toString()
+        val path = Bezier(true, doubleArrayOf(0.0, 0.0, 40.0, 0.0, 40.0, 40.0, 0.0, 40.0), DoubleArray(8), DoubleArray(8))
+        assertTrue(s.convertLiveTextLayerToShapes(ref, listOf(path), Rgba(1.0, 1.0, 1.0, 1.0)))
+        val converted = s.index.layerRaw(ref)!!
+        assertEquals(4, converted.int("ty"))
+        assertEquals("Live Persian text", converted.string("nm"))
+        assertEquals(originalTransform, converted.obj("ks").toString())
+        assertNull(converted.obj("t"))
+        val group = converted.arr("shapes")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().single()
+        val items = group.arr("it")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
+        assertTrue(items.any { it.string("ty") == "sh" })
+        assertTrue(items.any { it.string("ty") == "fl" })
+        s.undo()
+        assertEquals(5, s.index.layerRaw(ref)!!.int("ty"))
+    }
+
 
     @Test fun alignSelectionToSelectionMovesObjectsToCombinedSelectionEdges() {
         val s = session()
