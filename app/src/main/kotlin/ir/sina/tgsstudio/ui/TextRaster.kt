@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
@@ -31,16 +32,22 @@ object TextRaster {
         tracking: Float = 0f,
         wrapWidth: Int? = null,
         lineHeightPx: Float? = null,
+        fontWeight: Int? = null,
     ): Mask? {
         if (text.isBlank()) return null
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = sizePx.coerceIn(12f, 600f)
             color = android.graphics.Color.BLACK
-            val style = (if (bold) Typeface.BOLD else Typeface.NORMAL) or (if (italic) Typeface.ITALIC else 0)
-            val baseTypeface = fontPath?.let { runCatching { Typeface.createFromFile(it) }.getOrNull() }
-                ?: fontFamily?.takeIf { it.isNotBlank() }?.let { Typeface.create(it, Typeface.NORMAL) }
-                ?: Typeface.DEFAULT
-            this.typeface = Typeface.create(baseTypeface, style)
+            val resolvedWeight = fontWeight?.coerceIn(100, 900) ?: if (bold) 700 else 400
+            val style = (if (resolvedWeight >= 600) Typeface.BOLD else Typeface.NORMAL) or (if (italic) Typeface.ITALIC else 0)
+            val baseTypeface = if (!fontPath.isNullOrBlank()) {
+                runCatching { Typeface.createFromFile(fontPath) }.getOrNull() ?: return null
+            } else {
+                fontFamily?.takeIf { it.isNotBlank() }?.let { Typeface.create(it, Typeface.NORMAL) } ?: Typeface.DEFAULT
+            }
+            this.typeface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                Typeface.create(baseTypeface, resolvedWeight, italic)
+            } else Typeface.create(baseTypeface, style)
             letterSpacing = if (sizePx > 0f) tracking / sizePx else 0f
         }
         val measuredWidth = text.split('\n').maxOfOrNull { paint.measureText(it) } ?: 0f
@@ -99,17 +106,21 @@ object TextRaster {
         wrapWidth: Int? = null,
         lineHeightPx: Float? = null,
         tolerance: Double = 1.0,
+        fontWeight: Int? = null,
     ): VectorTextOutlines? {
-        if (text.isBlank()) return null
+        if (text.isBlank() || text.length > 16_384) return null
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = sizePx.coerceIn(12f, 600f)
-            val style = (if (bold) Typeface.BOLD else Typeface.NORMAL) or (if (italic) Typeface.ITALIC else 0)
+            val resolvedWeight = fontWeight?.coerceIn(100, 900) ?: if (bold) 700 else 400
+            val style = (if (resolvedWeight >= 600) Typeface.BOLD else Typeface.NORMAL) or (if (italic) Typeface.ITALIC else 0)
             val baseTypeface = if (!fontPath.isNullOrBlank()) {
                 runCatching { Typeface.createFromFile(fontPath) }.getOrNull() ?: return null
             } else {
                 fontFamily?.takeIf { it.isNotBlank() }?.let { Typeface.create(it, Typeface.NORMAL) } ?: Typeface.DEFAULT
             }
-            typeface = Typeface.create(baseTypeface, style)
+            typeface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                Typeface.create(baseTypeface, resolvedWeight, italic)
+            } else Typeface.create(baseTypeface, style)
             letterSpacing = if (sizePx > 0f) tracking / sizePx else 0f
         }
         val measuredWidth = text.split('\n').maxOfOrNull { paint.measureText(it) } ?: 0f
@@ -154,7 +165,7 @@ object TextRaster {
         var remainingPoints = 250_000
         do {
             val length = measure.length
-            if (length > 0f && measure.isClosed && remainingPoints >= 3) {
+            if (length > 0f && measure.isClosed && remainingPoints >= 8) {
                 val step = tolerance.coerceIn(0.35, 4.0).toFloat()
                 val samples = kotlin.math.ceil(length / step).toInt().coerceIn(8, minOf(8192, remainingPoints))
                 val position = FloatArray(2)
@@ -167,7 +178,7 @@ object TextRaster {
                 if (points.size >= 3) contours += fitClosedContour(points)
                 remainingPoints -= points.size
             }
-            if (remainingPoints < 3) break
+            if (remainingPoints < 8) break
         } while (measure.nextContour())
         return contours
     }

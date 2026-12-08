@@ -1322,13 +1322,20 @@ class EditorSession(val doc: LottieDocument) {
     }
 
     /** Adds text as hand-drawn centerline strokes ([lines] extracted from a rendered mask by [Skeleton]). */
-    private fun tagEditableText(group: JsonObj, sourceText: String?, fontSize: Double, lineSpacing: Double, fontPath: String?, bold: Boolean, italic: Boolean, color: Rgba, filled: Boolean) {
+    private fun tagEditableText(
+        group: JsonObj, sourceText: String?, fontSize: Double, lineSpacing: Double, fontPath: String?,
+        bold: Boolean, italic: Boolean, color: Rgba, filled: Boolean,
+        fontWeight: Int = if (bold) 700 else 400, tracking: Double = 0.0, alignment: Int = 2,
+    ) {
         if (sourceText.isNullOrEmpty()) return
         group.putString("sinaText", sourceText)
         group.putDouble("sinaTextSize", fontSize)
         group.putDouble("sinaTextLeading", lineSpacing)
         group.putString("sinaTextFont", fontPath.orEmpty())
         group.putInt("sinaTextBold", if (bold) 1 else 0)
+        group.putInt("sinaTextWeight", fontWeight.coerceIn(100, 900))
+        group.putDouble("sinaTextTracking", tracking.coerceIn(-100.0, 200.0))
+        group.putInt("sinaTextAlignment", alignment.coerceIn(0, 2))
         group.putInt("sinaTextItalic", if (italic) 1 else 0)
         group.putInt("sinaTextMode", if (filled) 1 else 0)
         group.putDouble("sinaTextColorR", color.r)
@@ -1341,9 +1348,10 @@ class EditorSession(val doc: LottieDocument) {
         lines: Centerline, scale: Double, color: Rgba, name: String = "Text", parent: Target? = null,
         sourceText: String? = null, fontSize: Double = 220.0, lineSpacing: Double = 1.0,
         fontPath: String? = null, bold: Boolean = false, italic: Boolean = false,
+        fontWeight: Int = if (bold) 700 else 400, tracking: Double = 0.0, alignment: Int = 2,
     ): LayerTarget? {
         val (g, _) = CenterlineShape.group(lines, scale, color, name) ?: return null
-        tagEditableText(g, sourceText, fontSize, lineSpacing, fontPath, bold, italic, color, false)
+        tagEditableText(g, sourceText, fontSize, lineSpacing, fontPath, bold, italic, color, false, fontWeight, tracking, alignment)
         return if (parent == null) addLayer(name, doc.width / 2.0, doc.height / 2.0, color, g)
         else insertGroupsAtTarget(name, listOf(g), parent)
     }
@@ -1353,6 +1361,7 @@ class EditorSession(val doc: LottieDocument) {
         contours: List<Bezier>, scale: Double, color: Rgba, name: String = "Text", parent: Target? = null,
         sourceText: String? = null, fontSize: Double = 220.0, lineSpacing: Double = 1.0,
         fontPath: String? = null, bold: Boolean = false, italic: Boolean = false,
+        fontWeight: Int = if (bold) 700 else 400, tracking: Double = 0.0, alignment: Int = 2,
     ): LayerTarget? {
         if (contours.isEmpty()) return null
         var minX = Double.MAX_VALUE; var minY = Double.MAX_VALUE
@@ -1372,7 +1381,7 @@ class EditorSession(val doc: LottieDocument) {
             Creator.pathItem(Bezier(true, vertices, DoubleArray(vertices.size), DoubleArray(vertices.size)), "Glyph contour ${index + 1}")
         } + Creator.fill(color)
         val group = Creator.group(name, *items.toTypedArray())
-        tagEditableText(group, sourceText, fontSize, lineSpacing, fontPath, bold, italic, color, true)
+        tagEditableText(group, sourceText, fontSize, lineSpacing, fontPath, bold, italic, color, true, fontWeight, tracking, alignment)
         return if (parent == null) addLayer(name, doc.width / 2.0, doc.height / 2.0, color, group)
         else insertGroupsAtTarget(name, listOf(group), parent)
     }
@@ -1380,6 +1389,7 @@ class EditorSession(val doc: LottieDocument) {
     fun replaceOutlinedText(
         target: ShapeTarget, contours: List<Bezier>, scale: Double, color: Rgba, name: String,
         sourceText: String, fontSize: Double, lineSpacing: Double, fontPath: String?, bold: Boolean, italic: Boolean,
+        fontWeight: Int = if (bold) 700 else 400, tracking: Double = 0.0, alignment: Int = 2,
     ): Boolean {
         if (contours.isEmpty()) return false
         var minX = Double.MAX_VALUE; var minY = Double.MAX_VALUE
@@ -1396,16 +1406,17 @@ class EditorSession(val doc: LottieDocument) {
             Creator.pathItem(Bezier(true, vertices, DoubleArray(vertices.size), DoubleArray(vertices.size)), "Glyph contour ${index + 1}")
         } + Creator.fill(color)
         val group = Creator.group(name, *items.toTypedArray())
-        tagEditableText(group, sourceText, fontSize, lineSpacing, fontPath, bold, italic, color, true)
+        tagEditableText(group, sourceText, fontSize, lineSpacing, fontPath, bold, italic, color, true, fontWeight, tracking, alignment)
         return replaceEditableText(target, group)
     }
 
     fun replaceCenterlineText(
         target: ShapeTarget, lines: Centerline, scale: Double, color: Rgba, name: String,
         sourceText: String, fontSize: Double, lineSpacing: Double, fontPath: String?, bold: Boolean, italic: Boolean,
+        fontWeight: Int = if (bold) 700 else 400, tracking: Double = 0.0, alignment: Int = 2,
     ): Boolean {
         val (group, _) = CenterlineShape.group(lines, scale, color, name) ?: return false
-        tagEditableText(group, sourceText, fontSize, lineSpacing, fontPath, bold, italic, color, false)
+        tagEditableText(group, sourceText, fontSize, lineSpacing, fontPath, bold, italic, color, false, fontWeight, tracking, alignment)
         return replaceEditableText(target, group)
     }
 
@@ -1432,7 +1443,7 @@ class EditorSession(val doc: LottieDocument) {
         val raw = index.shapeRaw(target.ref) ?: return false
         if (raw.string("sinaText").isNullOrBlank()) return false
         edit("Convert text to shapes") {
-            listOf("sinaText", "sinaTextSize", "sinaTextLeading", "sinaTextFont", "sinaTextBold", "sinaTextItalic", "sinaTextMode", "sinaTextColorR", "sinaTextColorG", "sinaTextColorB", "sinaTextColorA")
+            listOf("sinaText", "sinaTextSize", "sinaTextLeading", "sinaTextFont", "sinaTextBold", "sinaTextWeight", "sinaTextTracking", "sinaTextAlignment", "sinaTextItalic", "sinaTextMode", "sinaTextColorR", "sinaTextColorG", "sinaTextColorB", "sinaTextColorA")
                 .forEach { raw.fields.remove(it) }
         }
         return true

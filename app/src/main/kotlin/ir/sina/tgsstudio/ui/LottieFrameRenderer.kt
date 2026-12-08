@@ -94,7 +94,7 @@ internal class LottieFrameRenderer(
                         }
                     } else {
                         val file = java.io.File(source.removePrefix("file://"))
-                        if (!file.isFile) null else {
+                        if (!file.isFile || file.length() > 32L * 1024L * 1024L) null else {
                             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                             BitmapFactory.decodeFile(file.absolutePath, bounds)
                             BitmapFactory.decodeFile(

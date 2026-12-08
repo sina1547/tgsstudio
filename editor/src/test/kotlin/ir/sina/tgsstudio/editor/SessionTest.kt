@@ -464,18 +464,29 @@ class SessionTest {
         val layer = s.addOutlinedText(
             listOf(path), 1.0, Rgba(1.0, 1.0, 1.0, 1.0), "Hello",
             sourceText = "Hello", fontSize = 48.0, lineSpacing = 1.2, bold = true,
+            fontWeight = 500, tracking = 2.5, alignment = 1,
         )!!
         val target = ShapeTarget(ShapeRef(layer.layer, listOf(0)))
         assertEquals("Hello", s.index.shapeRaw(target.ref)?.string("sinaText"))
+        assertEquals(500, s.index.shapeRaw(target.ref)?.int("sinaTextWeight"))
+        assertEquals(2.5, s.index.shapeRaw(target.ref)?.double("sinaTextTracking") ?: 0.0, 0.001)
+        assertEquals(1, s.index.shapeRaw(target.ref)?.int("sinaTextAlignment"))
         assertTrue(s.replaceOutlinedText(
             target, listOf(path), 1.2, Rgba(0.2, 0.8, 1.0, 1.0), "World",
-            "World", 64.0, 1.0, null, false, true,
+            "World", 64.0, 1.0, null, false, true, 900, -1.25, 2,
         ))
         val updated = s.index.shapeRaw(target.ref)!!
         assertEquals("World", updated.string("sinaText"))
         assertEquals(64.0, updated.double("sinaTextSize"))
+        assertEquals(900, updated.int("sinaTextWeight"))
+        assertEquals(-1.25, updated.double("sinaTextTracking"), 0.001)
+        assertEquals(2, updated.int("sinaTextAlignment"))
         assertTrue(s.convertEditableTextToShapes(target))
-        assertNull(s.index.shapeRaw(target.ref)?.string("sinaText"))
+        val converted = s.index.shapeRaw(target.ref)
+        assertNull(converted?.string("sinaText"))
+        assertNull(converted?.int("sinaTextWeight"))
+        assertNull(converted?.double("sinaTextTracking"))
+        assertNull(converted?.int("sinaTextAlignment"))
     }
 
     @Test fun convertingImportedLiveTextLayerCreatesEditableShapesAndIsUndoable() {

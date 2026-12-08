@@ -28,6 +28,7 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.graphics.Typeface
+import android.os.Build
 import android.util.Base64
 import android.util.LruCache
 import java.io.ByteArrayOutputStream
@@ -43,6 +44,8 @@ import ir.sina.tgsstudio.renderer.Gradient
 import ir.sina.tgsstudio.renderer.Join
 import ir.sina.tgsstudio.renderer.PaintItem
 import ir.sina.tgsstudio.renderer.Scene
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import ir.sina.tgsstudio.renderer.SceneLayer
 import ir.sina.tgsstudio.renderer.SceneText
 
@@ -135,6 +138,7 @@ private fun imageBitmapCache(): LruCache<String, androidx.compose.ui.graphics.Im
 
 private object EmbeddedImageCache {
     private val cache = imageBitmapCache()
+    @Synchronized
     fun get(dataUri: String): androidx.compose.ui.graphics.ImageBitmap? {
         val key = "${dataUri.length}:${dataUri.hashCode()}"
         cache.get(key)?.let { return it }
@@ -156,6 +160,7 @@ private object ExternalImageCache {
     private const val MAX_EXTERNAL_IMAGE_BYTES = 32L * 1024L * 1024L
     private val cache = imageBitmapCache()
 
+    @Synchronized
     fun get(path: String, contentResolver: ContentResolver?): androidx.compose.ui.graphics.ImageBitmap? {
         cache.get(path)?.let { return it }
         val image = if (path.startsWith("content://", ignoreCase = true)) {
@@ -184,7 +189,7 @@ private object ExternalImageCache {
             )?.asImageBitmap()
         } else {
             val file = java.io.File(path.removePrefix("file://"))
-            if (!file.isFile) return null
+            if (!file.isFile || file.length() > MAX_EXTERNAL_IMAGE_BYTES) return null
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -196,6 +201,23 @@ private object ExternalImageCache {
         cache.put(path, image)
         return image
     }
+}
+
+suspend fun preloadSceneImages(scene: Scene, contentResolver: ContentResolver?): List<String> = withContext(Dispatchers.IO) {
+    val errors = mutableListOf<String>()
+    fun visit(layer: SceneLayer) {
+        val label = layer.name.ifBlank { "image layer" }
+        val embedded = layer.imageData
+        val external = layer.imagePath
+        if (embedded != null && EmbeddedImageCache.get(embedded) == null && errors.size < 3) {
+            errors += "$label: embedded image is invalid or exceeds the 32 MB decode limit"
+        } else if (embedded == null && external != null && ExternalImageCache.get(external, contentResolver) == null && errors.size < 3) {
+            errors += "$label: external image is missing, inaccessible, or invalid; its URI permission may have expired"
+        }
+        layer.children.forEach(::visit)
+    }
+    scene.layers.forEach(::visit)
+    errors
 }
 
 private object VideoFrameCache {
@@ -275,7 +297,10 @@ private fun DrawScope.drawTextLayer(text: SceneText) {
         textSize = size
         val style = (if (text.fontWeight >= 600) Typeface.BOLD else Typeface.NORMAL) or
             (if (text.italic) Typeface.ITALIC else Typeface.NORMAL)
-        typeface = Typeface.create(text.fontFamily.ifBlank { "sans-serif" }, style)
+        val baseTypeface = Typeface.create(text.fontFamily.ifBlank { "sans-serif" }, Typeface.NORMAL)
+        typeface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Typeface.create(baseTypeface, text.fontWeight.coerceIn(100, 900), text.italic)
+        } else Typeface.create(baseTypeface, style)
         letterSpacing = (text.tracking / size).toFloat()
     }
     val alignment = when (text.alignment) {

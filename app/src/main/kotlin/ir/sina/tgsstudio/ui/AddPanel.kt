@@ -95,7 +95,13 @@ fun TextDialog(
 ) {
     val existing = editingTarget?.let { state.session.index.shapeRaw(it.ref) }
     var text by remember(editingTarget) { mutableStateOf(existing?.string("sinaText").orEmpty()) }
-    var bold by remember(editingTarget) { mutableStateOf(existing?.int("sinaTextBold") == 1) }
+    var fontWeightText by remember(editingTarget) {
+        mutableStateOf((existing?.int("sinaTextWeight") ?: if (existing?.int("sinaTextBold") == 1) 700 else 400).toString())
+    }
+    val fontWeight = fontWeightText.toIntOrNull()?.coerceIn(100, 900) ?: 400
+    val bold = fontWeight >= 600
+    var trackingText by remember(editingTarget) { mutableStateOf((existing?.double("sinaTextTracking") ?: 0.0).toString()) }
+    var alignment by remember(editingTarget) { mutableStateOf((existing?.int("sinaTextAlignment") ?: 2).coerceIn(0, 2)) }
     var italic by remember(editingTarget) { mutableStateOf(existing?.int("sinaTextItalic") == 1) }
     var filledOutline by remember(editingTarget) { mutableStateOf(editingTarget == null || existing?.int("sinaTextMode") != 0) }
     var lineSpacing by remember(editingTarget) { mutableStateOf((existing?.double("sinaTextLeading") ?: 1.0).toString()) }
@@ -119,12 +125,21 @@ fun TextDialog(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(fontSize, { fontSize = it.filter { ch -> ch.isDigit() || ch == '.' } }, singleLine = true, label = { Text(tr("Size (px)", "اندازه (پیکسل)")) }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(lineSpacing, { lineSpacing = it.filter { ch -> ch.isDigit() || ch == '.' } }, singleLine = true, label = { Text(tr("Leading", "فاصله خطوط")) }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(lineSpacing, { lineSpacing = it.filter { ch -> ch.isDigit() || ch == '.' } }, singleLine = true, label = { Text(tr("Line height ×", "ارتفاع خط ×")) }, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(fontWeightText, { fontWeightText = it.filter(Char::isDigit) }, singleLine = true, label = { Text(tr("Weight (100–900)", "وزن (۱۰۰ تا ۹۰۰)")) }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(trackingText, { trackingText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == '-' } }, singleLine = true, label = { Text(tr("Tracking (px)", "فاصله حروف")) }, modifier = Modifier.weight(1f))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Swatch(color.toColor(), { picking = true })
-                    SmallButton(tr("Bold", "ضخیم"), { bold = !bold }, primary = bold)
+                    SmallButton(tr("Bold", "ضخیم"), { fontWeightText = if (bold) "400" else "700" }, primary = bold)
                     SmallButton(tr("Italic", "مورب"), { italic = !italic }, primary = italic)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallButton(tr("Left", "چپ"), { alignment = 0 }, primary = alignment == 0)
+                    SmallButton(tr("Center", "وسط"), { alignment = 2 }, primary = alignment == 2)
+                    SmallButton(tr("Right", "راست"), { alignment = 1 }, primary = alignment == 1)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmallButton(tr("Filled outline", "حروف توپر"), { filledOutline = true }, primary = filledOutline)
@@ -141,8 +156,16 @@ fun TextDialog(
             TextButton({
                 val px = fontSize.toFloatOrNull()?.coerceIn(12f, 600f) ?: 220f
                 val leading = lineSpacing.toFloatOrNull()?.coerceIn(0.8f, 2.5f) ?: 1f
-                val vector = if (filledOutline) TextRaster.vectorOutlines(text, px, bold, activeFontPath, leading, italic) else null
-                val mask = if (!filledOutline) TextRaster.mask(text, px, bold, activeFontPath, leading, italic) else null
+                val weight = fontWeightText.toIntOrNull()?.coerceIn(100, 900) ?: 400
+                val trackingPx = trackingText.toFloatOrNull()?.coerceIn(-100f, 200f) ?: 0f
+                val vector = if (filledOutline) TextRaster.vectorOutlines(
+                    text, px, weight >= 600, activeFontPath, leading, italic,
+                    alignment = alignment, tracking = trackingPx, fontWeight = weight,
+                ) else null
+                val mask = if (!filledOutline) TextRaster.mask(
+                    text, px, weight >= 600, activeFontPath, leading, italic,
+                    alignment = alignment, tracking = trackingPx, fontWeight = weight,
+                ) else null
                 val layoutWidth = vector?.width ?: mask?.width ?: 0
                 val layoutHeight = vector?.height ?: mask?.height ?: 0
                 if (layoutWidth <= 0 || layoutHeight <= 0) {
@@ -153,16 +176,16 @@ fun TextDialog(
                     val added = if (filledOutline) {
                         val contours = vector?.contours.orEmpty()
                         if (contours.isEmpty()) false else if (editingTarget != null) {
-                            state.act { replaceOutlinedText(editingTarget, contours, scale, color, layerName, text, px.toDouble(), leading.toDouble(), activeFontPath, bold, italic) }
+                            state.act { replaceOutlinedText(editingTarget, contours, scale, color, layerName, text, px.toDouble(), leading.toDouble(), activeFontPath, weight >= 600, italic, weight, trackingPx.toDouble(), alignment) }
                         } else {
-                            state.act { addOutlinedText(contours, scale, color, layerName, parent, text, px.toDouble(), leading.toDouble(), activeFontPath, bold, italic) } != null
+                            state.act { addOutlinedText(contours, scale, color, layerName, parent, text, px.toDouble(), leading.toDouble(), activeFontPath, weight >= 600, italic, weight, trackingPx.toDouble(), alignment) } != null
                         }
                     } else {
                         val lines = Skeleton.centerline(mask ?: error(noText))
                         if (lines.paths.isEmpty()) false else if (editingTarget != null) {
-                            state.act { replaceCenterlineText(editingTarget, lines, scale, color, layerName, text, px.toDouble(), leading.toDouble(), state.fontPath, bold, italic) }
+                            state.act { replaceCenterlineText(editingTarget, lines, scale, color, layerName, text, px.toDouble(), leading.toDouble(), activeFontPath, weight >= 600, italic, weight, trackingPx.toDouble(), alignment) }
                         } else {
-                            state.act { addCenterlineText(lines, scale, color, layerName, parent, text, px.toDouble(), leading.toDouble(), state.fontPath, bold, italic) } != null
+                            state.act { addCenterlineText(lines, scale, color, layerName, parent, text, px.toDouble(), leading.toDouble(), activeFontPath, weight >= 600, italic, weight, trackingPx.toDouble(), alignment) } != null
                         }
                     }
                     if (!added) error = noText

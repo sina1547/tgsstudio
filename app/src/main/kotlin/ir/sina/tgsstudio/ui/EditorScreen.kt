@@ -641,6 +641,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                                             tracking = text.tracking.toFloat(),
                                             wrapWidth = width.toInt(),
                                             lineHeightPx = text.lineHeight.toFloat(),
+                                            fontWeight = text.fontWeight,
                                         )
                                         val outlines = vector?.contours.orEmpty()
                                         val anchorOffset = when (text.alignment) {

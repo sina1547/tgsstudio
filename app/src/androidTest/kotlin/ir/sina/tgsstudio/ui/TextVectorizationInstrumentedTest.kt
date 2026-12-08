@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.document.json.JsonParser
@@ -21,6 +22,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
 
 @RunWith(AndroidJUnit4::class)
@@ -48,6 +50,24 @@ class TextVectorizationInstrumentedTest {
     @Test
     fun missingExplicitFontDoesNotSilentlySubstituteAnotherTypeface() {
         assertNull(TextRaster.vectorOutlines("A", sizePx = 64f, fontPath = "/missing/tgsstudio-test-font.ttf"))
+    }
+
+    @Test
+    fun invalidContentUriReturnsAnAssetDiagnosticWithoutCrashing() = runBlocking {
+        val root = JsonParser.parse(
+            """{"v":"5.5.2","fr":30,"ip":0,"op":30,"w":2,"h":1,
+                "assets":[{"id":"missing-image","w":2,"h":1,"sinaImagePath":"content://tgsstudio.invalid/missing.png"}],
+                "layers":[{"ind":1,"ty":2,"nm":"Missing image","refId":"missing-image",
+                    "ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"p":{"a":0,"k":[0,0,0]},
+                         "a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]}},
+                    "ip":0,"op":30,"st":0,"sw":2,"sh":1}]}"""
+        ) as JsonObj
+        val document = LottieDocument(root)
+        val errors = preloadSceneImages(
+            SceneBuilder(document).build(0.0),
+            InstrumentationRegistry.getInstrumentation().targetContext.contentResolver,
+        )
+        assertTrue("An inaccessible content URI should be reported", errors.any { it.contains("external image") })
     }
 
     @Test

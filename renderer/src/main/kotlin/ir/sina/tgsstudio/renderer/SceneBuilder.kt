@@ -146,7 +146,19 @@ class SceneBuilder(private val doc: LottieDocument) {
         val family = fontInfo?.string("fFamily")
             ?: fontName.substringBeforeLast('-', fontName).ifBlank { "sans-serif" }
         val fontStyle = fontInfo?.string("fStyle") ?: fontName.substringAfterLast('-', "")
-        val weight = if (fontStyle.contains("bold", ignoreCase = true)) 700 else 400
+        val normalizedStyle = fontStyle.lowercase().replace(" ", "").replace("-", "")
+        val parsedWeight = when {
+            "thin" in normalizedStyle -> 100
+            "extralight" in normalizedStyle || "ultralight" in normalizedStyle -> 200
+            "light" in normalizedStyle -> 300
+            "medium" in normalizedStyle -> 500
+            "semibold" in normalizedStyle || "demibold" in normalizedStyle -> 600
+            "extrabold" in normalizedStyle || "ultrabold" in normalizedStyle -> 800
+            "black" in normalizedStyle || "heavy" in normalizedStyle -> 900
+            "bold" in normalizedStyle -> 700
+            else -> 400
+        }
+        val weight = (fontInfo?.int("fWeight") ?: parsedWeight).coerceIn(100, 900)
         val colorValues = style.arr("fc")?.items?.mapNotNull { (it as? JsonNum)?.value?.toDouble() }.orEmpty()
         val color = Rgba(
             colorValues.getOrElse(0) { 1.0 }.coerceIn(0.0, 1.0),

@@ -43,10 +43,12 @@ jobs:
       - name: Android runtime tests on API 35 emulator
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          emulator-boot-timeout: 600
+          disable-animations: true
           script: gradle --no-daemon --stacktrace :app:connectedDebugAndroidTest
 
       # Verify FFmpegKit runtime and the encoders used by animated exports.
@@ -97,6 +99,8 @@ jobs:
             renderer/build/reports/tests
             editor/build/reports/tests
             export/build/reports/tests
+            app/build/reports/androidTests/connected/
+            app/build/outputs/androidTest-results/connected/
           if-no-files-found: warn
 
       - name: Upload debug APK for CI testing
@@ -108,7 +112,7 @@ jobs:
       # A push to main must never publish an APK signed with an ephemeral debug key.
       - name: Validate release signing secrets and keystore
         id: signing
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish]')
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
@@ -144,7 +148,7 @@ jobs:
           echo "Release signing credentials and key alias validated."
 
       - name: Build signed release APK
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish]')
         env:
           SIGNING_STORE_FILE: ${{ steps.signing.outputs.store_file }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
@@ -153,7 +157,7 @@ jobs:
         run: gradle --no-daemon --stacktrace :app:assembleRelease
 
       - name: Verify and rename signed release APK
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish]')
         env:
           VERSION_NAME: ${{ steps.app_version.outputs.version_name }}
         shell: bash
@@ -166,14 +170,14 @@ jobs:
           cp "$RELEASE_APK" "app/build/outputs/apk/named/TGSStudio_v${VERSION_NAME}.apk"
 
       - name: Upload signed release APK artifact
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish]')
         uses: actions/upload-artifact@v6
         with:
           name: TGSStudio-v${{ steps.app_version.outputs.version_name }}-signed
           path: app/build/outputs/apk/named/TGSStudio_v${{ steps.app_version.outputs.version_name }}.apk
 
       - name: Publish signed release APK
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish]')
         uses: softprops/action-gh-release@v3
         with:
           tag_name: build-${{ github.run_number }}

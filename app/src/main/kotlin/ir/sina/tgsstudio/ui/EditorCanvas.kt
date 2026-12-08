@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.snapshotFlow
@@ -84,6 +85,17 @@ fun EditorCanvas(state: EditorState, modifier: Modifier = Modifier) {
     val tick = state.tick                                           // re-read the session on every change
     val frame = state.frame
     val scene = remember(tick, frame) { state.session.scene(frame) }
+    LaunchedEffect(scene, contentResolver) {
+        val mediaErrors = preloadSceneImages(scene, contentResolver)
+        if (mediaErrors.isNotEmpty()) {
+            val detail = mediaErrors.joinToString(" | ")
+            state.message = if (state.isFa) {
+                "بارگذاری تصویر ناموفق بود: $detail"
+            } else {
+                "Image asset unavailable: $detail"
+            }
+        }
+    }
     val box = remember(tick, frame, state.tool) { if (state.tool == Tool.SELECT) state.session.selectionBox() else null }
     val docW = state.session.doc.width.toFloat(); val docH = state.session.doc.height.toFloat()
     // Native AM XML is represented as nested precompositions. Prefer the native
