@@ -157,6 +157,30 @@ class AlightMotionXmlImporterTest {
     }
 
     @Test
+    fun importsMediaAsAssetLayersAndRetainsExternalVideoReferences() {
+        val xml = """
+            <scene title="Media import" width="640" height="360" fps="30" totalTime="2000">
+              <media id="still" label="Embedded still" type="image" src="data:image/png;base64,AAAA" width="320" height="180"/>
+              <media id="clip" label="External clip" type="video" src="/storage/emulated/0/Movies/demo.mp4" width="640" height="360"/>
+            </scene>
+        """.trimIndent().toByteArray()
+        val imported = AlightMotionXmlImporter.parse(xml, "media")
+        assertEquals(2, imported.importedLayers)
+        assertEquals(0, imported.skippedLayers)
+        assertEquals(1, imported.skippedMedia)
+        val rawLayers = imported.document.root.arr("layers")!!.items.filterIsInstance<JsonObj>()
+        assertTrue(rawLayers.all { it.int("ty") == 2 })
+        val assets = imported.document.root.arr("assets")!!.items.filterIsInstance<JsonObj>().associateBy { it.string("id") }
+        val videoLayer = rawLayers.single { it.string("nm") == "External clip" }
+        val videoAsset = assets[videoLayer.string("refId")]!!
+        assertEquals("/storage/emulated/0/Movies/demo.mp4", videoAsset.string("sinaVideoPath"))
+        val scene = SceneBuilder(imported.document).build(0.0)
+        assertEquals("/storage/emulated/0/Movies/demo.mp4", scene.layers.single { it.name == "External clip" }.videoPath)
+        val stillLayer = rawLayers.single { it.string("nm") == "Embedded still" }
+        assertTrue(assets[stillLayer.string("refId")]!!.string("p")!!.startsWith("data:image/png;base64,"))
+    }
+
+    @Test
     fun importsLayersNestedUnderProjectRootAndNamespace() {
         val xml = """
             <am:project xmlns:am="urn:alight-motion" name="Wrapped XML" width="640" height="360" fps="24" duration="1500">

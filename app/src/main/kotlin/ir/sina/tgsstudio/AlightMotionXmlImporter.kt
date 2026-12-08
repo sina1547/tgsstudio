@@ -103,6 +103,32 @@ internal object AlightMotionXmlImporter {
             return count
         }
 
+        fun makeMedia(element: Element, index: Int, label: String, start: Double, end: Double, transform: JsonObj): JsonObj {
+            val source = element.getAttribute("src").ifBlank { element.getAttribute("path") }.trim()
+            val mediaType = element.getAttribute("type").lowercase()
+            val extension = source.substringBefore('?').substringAfterLast('.', "").lowercase()
+            val isVideo = mediaType.contains("video") || extension in setOf("mp4", "mov", "m4v", "mkv", "webm", "avi")
+            val embeddedImage = source.startsWith("data:image/") && source.contains(";base64,")
+            val width = element.intAttr("width", element.intAttr("w", 0)).coerceAtLeast(0)
+            val height = element.intAttr("height", element.intAttr("h", 0)).coerceAtLeast(0)
+            val assetId = uniqueAssetId(element.getAttribute("id").ifBlank { "am_media_$index" })
+            val asset = obj(
+                "id" to str(assetId), "nm" to str(label),
+                "w" to num(width), "h" to num(height),
+                "p" to str(source), "e" to num(if (embeddedImage) 1 else 0),
+            )
+            if (isVideo && source.isNotBlank()) asset.putString("sinaVideoPath", source)
+            assets.items += asset
+            if (!embeddedImage) media++
+            return baseLayer(index, 2, label, start, end, transform).also { layer ->
+                layer.putString("refId", assetId)
+                layer.putInt("sw", width)
+                layer.putInt("sh", height)
+                layer.putString("_amXml", element.toXml())
+                layer.putString("_amMediaSource", source)
+            }
+        }
+
         fun buildSceneLayers(container: Element, canvasWidth: Int, canvasHeight: Int, endMs: Double): JsonArr {
             val result = JsonArr()
             fun collectLayerElements(parent: Element): List<Element> = parent.elements().flatMap { child ->
@@ -174,15 +200,12 @@ internal object AlightMotionXmlImporter {
                         it.putString("_amXml", element.toXml())
                         it.putString("_amAudioSource", element.getAttribute("src"))
                     }
-                    tag in setOf("media", "image") -> {
-                        media++
-                        skipped++
-                        null
-                    }
+                    tag in setOf("media", "image") ->
+                        makeMedia(element, index + 1, label, start, end, transform)
                     else -> null
                 }
                 if (layer == null) {
-                    if (tag !in setOf("media", "image", "embedscene")) skipped++
+                    if (tag !in setOf("embedscene")) skipped++
                 } else {
                     // The preceding AM sibling in document order is above this one. After the
                     // bottom-to-top -> top-to-bottom reversal, a mask layer is therefore the
