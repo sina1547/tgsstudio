@@ -26,6 +26,7 @@ class LottieFrameRendererTest {
         val root = JsonParser.parse(
             """{"assets":[{"id":"precomp","layers":[
                 {"ind":11,"td":1},
+                {"ind":10},
                 {"ind":12,"tt":3,"sinaMatteSourceInd":11}
             ]}]}"""
         ) as JsonObj
@@ -33,6 +34,6 @@ class LottieFrameRendererTest {
         val normalized = normalizeTrackMatteOrder(root)
         val layers = normalized.arr("assets")!!.items.filterIsInstance<JsonObj>()
             .single().arr("layers")!!.items.filterIsInstance<JsonObj>()
-        assertEquals(listOf(11, 12), layers.map { it.int("ind") })
+        assertEquals(listOf(10, 11, 12), layers.map { it.int("ind") })
     }
 }

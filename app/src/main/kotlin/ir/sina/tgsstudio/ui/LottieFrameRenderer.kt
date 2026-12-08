@@ -155,8 +155,9 @@ private fun soloFilteredRoot(
     // A selected target needs its matte source too, even though that source is normally
     // suppressed as a standalone layer.
     val selectedMatteSourceIds = selected.mapNotNull { byIndex[it]?.raw?.int("sinaMatteSourceInd") }.toSet()
-    val selectedWithMatteSources = selected + layers.filter { it.raw.int("ind") in selectedMatteSourceIds }
-        .mapNotNull { it.index }
+    val selectedWithMatteSources = selected + layers.filter { layer ->
+        layer.raw.int("ind")?.let { it in selectedMatteSourceIds } == true
+    }.mapNotNull { it.index }
     val children = layers.filter { it.parentIndex != null }.groupBy { it.parentIndex!! }
     val visible = linkedSetOf<Int>()
     val ancestors = linkedSetOf<Int>()
