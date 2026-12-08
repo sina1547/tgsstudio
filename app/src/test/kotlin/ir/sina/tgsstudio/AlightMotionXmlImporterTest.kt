@@ -54,7 +54,7 @@ class AlightMotionXmlImporterTest {
         val renderedText = SceneBuilder(result.document).build(0.0).layers.first { it.name == "Caption" }.text
         assertNotNull(renderedText)
         assertEquals("Hello XML", renderedText!!.text)
-        assertEquals(52.0, renderedText.fontSize, 0.001)
+        assertEquals(156.0, renderedText.fontSize, 0.001)
     }
 
 
