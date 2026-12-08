@@ -12,6 +12,7 @@ import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.document.json.JsonWriter
 import ir.sina.tgsstudio.document.json.JsonArr
+import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.document.json.JsonValue
 import ir.sina.tgsstudio.document.json.JsonParser
 import ir.sina.tgsstudio.document.json.deepCopy
@@ -32,7 +33,7 @@ internal class LottieFrameRenderer(
     // TGS projects can coexist with app-only audio tracks (layer type 6). Audio is mixed by
     // FFmpeg after video rendering; passing those private layer types into Airbnb Lottie makes
     // its parser reject an otherwise valid composition. Keep the editable source untouched.
-    private val renderRoot = sanitizeLottieExportRoot(soloFilteredRoot(document, soloLayers))
+    private val renderRoot = sanitizeLottieExportRoot(normalizeTrackMatteOrder(soloFilteredRoot(document, soloLayers)))
     private val composition = run {
         val result = LottieCompositionFactory.fromJsonStringSync(JsonWriter.write(renderRoot), null)
         result.value ?: throw IllegalStateException(
@@ -151,6 +152,11 @@ private fun soloFilteredRoot(
     if (selected.isEmpty()) return copy
 
     val byIndex = layers.mapNotNull { layer -> layer.index?.let { it to layer } }.toMap()
+    // A selected target needs its matte source too, even though that source is normally
+    // suppressed as a standalone layer.
+    val selectedMatteSourceIds = selected.mapNotNull { byIndex[it]?.raw?.int("sinaMatteSourceInd") }.toSet()
+    val selectedWithMatteSources = selected + layers.filter { it.raw.int("ind") in selectedMatteSourceIds }
+        .mapNotNull { it.index }
     val children = layers.filter { it.parentIndex != null }.groupBy { it.parentIndex!! }
     val visible = linkedSetOf<Int>()
     val ancestors = linkedSetOf<Int>()
@@ -162,7 +168,7 @@ private fun soloFilteredRoot(
         }
     }
 
-    selected.forEach { index ->
+    selectedWithMatteSources.forEach { index ->
         visible += index
         includeDescendants(index)
         var parent = byIndex[index]?.parentIndex
@@ -189,6 +195,46 @@ private fun soloFilteredRoot(
             }
         }
     }
+    return copy
+}
+
+/**
+ * Lottie requires a track-matte source to be immediately above its target. The editor keeps
+ * the relationship by stable layer ID, so normalize only the render copy before handing it to
+ * Airbnb Lottie. Matte source layers are non-rendering by definition; moving them does not
+ * change the visible stacking order of artwork layers.
+ */
+internal fun normalizeTrackMatteOrder(root: JsonObj): JsonObj {
+    val copy = root.deepCopy() as JsonObj
+    fun normalize(value: JsonValue) {
+        when (value) {
+            is JsonObj -> {
+                value.arr("layers")?.let { layerArray ->
+                    val ordered = layerArray.items.filterIsInstance<JsonObj>().toMutableList()
+                    val targets = ordered.filter {
+                        it.int("tt")?.let { type -> type in 1..4 } == true &&
+                            it.int("sinaMatteSourceInd") != null
+                    }
+                    targets.forEach { target ->
+                        val sourceId = target.int("sinaMatteSourceInd") ?: return@forEach
+                        val source = ordered.firstOrNull {
+                            it.int("ind") == sourceId && it.int("td") == 1
+                        } ?: return@forEach
+                        if (ordered.indexOf(source) == ordered.indexOf(target) - 1) return@forEach
+                        ordered.remove(source)
+                        val targetIndex = ordered.indexOf(target)
+                        if (targetIndex >= 0) ordered.add(targetIndex, source)
+                    }
+                    layerArray.items.clear()
+                    layerArray.items.addAll(ordered)
+                }
+                value.fields.values.toList().forEach(::normalize)
+            }
+            is JsonArr -> value.items.toList().forEach(::normalize)
+            else -> Unit
+        }
+    }
+    normalize(copy)
     return copy
 }
 
