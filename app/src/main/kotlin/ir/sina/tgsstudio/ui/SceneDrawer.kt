@@ -41,6 +41,7 @@ import ir.sina.tgsstudio.renderer.Affine
 import ir.sina.tgsstudio.renderer.Cap
 import ir.sina.tgsstudio.renderer.Contour
 import ir.sina.tgsstudio.renderer.Gradient
+import ir.sina.tgsstudio.renderer.MatteLuma
 import ir.sina.tgsstudio.renderer.Join
 import ir.sina.tgsstudio.renderer.PaintItem
 import ir.sina.tgsstudio.renderer.Scene
