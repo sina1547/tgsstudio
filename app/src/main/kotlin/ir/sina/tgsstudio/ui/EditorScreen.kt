@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import ir.sina.tgsstudio.data.ProjectStore
+import ir.sina.tgsstudio.embedExternalImageAssets
 import ir.sina.tgsstudio.data.AppPrefs
 import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.editor.LayerTarget
@@ -272,33 +273,43 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             }
             return
         }
-        val exportResult = runCatching {
-            val bytes = if (selectedLayer == null) {
-                when (kind) {
-                    ExportKind.TGS -> Exporter.tgs(doc)
-                    ExportKind.JSON -> Exporter.lottieJson(doc).toByteArray(Charsets.UTF_8)
-                    ExportKind.SVG -> Exporter.svgFrame(doc, state.frame).toByteArray(Charsets.UTF_8)
-                    else -> error("Unsupported still-image export")
+        exportScope.launch {
+            val exportResult = runCatching {
+                val bytes = withContext(Dispatchers.IO) {
+                    val exportDoc = if (kind == ExportKind.TGS || kind == ExportKind.JSON) {
+                        embedExternalImageAssets(context, doc)
+                    } else doc
+                    val output = if (selectedLayer == null) {
+                        when (kind) {
+                            ExportKind.TGS -> Exporter.tgs(exportDoc)
+                            ExportKind.JSON -> Exporter.lottieJson(exportDoc).toByteArray(Charsets.UTF_8)
+                            ExportKind.SVG -> Exporter.svgFrame(exportDoc, state.frame).toByteArray(Charsets.UTF_8)
+                            else -> error("Unsupported still-image export")
+                        }
+                    } else {
+                        when (kind) {
+                            ExportKind.TGS -> Exporter.tgsLayer(exportDoc, selectedLayer)
+                            ExportKind.JSON -> Exporter.lottieJsonLayer(exportDoc, selectedLayer).toByteArray(Charsets.UTF_8)
+                            ExportKind.SVG -> Exporter.svgLayerFrame(exportDoc, state.frame, selectedLayer).toByteArray(Charsets.UTF_8)
+                            else -> error("Unsupported selected-layer export")
+                        }
+                    }
+                    if (kind == ExportKind.TGS) {
+                        check(TgsCodec.isGzip(output)) { "The generated TGS file is not gzip-compressed." }
+                        val roundTrip = TgsCodec.read(output)
+                        val errors = Validator.validate(roundTrip, asExported = false).filter { it.severity == Severity.ERROR }
+                        check(errors.isEmpty()) { "TGS validation failed: " + errors.joinToString { it.code + if (it.detail.isBlank()) "" else " (${it.detail})" } }
+                    }
+                    output
                 }
-            } else {
-                when (kind) {
-                    ExportKind.TGS -> Exporter.tgsLayer(doc, selectedLayer)
-                    ExportKind.JSON -> Exporter.lottieJsonLayer(doc, selectedLayer).toByteArray(Charsets.UTF_8)
-                    ExportKind.SVG -> Exporter.svgLayerFrame(doc, state.frame, selectedLayer).toByteArray(Charsets.UTF_8)
-                    else -> error("Unsupported selected-layer export")
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("no stream")
                 }
             }
-            if (kind == ExportKind.TGS) {
-                check(TgsCodec.isGzip(bytes)) { "The generated TGS file is not gzip-compressed." }
-                val roundTrip = TgsCodec.read(bytes)
-                val errors = Validator.validate(roundTrip, asExported = false).filter { it.severity == Severity.ERROR }
-                check(errors.isEmpty()) { "TGS validation failed: " + errors.joinToString { it.code + if (it.detail.isBlank()) "" else " (${it.detail})" } }
-            }
-            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("no stream")
+            exportResult.onFailure { exportError = describeMediaFailure(it) }
+            val ok = exportResult.isSuccess
+            Toast.makeText(context, if (ok) (if (lang == Lang.FA) "خروجی ${kind.ext.uppercase()} ذخیره شد" else "${kind.ext.uppercase()} exported") else (if (lang == Lang.FA) "خروجی ناموفق بود" else "Export failed"), Toast.LENGTH_SHORT).show()
         }
-        exportResult.onFailure { exportError = describeMediaFailure(it) }
-        val ok = exportResult.isSuccess
-        Toast.makeText(context, if (ok) (if (lang == Lang.FA) "خروجی ${kind.ext.uppercase()} ذخیره شد" else "${kind.ext.uppercase()} exported") else (if (lang == Lang.FA) "خروجی ناموفق بود" else "Export failed"), Toast.LENGTH_SHORT).show()
     }
     val tgsExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportKind.TGS.mime)) { writeExport(it, ExportKind.TGS) }
     val jsonExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportKind.JSON.mime)) { writeExport(it, ExportKind.JSON) }
