@@ -98,11 +98,49 @@ object TextRaster {
             if (current != start || points.size < 4) continue
             val simplified = simplifyClosed(points, tolerance)
             if (simplified.size < 3) continue
-            val vertices = DoubleArray(simplified.size * 2)
-            simplified.forEachIndexed { i, p -> vertices[i * 2] = p.first; vertices[i * 2 + 1] = p.second }
-            contours += Bezier(true, vertices, DoubleArray(vertices.size), DoubleArray(vertices.size))
+            contours += fitClosedContour(simplified)
         }
         return contours
+    }
+
+
+    /**
+     * Convert the simplified glyph boundary into cubic Bezier geometry.
+     * Smooth spans use Catmull-Rom-derived handles; detected corners keep zero
+     * handles so stems, terminals and counters remain crisp. Contour direction
+     * is unchanged, preserving opposite winding for glyph counters.
+     */
+    private fun fitClosedContour(points: List<Pair<Double, Double>>): Bezier {
+        val count = points.size
+        val vertices = DoubleArray(count * 2)
+        val incoming = DoubleArray(count * 2)
+        val outgoing = DoubleArray(count * 2)
+        points.forEachIndexed { i, point ->
+            vertices[i * 2] = point.first
+            vertices[i * 2 + 1] = point.second
+        }
+        for (i in 0 until count) {
+            val previous = points[(i - 1 + count) % count]
+            val current = points[i]
+            val next = points[(i + 1) % count]
+            val dx1 = current.first - previous.first
+            val dy1 = current.second - previous.second
+            val dx2 = next.first - current.first
+            val dy2 = next.second - current.second
+            val len1 = kotlin.math.hypot(dx1, dy1)
+            val len2 = kotlin.math.hypot(dx2, dy2)
+            if (len1 <= 1e-6 || len2 <= 1e-6) continue
+            val directionCosine = ((dx1 * dx2 + dy1 * dy2) / (len1 * len2)).coerceIn(-1.0, 1.0)
+            // Do not round genuine corners; smooth only gently turning boundary spans.
+            if (directionCosine < 0.55) continue
+            val hx = (next.first - previous.first) / 6.0
+            val hy = (next.second - previous.second) / 6.0
+            outgoing[i * 2] = hx
+            outgoing[i * 2 + 1] = hy
+            incoming[i * 2] = -hx
+            incoming[i * 2 + 1] = -hy
+        }
+        return Bezier(true, vertices, incoming, outgoing)
     }
 
     private fun simplifyClosed(points: List<Pair<Double, Double>>, epsilon: Double): List<Pair<Double, Double>> {
