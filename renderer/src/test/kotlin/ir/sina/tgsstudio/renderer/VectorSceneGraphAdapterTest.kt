@@ -70,6 +70,31 @@ class VectorSceneGraphAdapterTest {
     }
 
     @Test
+    fun liveTextTypographySurvivesSceneGraphProjectionAndSvgExport() {
+        val root = JsonParser.parse(
+            """{"v":"5.7.4","fr":30,"ip":0,"op":60,"w":512,"h":512,
+              "fonts":{"list":[{"fName":"Vazirmatn-Bold","fFamily":"Vazirmatn","fStyle":"Bold"}]},
+              "layers":[{"ddd":0,"ind":1,"ty":5,"nm":"Persian title","ip":0,"op":60,"st":0,
+                "ks":{"a":{"a":0,"k":[0,0,0]},"p":{"a":0,"k":[256,256,0]},"s":{"a":0,"k":[100,100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                "t":{"d":{"k":[{"s":{"t":"سلام دنیا","f":"Vazirmatn-Bold","s":36,"j":1,"lh":44,"tr":0,"fc":[0.1,0.2,0.3],"fa":0.8,"sz":[420,0]}}]}}}]}"""
+        ) as JsonObj
+        val graph = VectorSceneGraphAdapter.fromDocument(LottieDocument(root))
+        val node = graph.root.children.single()
+        assertEquals(VectorNodeKind.TEXT, node.kind)
+        assertEquals("سلام دنیا", node.textContent)
+        assertEquals("Vazirmatn", node.fontFamily)
+        assertEquals(36.0, node.fontSize!!, 0.001)
+        assertEquals(700, node.fontWeight)
+        assertEquals(1, node.textAlignment)
+        assertEquals(0.8, node.textColor!!.a, 0.001)
+        val svg = VectorSceneSvg.toSvg(graph)
+        assertTrue(svg.contains("font-family=\\"Vazirmatn\\""))
+        assertTrue(svg.contains("font-weight=\\"700\\""))
+        assertTrue(svg.contains("text-anchor=\\"end\\""))
+        assertTrue(svg.contains("سلام دنیا"))
+    }
+
+    @Test
     fun svgProjectionUsesExactMatricesAndDoesNotMultiplyNestedOpacityTwice() {
         val child = VectorSceneNode(
             id = "child",
