@@ -208,14 +208,30 @@ class SceneBuilder(private val doc: LottieDocument) {
         val out = ArrayList<SceneMask>()
         for (m in arr.items.filterIsInstance<JsonObj>()) {
             val mode = m.string("mode") ?: "a"
-            when (mode) {
-                "n" -> continue
-                "a", "s", "i", "f" -> {
-                    val b = PropEval.path(m.obj("pt"), frame) ?: continue
-                    out += SceneMask(listOf(b.toContour()), m.bool("inv") ?: false, mode)
-                }
-                else -> unsupported += "unknown mask mode"
+            if (mode !in setOf("n", "a", "s", "i", "f")) {
+                unsupported += "unknown mask mode"
+                continue
             }
+            val b = PropEval.path(m.obj("pt"), frame) ?: continue
+            val opacity = (PropEval.number(m.obj("o"), frame, 100.0) / 100.0).coerceIn(0.0, 1.0)
+            val feather = PropEval.values(m.obj("f"), frame)
+            val featherX = feather?.getOrNull(0)?.coerceIn(0.0, 4096.0) ?: 0.0
+            val featherY = feather?.getOrNull(1)?.coerceIn(0.0, 4096.0) ?: featherX
+            val expansion = PropEval.number(m.obj("x"), frame, 0.0).coerceIn(-4096.0, 4096.0)
+            val enabled = mode != "n" && m.bool("enabled") != false
+            if (enabled && opacity < 0.999) unsupported += "mask opacity"
+            if (enabled && (featherX > 0.0 || featherY > 0.0)) unsupported += "mask feather"
+            if (enabled && expansion != 0.0) unsupported += "mask expansion"
+            out += SceneMask(
+                contours = listOf(b.toContour()),
+                inverted = m.bool("inv") ?: false,
+                mode = mode,
+                opacity = opacity,
+                featherX = featherX,
+                featherY = featherY,
+                expansion = expansion,
+                enabled = enabled,
+            )
         }
         return out
     }
