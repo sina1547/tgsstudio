@@ -55,6 +55,7 @@ class AlightMotionXmlImporterTest {
         assertNotNull(renderedText)
         assertEquals("Hello XML", renderedText!!.text)
         assertEquals(156.0, renderedText.fontSize, 0.001)
+        assertTrue("Referenced font files must be reported as not embedded", result.fontWarnings.contains("Roboto"))
     }
 
 
