@@ -615,4 +615,28 @@ class SessionTest {
         assertTrue(bounds!!.width > 0.0 && bounds.height > 0.0)
     }
 
+    @Test
+    fun firstCanvasTapSelectsInnermostNestedShapeGroup() {
+        val s = session()
+        val inner = Creator.group(
+            "Inner group",
+            Creator.rectItem(100.0, 100.0),
+            Creator.fill(Rgba(1.0, 0.0, 0.0, 1.0)),
+        )
+        val outer = Creator.group("Outer group", inner)
+        val layer = Creator.shapeLayer(s.doc, s.doc.root.arr("layers"), "Nested artwork", 100.0, 100.0, outer)
+        s.doc.root.arr("layers")!!.items.add(layer)
+
+        s.tap(100.0, 100.0, 4.0, additive = false)
+
+        assertEquals(
+            ShapeTarget(ShapeRef(LayerRef(null, 0), listOf(0, 0))),
+            s.selection.single(),
+            "The first canvas tap must select the innermost editable group, not its layer parent",
+        )
+        // The parent remains independently selectable through the Layers panel.
+        s.select(listOf(LayerTarget(LayerRef(null, 0))))
+        assertEquals(LayerTarget(LayerRef(null, 0)), s.selection.single())
+    }
+
 }
