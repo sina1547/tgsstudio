@@ -249,4 +249,28 @@ class SceneBuilderTest {
         assertTrue(s.unsupported.any { it.startsWith("layer type 99") })
         assertTrue(s.unsupported.any { it.contains("zz_future") })
     }
+
+    @Test fun maskOpacityFeatherExpansionAndDisabledStateArePreserved() {
+        val path = """{"a":0,"k":{"c":true,"v":[[0,0],[20,0],[20,20]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}"""
+        val masks = ""","masksProperties":[
+            {"mode":"a","inv":true,"pt":$path,"o":${p("50")},"f":${p("[4,6]")},"x":${p("2")}},
+            {"mode":"n","pt":$path}
+        ]"""
+        val layer = shapeLayer(1, "Mask metadata", ks(), group(rect, fill, tr), masks)
+        val scene = SceneBuilder(doc("[$layer]")).build(0.0)
+        val active = scene.layers.single().masks[0]
+        assertEquals(true, active.inverted)
+        assertEquals(0.5, active.opacity, 0.0001)
+        assertEquals(4.0, active.featherX, 0.0001)
+        assertEquals(6.0, active.featherY, 0.0001)
+        assertEquals(2.0, active.expansion, 0.0001)
+        assertEquals(true, active.enabled)
+        val disabled = scene.layers.single().masks[1]
+        assertEquals("n", disabled.mode)
+        assertEquals(false, disabled.enabled)
+        assertTrue("mask opacity" in scene.unsupported)
+        assertTrue("mask feather" in scene.unsupported)
+        assertTrue("mask expansion" in scene.unsupported)
+    }
+
 }
