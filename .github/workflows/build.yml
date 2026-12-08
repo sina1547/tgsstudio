@@ -41,6 +41,7 @@ jobs:
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "Building TGS Studio v$VERSION_NAME (versionCode $VERSION_CODE)"
 
+      # Compile androidTest sources; hosted runners do not expose KVM for reliable emulator execution.
       - name: Unit tests and debug APK
         run: gradle --no-daemon --stacktrace :document:test :parser:test :renderer:test :editor:test :export:test :app:test :app:assembleDebugAndroidTest :app:assembleDebug
 
