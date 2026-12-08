@@ -39,7 +39,7 @@ object LayerOps {
         val src = arr.items.getOrNull(ref.index) as? JsonObj ?: return OpResult.Refused(OpResult.Reason.NOT_FOUND)
         val copy = src.deepCopy() as JsonObj
         copy.putInt("ind", Creator.nextIndex(arr))
-        copy.remove("td"); copy.remove("tt")
+        copy.remove("td"); copy.remove("tt"); copy.remove("sinaMatteSourceInd")
         copy.putString("nm", (src.string("nm") ?: "Layer") + " copy")
         arr.items.add(ref.index, copy)
         return OpResult.Ok(LayerRef(ref.scope, ref.index))
@@ -63,10 +63,27 @@ object LayerOps {
                 else if (oldParent !in existingIds) copy.remove("parent")
             }
             // Matte relationships are only safe when both adjacent partner layers are in this copied block.
-            val hasPreviousMatte = offset > 0 && source[offset - 1].int("td") == 1
-            val hasNextMatte = offset + 1 < source.size && source[offset + 1].int("tt") != null
+            val originalMatteSourceId = copy.int("sinaMatteSourceInd")
+            if (originalMatteSourceId != null) {
+                val mappedSourceId = idMap[originalMatteSourceId]
+                if (mappedSourceId != null) copy.putInt("sinaMatteSourceInd", mappedSourceId)
+                else if (originalMatteSourceId !in existingIds) {
+                    copy.remove("sinaMatteSourceInd")
+                    copy.remove("tt")
+                }
+            }
+            val copiedLayerId = original.int("ind")
+            val hasNextMatte = offset + 1 < source.size && (
+                source[offset + 1].int("tt") != null ||
+                    (copiedLayerId != null && source.any { it.int("sinaMatteSourceInd") == copiedLayerId })
+                )
+            val hasPreviousMatte = copy.int("sinaMatteSourceInd") != null ||
+                (offset > 0 && source[offset - 1].int("td") == 1)
             if (copy.int("td") == 1 && !hasNextMatte) copy.remove("td")
-            if (copy.int("tt") != null && !hasPreviousMatte) copy.remove("tt")
+            if (copy.int("tt") != null && !hasPreviousMatte) {
+                copy.remove("tt")
+                copy.remove("sinaMatteSourceInd")
+            }
             copy
         }
         copies.forEachIndexed { offset, copy -> arr.items.add(insertAt + offset, copy) }

@@ -32,6 +32,7 @@ class MaskOpsTest {
 
         assertEquals(true, session.setTrackMatte(target, source, 3))
         assertEquals(3, session.index.layerRaw(target)?.int("tt"))
+        assertEquals(1, session.index.layerRaw(target)?.int("sinaMatteSourceInd"))
         assertEquals(1, session.index.layerRaw(source)?.int("td"))
         session.undo()
         assertEquals(null, session.index.layerRaw(target)?.int("tt"))

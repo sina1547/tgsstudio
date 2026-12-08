@@ -273,4 +273,21 @@ class SceneBuilderTest {
         assertTrue("mask expansion" in scene.unsupported)
     }
 
+    @Test fun explicitTrackMatteSourceSurvivesLayerReordering() {
+        val source = shapeLayer(10, "Moved matte", ks(), group(rect, fill, tr), ""","td":1""")
+        val target = shapeLayer(20, "Moved target", ks(), group(rect, fill, tr), ""","tt":1,"sinaMatteSourceInd":10""")
+        val scene = SceneBuilder(doc("[$target,$source]")).build(0.0)
+        assertEquals(1, scene.layers.size)
+        assertEquals("Moved target", scene.layers.single().name)
+        assertEquals("Moved matte", scene.layers.single().matte?.layer?.name)
+    }
+
+    @Test fun unreferencedMatteSourceIsNotSilentlyHidden() {
+        val source = shapeLayer(10, "Orphan matte", ks(), group(rect, fill, tr), ""","td":1""")
+        val scene = SceneBuilder(doc("[$source]")).build(0.0)
+        assertEquals(listOf("Orphan matte"), scene.layers.map { it.name })
+        assertTrue(scene.layers.single().items.isNotEmpty())
+    }
+
+
 }

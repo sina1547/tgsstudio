@@ -40,22 +40,34 @@ class SceneBuilder(private val doc: LottieDocument) {
     ): List<SceneLayer> {
         if (depth > MAX_PRECOMP_DEPTH) { unsupported += "deeply nested precomps"; return emptyList() }
         fun matrixOf(l: Layer) = Transforms.layerFull(layers, l, frame)
+        // Explicit source IDs keep a matte attached when either layer is reordered. Older
+        // documents without the extension retain the standard adjacent td/tt fallback.
+        val matteSourceIds = layers.mapIndexedNotNull { index, target ->
+            if (target.raw.int("tt")?.let { it in 1..4 } == true) {
+                target.raw.int("sinaMatteSourceInd") ?: layers.getOrNull(index - 1)?.raw?.int("ind")
+            } else null
+        }.toSet()
 
         val out = ArrayList<SceneLayer>()
         // Bottom layer first, so later entries paint on top.
         for (idx in layers.indices.reversed()) {
             val l = layers[idx]
             if (scope == null && soloLayers.isNotEmpty() && LayerRef(null, idx) !in soloLayers) continue
-            if (l.raw.int("td") == 1 || l.hidden || frame < l.inPoint || frame >= l.outPoint) continue
+            val layerId = l.raw.int("ind")
+            val isReferencedMatteSource = layerId?.let { it in matteSourceIds } == true
+            if ((l.raw.int("td") == 1 && isReferencedMatteSource) || l.hidden || frame < l.inPoint || frame >= l.outPoint) continue
             try {
                 val built = buildLayer(l, matrixOf(l), frame, depth, LayerRef(scope, idx))
                 var matte: Matte? = null
                 val tt = l.raw.int("tt")
                 if (tt != null && tt != 0) {
-                    val src = layers.getOrNull(idx - 1)
-                    if (src != null && src.raw.int("td") == 1) {
-                        if (tt in 1..4) {
-                            val matteRef = LayerRef(scope, idx - 1)
+                    val explicitSourceId = l.raw.int("sinaMatteSourceInd")
+                    val sourceIndex = if (explicitSourceId != null) {
+                        layers.indexOfFirst { it.raw.int("ind") == explicitSourceId }
+                    } else idx - 1
+                    val src = layers.getOrNull(sourceIndex)
+                    if (src != null && src.raw.int("td") == 1 && tt in 1..4) {
+                        val matteRef = LayerRef(scope, sourceIndex)
                             // A track-matte source is not emitted as a normal layer, so its
                             // visibility window must be applied here. Otherwise a matte whose
                             // ip/op excludes the current frame incorrectly masks its target.
@@ -70,8 +82,9 @@ class SceneBuilder(private val doc: LottieDocument) {
                                 )
                             }
                             matte = Matte(inverted = tt == 2 || tt == 4, layer = srcLayer, luma = tt == 3 || tt == 4)
-                        } else unsupported += "unknown matte type"
-                    }
+                    } else if (tt in 1..4) {
+                        unsupported += "missing track matte source"
+                    } else unsupported += "unknown matte type"
                 }
                 out += if (matte != null) SceneLayer(built.ref, built.name, built.matrix, built.opacity, built.items, built.children, built.masks, matte, built.blendMode, built.imageData, built.imageWidth, built.imageHeight, built.videoPath, built.videoTimeUs, built.text, built.imagePath) else built
             } catch (e: RuntimeException) {

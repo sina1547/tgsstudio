@@ -598,8 +598,10 @@ class EditorSession(val doc: LottieDocument) {
             val layers = index.layerArray(target.scope) ?: return@edit
             val targetRaw = layers.items.getOrNull(target.index) as? JsonObj ?: return@edit
             val sourceRaw = layers.items.getOrNull(source.index) as? JsonObj ?: return@edit
+            val sourceId = sourceRaw.int("ind") ?: return@edit
             sourceRaw.putInt("td", 1)
             targetRaw.putInt("tt", type)
+            targetRaw.putInt("sinaMatteSourceInd", sourceId)
             applied = true
         }
         return applied
@@ -611,8 +613,16 @@ class EditorSession(val doc: LottieDocument) {
             val layers = index.layerArray(target.scope) ?: return@edit
             val raw = layers.items.getOrNull(target.index) as? JsonObj ?: return@edit
             if ((raw.int("tt") ?: 0) != 0) {
+                val sourceId = raw.int("sinaMatteSourceInd")
                 raw.remove("tt")
-                (layers.items.getOrNull(target.index - 1) as? JsonObj)?.remove("td")
+                raw.remove("sinaMatteSourceInd")
+                val source = sourceId?.let { id ->
+                    layers.items.filterIsInstance<JsonObj>().firstOrNull { it.int("ind") == id }
+                } ?: layers.items.getOrNull(target.index - 1) as? JsonObj
+                val stillReferenced = sourceId != null && layers.items.filterIsInstance<JsonObj>().any {
+                    it.int("tt")?.let { type -> type in 1..4 } == true && it.int("sinaMatteSourceInd") == sourceId
+                }
+                if (!stillReferenced) source?.remove("td")
                 cleared = true
             }
         }

@@ -727,6 +727,7 @@ class AlightMotionXmlImporterTest {
         assertEquals(1, rawLayers[0].int("td"))
         assertEquals("Target", rawLayers[1].string("nm"))
         assertEquals(1, rawLayers[1].int("tt"))
+        assertEquals(rawLayers[0].int("ind"), rawLayers[1].int("sinaMatteSourceInd"))
 
         val rendered = SceneBuilder(imported.document).build(0.0)
         assertEquals(1, rendered.layers.size) // matte source is consumed by its target

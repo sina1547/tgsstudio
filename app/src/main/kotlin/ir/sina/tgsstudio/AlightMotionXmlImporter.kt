@@ -228,6 +228,9 @@ internal object AlightMotionXmlImporter {
                     // its target (Lottie's tt/td track-matte convention).
                     matteForThisElement?.let { matteType ->
                         layer.putInt("tt", matteType)
+                        sourceForThisElement?.int("ind")?.let { sourceId ->
+                            layer.putInt("sinaMatteSourceInd", sourceId)
+                        }
                     }
                     val blending = element.getAttribute("blending").trim().lowercase()
                     val matteType = when {
