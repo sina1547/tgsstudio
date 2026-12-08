@@ -276,7 +276,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
         exportScope.launch {
             val exportResult = runCatching {
                 val bytes = withContext(Dispatchers.IO) {
-                    val exportDoc = if (kind == ExportKind.TGS || kind == ExportKind.JSON) {
+                    val exportDoc = if (kind == ExportKind.JSON) {
                         embedExternalImageAssets(context, doc)
                     } else doc
                     val output = if (selectedLayer == null) {
