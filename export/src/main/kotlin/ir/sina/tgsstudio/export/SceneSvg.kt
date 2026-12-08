@@ -59,9 +59,10 @@ object SceneSvg {
             body.append("<path d=\"$d\" transform=\"${matrix(it.matrix)}\" $attrs/>\n")
         }
         fun layer(l: SceneLayer) {
-            val clip = if (l.masks.isNotEmpty()) {
+            val activeMasks = l.masks.filter { it.enabled && it.opacity > 0.0 }
+            val clip = if (activeMasks.isNotEmpty()) {
                 val id = "c${uid++}"
-                defs.append("<clipPath id=\"$id\"><path d=\"${pathData(l.masks.flatMap { it.contours })}\" transform=\"${matrix(l.matrix)}\"/></clipPath>")
+                defs.append("<clipPath id=\"$id\"><path d=\"${pathData(activeMasks.flatMap { it.contours })}\" transform=\"${matrix(l.matrix)}\"/></clipPath>")
                 " clip-path=\"url(#$id)\""
             } else ""
             body.append("<g${if (clip.isNotEmpty()) clip else ""}>\n<g transform=\"${matrix(l.matrix)}\"${if (l.opacity < 1.0) " opacity=\"${num(l.opacity)}\"" else ""}>\n")
