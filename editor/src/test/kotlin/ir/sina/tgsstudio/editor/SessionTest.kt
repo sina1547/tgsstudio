@@ -584,4 +584,35 @@ class SessionTest {
         assertEquals(original, s.transformOf(b)!!.y, 0.001)
         assertFalse(s.distributeSelectionHorizontally())
     }
+    @Test
+    fun selectionBoundsIncludeParentLinkedDescendantsInsideNestedPrecompositions() {
+        val s = session()
+        val asset = JsonParser.parse(
+            """{"id":"nested","w":512,"h":512,"layers":[
+              {"ddd":0,"ind":1,"ty":3,"nm":"Nested null parent","ip":0,"op":90,"st":0,
+               "ks":{"a":{"a":0,"k":[0,0,0]},"p":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}},
+              {"ddd":0,"ind":2,"ty":4,"nm":"Nested child shape","parent":1,"ip":0,"op":90,"st":0,
+               "ks":{"a":{"a":0,"k":[0,0,0]},"p":{"a":0,"k":[200,180,0]},"s":{"a":0,"k":[100,100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+               "shapes":[
+                 {"ty":"rc","d":1,"s":{"a":0,"k":[80,60]},"p":{"a":0,"k":[0,0]},"r":{"a":0,"k":0}},
+                 {"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100},"r":1},
+                 {"ty":"tr","p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+               ]}
+            ]}"""
+        ) as ir.sina.tgsstudio.document.json.JsonObj
+        s.doc.root.arr("assets")!!.items.add(asset)
+        val rootPrecomp = JsonParser.parse(
+            """{"ddd":0,"ind":1,"ty":0,"nm":"Nested composition","refId":"nested","ip":0,"op":90,"st":0,
+               "ks":{"a":{"a":0,"k":[0,0,0]},"p":{"a":0,"k":[256,256,0]},"s":{"a":0,"k":[100,100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}}"""
+        )
+        s.doc.root.arr("layers")!!.items.add(rootPrecomp)
+
+        val parent = LayerTarget(LayerRef("nested", 0))
+        s.select(listOf(parent))
+        val bounds = s.selectionBox()
+
+        assertNotNull(bounds, "Selecting an empty parent in a nested precomp must outline its rendered descendants")
+        assertTrue(bounds!!.width > 0.0 && bounds.height > 0.0)
+    }
+
 }
