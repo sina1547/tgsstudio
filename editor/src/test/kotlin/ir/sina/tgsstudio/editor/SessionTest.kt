@@ -485,7 +485,7 @@ class SessionTest {
               "ks":{"a":{"a":0,"k":[0,0,0]},"p":{"a":0,"k":[256,256,0]},"s":{"a":0,"k":[100,100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
               "t":{"d":{"k":[{"s":{"t":"سلام","f":"Roboto","s":120,"j":2,"lh":140,"fc":[1,1,1],"fa":1,"sz":[512,0]}}]}}}"""
         ) as ir.sina.tgsstudio.document.json.JsonObj
-        s.edit("Add imported live text") { doc.root.arr("layers")!!.items.add(layer) }
+        s.edit("Add imported live text") { s.doc.root.arr("layers")!!.items.add(layer) }
         val ref = LayerRef(null, 0)
         val originalTransform = s.index.layerRaw(ref)!!.obj("ks").toString()
         val path = Bezier(true, doubleArrayOf(0.0, 0.0, 40.0, 0.0, 40.0, 40.0, 0.0, 40.0), DoubleArray(8), DoubleArray(8))
