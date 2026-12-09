@@ -1088,7 +1088,10 @@ class EditorSession(val doc: LottieDocument) {
             val raw = index.layerRaw(groupRef) ?: continue
             val ks = raw.obj("ks")
             val transformKeys = listOf("p", "a", "s", "r", "sk", "sa")
-            if (transformKeys.any { key -> ks?.obj(key)?.let { PropWrite.isAnimated(it) } == true } ||
+            if (transformKeys.any { key ->
+                    val prop: JsonObj = ks?.obj(key) ?: return@any false
+                    PropWrite.isAnimated(prop)
+                } ||
                 ir.sina.tgsstudio.renderer.Transforms.of(ks, localFrame) != Affine.IDENTITY
             ) {
                 return ParentResult(0, 0, emptyList(), OpResult.Reason.GROUP_HAS_TRANSFORM)
