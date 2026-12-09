@@ -106,10 +106,10 @@ jobs:
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-      # A push to main must never publish an APK signed with an ephemeral debug key.
+      # Every successful push to main must validate the release keystore, sign, verify, and publish before emulator tests start.
       - name: Validate release signing secrets and keystore
         id: signing
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish]')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
@@ -145,7 +145,7 @@ jobs:
           echo "Release signing credentials and key alias validated."
 
       - name: Build signed release APK
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish]')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           SIGNING_STORE_FILE: ${{ steps.signing.outputs.store_file }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
@@ -154,7 +154,7 @@ jobs:
         run: gradle --no-daemon --stacktrace :app:assembleRelease
 
       - name: Verify and rename signed release APK
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish]')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           VERSION_NAME: ${{ steps.app_version.outputs.version_name }}
         shell: bash
@@ -167,14 +167,14 @@ jobs:
           cp "$RELEASE_APK" "app/build/outputs/apk/named/TGSStudio_v${VERSION_NAME}.apk"
 
       - name: Upload signed release APK artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish]')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v6
         with:
           name: TGSStudio-v${{ steps.app_version.outputs.version_name }}-signed
           path: app/build/outputs/apk/named/TGSStudio_v${{ steps.app_version.outputs.version_name }}.apk
 
       - name: Publish signed release APK
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish]')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: build-${{ github.run_number }}
