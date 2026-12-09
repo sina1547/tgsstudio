@@ -196,14 +196,10 @@ fun LayersPanel(
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Ic.Layers, StudioColors.Accent, 20.dp)
             Text(tr("Layers", "لایه‌ها"), color = StudioColors.TextPrimary, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 8.dp).weight(1f))
-            SmallButton(tr(if (state.multiSelect) "Done" else "Multi-select", if (state.multiSelect) "پایان انتخاب" else "انتخاب چندگانه"), {
-                state.multiSelect = !state.multiSelect
-            }, ic = Ic.Check)
-            Spacer(Modifier.width(6.dp))
             SmallButton(tr("Select all", "انتخاب همه"), {
                 state.multiSelect = true
                 state.act { select(allLayerTargets(state)) }
-            }, ic = Ic.Check)
+            })
             Spacer(Modifier.width(6.dp))
             SmallButton(tr("Deselect", "لغو انتخاب"), {
                 state.act { clearSelection() }
@@ -219,8 +215,8 @@ fun LayersPanel(
                     }
                 },
                 enabled = selectedLayers.isNotEmpty(),
-                size = 34.dp,
-                iconSize = 17.dp,
+                size = 40.dp,
+                iconSize = 22.dp,
                 tint = StudioColors.Danger,
             )
         }
@@ -327,20 +323,6 @@ fun LayersPanel(
                                             else -> if (state.isFa) "تمام زیرلایه‌ها مستقل شدند." else "All nested sublayers were promoted."
                                         }
                                     }
-                                }
-                                item(tr("Exclude Reveal · Wipe", "آشکارسازی Exclude · Wipe")) {
-                                    val count = state.act { applyWipeMatteToLayersBelow(row.target.layer, false) }
-                                    state.message = if (count > 0) {
-                                        if (state.isFa) "کنترل‌کننده مخفی شد و $count لایه زیرین به آن متصل شدند؛ با Transform همین لایه حرکت Wipe را انیمیت کن."
-                                        else "Controller hidden; $count lower layers now follow its alpha wipe. Animate this layer's Transform to move the wipe."
-                                    } else if (state.isFa) "لایه زیرین واجد شرایطی پیدا نشد یا یکی از آن‌ها Matte فعال دارد." else "No eligible lower layers found, or a target already has a matte."
-                                }
-                                item(tr("Mask Hide · Wipe", "پنهان‌سازی Mask · Wipe")) {
-                                    val count = state.act { applyWipeMatteToLayersBelow(row.target.layer, true) }
-                                    state.message = if (count > 0) {
-                                        if (state.isFa) "Mask به‌عنوان کنترل‌کننده مخفی شد و $count لایه زیرین با ماسک معکوس متصل شدند؛ Transform این لایه را انیمیت کن."
-                                        else "Mask controller hidden; $count lower layers now use an inverted alpha matte. Animate this layer's Transform."
-                                    } else if (state.isFa) "لایه زیرین واجد شرایطی پیدا نشد یا یکی از آن‌ها Matte فعال دارد." else "No eligible lower layers found, or a target already has a matte."
                                 }
                                 if (state.session.index.layerRaw(row.target.layer)?.int("sinaWipeMode") != null) {
                                     item(tr("Remove Wipe Matte", "حذف Wipe Matte")) {
