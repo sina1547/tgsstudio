@@ -136,4 +136,44 @@ class MaskOpsTest {
     }
 
 
+
+    @Test fun wipeMatteAppliesToEveryLayerBelowAndHidesTheController() {
+        val source = layerJson(1, "Wipe Controller", ks())
+        val first = layerJson(2, "First", ks())
+        val second = layerJson(3, "Second", ks())
+        val session = EditorSession(docOf("[$source,$first,$second]"))
+        val controller = LayerRef(null, 0)
+
+        assertEquals(2, session.applyWipeMatteToLayersBelow(controller, hideUnderMask = false))
+        val controllerRaw = session.index.layerRaw(controller)!!
+        assertEquals(true, controllerRaw.bool("hd"))
+        assertEquals(1, session.doc.layers.single { it.name == "First" }.raw.int("tt"))
+        assertEquals(1, session.doc.layers.single { it.name == "Second" }.raw.int("tt"))
+        assertEquals(2, session.doc.layers.count { it.raw.int("td") == 1 })
+        assertTrue(session.scene().layers.all { it.matte != null && !it.matte!!.inverted })
+
+        // The duplicated matte sources inherit the controller transform through parenting.
+        val before = session.scene().layers.map { it.matte!!.layer.matrix.e }
+        TransformOps.translateDoc(session.index, LayerTarget(controller), session.frame, 24.0, 0.0)
+        val after = session.scene().layers.map { it.matte!!.layer.matrix.e }
+        assertEquals(before.size, after.size)
+        after.zip(before).forEach { (a, b) -> assertEquals(24.0, a - b, 0.01) }
+
+        assertEquals(2, session.removeWipeMatte(controller))
+        assertEquals(null, session.index.layerRaw(controller)!!.bool("hd"))
+        assertTrue(session.doc.layers.none { it.raw.fields.containsKey("sinaWipeMatteControllerInd") })
+        assertTrue(session.doc.layers.filter { it.name == "First" || it.name == "Second" }.all { it.raw.int("tt") == null })
+    }
+
+    @Test fun maskHideUsesInvertedMatteForEveryLayerBelow() {
+        val source = layerJson(1, "Mask Controller", ks())
+        val first = layerJson(2, "First", ks())
+        val second = layerJson(3, "Second", ks())
+        val session = EditorSession(docOf("[$source,$first,$second]"))
+
+        assertEquals(2, session.applyWipeMatteToLayersBelow(LayerRef(null, 0), hideUnderMask = true))
+        assertTrue(session.scene().layers.all { it.matte?.inverted == true })
+        assertTrue(session.doc.layers.filter { it.name == "First" || it.name == "Second" }.all { it.raw.int("tt") == 2 })
+    }
+
 }
