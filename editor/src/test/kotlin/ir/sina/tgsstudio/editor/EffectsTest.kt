@@ -530,6 +530,20 @@ class EffectsTest {
         clean(s)
     }
 
+    @Test fun moveAlongPathResolvesBezierPathFromLayerPanelSelection() {
+        val (s, _) = session()
+        val pathLayer = s.addFreeform(Bezier(false, doubleArrayOf(100.0, 100.0, 400.0, 100.0), DoubleArray(4), DoubleArray(4)), filled = false)!!
+        // The Layers panel selects whole layers, not nested ShapeTarget values.
+        s.select(listOf(pathLayer, LayerTarget(s.box())))
+        val result = s.applyEffect(EffectKind.MOVE_ALONG_PATH, EffectParams(0.0, 30.0))
+        assertEquals(1, result.applied)
+        near(100.0, s.bounds(0.0)!!.centerX, 0.2)
+        near(100.0, s.bounds(0.0)!!.centerY, 0.2)
+        near(400.0, s.bounds(30.0)!!.centerX, 0.2)
+        near(100.0, s.bounds(30.0)!!.centerY, 0.2)
+        clean(s)
+    }
+
     @Test fun moveOnAndUnderPathUseTheLocalNormalAndConfigurableOffset() {
         for ((placement, expectedY) in listOf(MotionPathPlacement.ON to 80.0, MotionPathPlacement.UNDER to 120.0)) {
             val (s, _) = session()
