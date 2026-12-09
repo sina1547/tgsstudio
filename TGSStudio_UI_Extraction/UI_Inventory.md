@@ -1,23 +1,18 @@
-# UI Inventory
+# UI Inventory — TGS Studio 0.42.6
 
-| File | Component | Source areas referenced |
-|---|---|---|
-| 00_Editor_Overview.svg | Editor workspace | EditorScreen.kt |
-| 01_TopBar.svg | Top bar / overflow | EditorScreen.kt |
-| 02_PlaybackBar.svg | Playback strip | EditorScreen.kt |
-| 03_Timeline.svg | Timeline | TimelinePanel.kt |
-| 04_Layers.svg | Layers | LayersPanel.kt |
-| 05_Effects.svg | Effects | EffectsPanel.kt |
-| 06_Tools.svg | Tools | EditorScreen.kt |
-| 07_Properties.svg | Properties | PropertiesPanel.kt, EditorScreen.kt |
-| 08_Touchpad.svg | Touchpad | PathTouchpad.kt |
-| 09_Menus.svg | Menus | EditorScreen.kt, LayersPanel.kt |
-| 10_Dialogs.svg | Dialogs | Dialogs.kt, AddPanel.kt, ColorPicker.kt |
-| 11_Selection_Controls.svg | Selection | EditorCanvas.kt, TimelinePanel.kt, LayersPanel.kt |
-| 12_Color_And_Blend.svg | Color / blend | ColorPicker.kt, PropertiesPanel.kt |
-| 13_Keyframe_Controls.svg | Keyframes | TimelinePanel.kt |
-| 14_Tool_Properties.svg | Tool properties | EditorScreen.kt, PropertiesPanel.kt |
+| Area | Source-backed controls / structure |
+|---|---|
+| Workspace | TopBar; composition canvas; viewport control; status message; preview close; playback strip; bottom dock |
+| Dock tabs | Timeline, Effects, Tools, Properties, Layers |
+| Layers | Select all; Deselect; Delete; nested/indented rows; layer icon/name; visibility; lock; expandable groups; context actions; row selection opens inspector |
+| Timeline | Layer header/count; Multi-select; delete; Copy props; Paste props; ruler; clips; selected layer tracks; animated property rows; keyframe diamonds; selected-keyframe editor |
+| Effects | Browse categories; Recent; Favorites; effect selection; preview; parameter controls; applied effect stack |
+| Tools | Select, Hand, Pen, Node editing, geometry tools, Text, SVG/media, Draw and Eraser |
+| Properties | Transform, Appearance, Shape, Path, Blend and Touchpad tabs; Mask and Track Matte within Path; layer blend mode |
+| Touchpad | Floating header; drag/move mode; close; interactive path-position pad |
+| Dialogs | Text editing, font import, size, line height, weight, tracking, color and action buttons |
+| Shared widgets | IconBtn, SmallButton, SectionHeader, NumberField, StepperField, GestureSlider, Swatch, Dot |
 
-## Dark palette tokens observed in Theme.kt
+## Source files inspected
 
-Background #101010; Panel #1A1A1A; PanelRaised #242424; PanelHigh #303030; Accent #00C878; AccentSoft #123A2B; Violet #9A78F2; Green #43C59A; TextPrimary #F2F2F2; TextMuted #A0A0A0; Divider #353535; Danger #FF7185; Warning #FFC46B.
+`EditorScreen.kt, LayersPanel.kt, TimelinePanel.kt, EffectsPanel.kt, PropertiesPanel.kt, PathTouchpad.kt, AddPanel.kt, Dialogs.kt, Icons.kt, Widgets.kt, Theme.kt, Lang.kt`.
