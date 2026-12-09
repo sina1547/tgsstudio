@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="390" height="90" viewBox="0 0 390 90" role="img" aria-labelledby="title desc">
-<title id="title">TGS Studio editor TopBar — source-derived</title><desc id="desc">DRAFT ONLY. No standalone TopBar Composable was found in the inspected EditorScreen declarations. Inline controls, dimensions, and order remain unverified.</desc><defs><style>.bg{fill:#1A1A1A}.raised{fill:#242424}.high{fill:#303030}.line{stroke:#353535;stroke-width:1}.t{fill:#F2F2F2;font:13px Roboto,Arial,sans-serif}.m{fill:#A0A0A0;font:10px Roboto,Arial,sans-serif}.a{fill:#00C878}</style></defs>
-<rect class="bg" width="390" height="90"/><rect class="bg" y="12" width="390" height="48"/>
-<path d="M22 36l-9-8 9-8M13 28h17" fill="none" stroke="#F2F2F2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-<text class="t" x="43" y="32">Project name</text><circle cx="117" cy="27" r="3" fill="#FFC46B"/><text class="m" x="43" y="46">Width × Height · FPS</text>
-<path d="M180 20v30" class="line"/><g fill="none" stroke="#A0A0A0" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M199 25a9 9 0 0 0-13 8l-3 3m0-7v7h7"/><path d="M225 25a9 9 0 0 1 13 8l3 3m0-7v7h-7"/></g>
-<path d="M265 22h15v19h-15zM268 27h9M268 31h9" fill="none" stroke="#A0A0A0" stroke-width="1.6"/>
-<path d="M306 22h16v18h-16zM310 27h8M310 31h8M310 35h5" fill="none" stroke="#00C878" stroke-width="1.6"/>
-<circle cx="357" cy="30" r="1.8" fill="#A0A0A0"/><circle cx="365" cy="30" r="1.8" fill="#A0A0A0"/><circle cx="373" cy="30" r="1.8" fill="#A0A0A0"/>
-<text class="m" x="12" y="80">48.dp high · save enabled only when dirty · undo/redo reflect history state</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="48" viewBox="0 0 390 48" role="img" aria-labelledby="title desc">
+<title id="title">TGS Studio TopBar — extracted from EditorScreen.kt</title>
+<desc id="desc">Source: main app/src/main/kotlin/ir/sina/tgsstudio/ui/EditorScreen.kt, TopBar composable. Exact fixed heights and IconBtn sizes are source-backed. Project name, canvas dimensions, frame rate, dirty marker, enabled states, active theme and menu visibility are runtime-dependent. Width 390 is an inspection artboard; the Compose row is fillMaxWidth.</desc>
+<defs><style>.panel{fill:#1A1A1A}.divider{fill:#353535}.primary{fill:#F2F2F2;font-family:Roboto,Arial,sans-serif}.muted{fill:#A0A0A0;font-family:Roboto,Arial,sans-serif}.accent{fill:#00C878}.ico{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}</style></defs>
+<rect class="panel" width="390" height="48"/>
+<g transform="translate(16 13) scale(.916667)" color="#F2F2F2" class="ico"><path d="M15 5L8 12L15 19"/></g>
+<text class="primary" x="55" y="20" font-size="14">{projectName}</text>
+<text class="muted" x="55" y="36" font-size="10">{canvasWidth} × {canvasHeight} · {frameRate} FPS</text>
+<rect class="divider" x="185" y="10" width="1" height="28"/>
+<g transform="translate(195.5 13.5) scale(.875)" class="ico" color="#A0A0A0"><path d="M9 6L4 11L9 16M4 11H14C19 11 20 18 14 18H10"/></g>
+<g transform="translate(235.5 13.5) scale(.875)" class="ico" color="#A0A0A0"><path d="M15 6L20 11L15 16M20 11H10C5 11 4 18 10 18H14"/></g>
+<g transform="translate(275.5 13.5) scale(.875)" class="ico" color="#A0A0A0"><path d="M5 4H16L20 8V20H5Z M8 4V9H15V4 M8 13H16V20H8Z"/></g>
+<g transform="translate(315.5 13.5) scale(.875)" class="ico" color="#00C878"><path d="M12 15V4M8 8L12 4L16 8M5 13V20H19V13"/></g>
+<g transform="translate(354 13) scale(.916667)" fill="#A0A0A0"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></g>
+</svg>

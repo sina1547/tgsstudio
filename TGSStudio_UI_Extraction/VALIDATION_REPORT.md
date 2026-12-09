@@ -42,3 +42,14 @@ A file existing and containing an `<svg>` root is not counted as validated. No c
 6. Re-run the checks after every SVG correction and record tool/version and per-file result.
 
 Until these checks are run and the source coverage gaps are closed, the package must remain marked **INCOMPLETE**.
+
+
+## Revalidation update — 2026-12-09
+
+- Source snapshot inspected: `main@70e391c5d11d5bb410b8f056f8b8c1f25be0f627`.
+- Replaced `01_TopBar.svg`, `02_PlaybackBar.svg`, and `12_Panel_Tabs.svg` using the actual `TopBar`, `PlaybackBar`, and `PanelTabBar` declarations in `EditorScreen.kt` plus icon definitions in `Icons.kt`.
+- XML parser: **PASS** for the three regenerated SVGs using Python `xml.etree.ElementTree` (local check on 2026-12-09).
+- SVG renderer: **NOT RUN**.
+- Pixel comparison against a live app capture: **NOT RUN**.
+- Source coverage: these three assets now have direct declaration mappings, but dynamic states and exact device-width rendering remain unverified. The other ten SVGs remain partial/incomplete as documented above.
+- Overall package acceptance: **NOT PASSED / INCOMPLETE**.

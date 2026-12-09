@@ -65,3 +65,16 @@
 ## Additional source files discovered
 
 `ColorPicker.kt`, `EditorState.kt`, `SceneDrawer.kt`, `FrameContent.kt`, `GraphEditor.kt`, `Gallery.kt`, and `App.kt` contain relevant state, rendering or additional UI. They have not all been mapped to separate SVGs. This is an explicit coverage gap, not an assertion that those files are irrelevant.
+
+
+## Verified extraction corrections — 2026-12-09
+
+The following declarations are present in inspected source snapshot `main@70e391c5d11d5bb410b8f056f8b8c1f25be0f627`; earlier statements in this document saying these standalone composables were not found are superseded:
+
+| SVG | Actual declaration | Source-backed layout facts | Runtime-dependent facts |
+|---|---|---|---|
+| `01_TopBar.svg` | `EditorScreen.kt:1213-1250`, private `TopBar` | Row height 48.dp; horizontal padding 6.dp; Back 42.dp / 22.dp icon; Undo, Redo, Save 40.dp; Export 40.dp; More 38.dp; project column weight(1); divider 1.dp × 28.dp. | Project name, canvas dimensions, FPS, dirty indicator, undo/redo/save enabled states, theme, menu open state. |
+| `02_PlaybackBar.svg` | `EditorScreen.kt:1477-1543`, private `PlaybackBar` | Row height 42.dp; horizontal padding 5.dp; spacing 2.dp; Prev 36.dp, Play/Pause 38.dp, Next 36.dp, Loop 36.dp; frame input width 46.dp / height 30.dp; Check and Settings 30.dp. | Slider receives remaining width; frame text width, frame/out-point values, thumb position, playing/loop state and frame-rate menu state. |
+| `12_Panel_Tabs.svg` | `EditorScreen.kt:1557-1596`, private `PanelTabBar` | Height 54.dp; padding 5.dp horizontal / 4.dp vertical; spacing 3.dp; five equal-weight items in order Timeline, Effects, Layers, Tools, Properties; icon 18.dp; labels 9.sp. | Active tab, available width, localized labels and selection-dependent Properties behavior. |
+
+These three SVGs were regenerated from the declarations above. Their 390dp-wide artboards are reference layouts, not claims that the app has a fixed 390dp viewport. Text values and state are placeholders where the Compose source reads project or UI state. Icon geometry is translated from the corresponding `Ic` drawing definitions in `Icons.kt`.

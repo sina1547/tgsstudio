@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="390" height="110" viewBox="0 0 390 110" role="img" aria-labelledby="title desc">
-<title id="title">TGS Studio bottom panel tab bar — source-derived</title><desc id="desc">DRAFT ONLY. Dock panel selection is state-driven; exact inline tab layout and dimensions require full EditorScreen mapping.</desc><defs><style>.bg{fill:#1A1A1A}.raised{fill:#242424}.high{fill:#303030}.line{stroke:#353535;stroke-width:1}.t{fill:#F2F2F2;font:13px Roboto,Arial,sans-serif}.m{fill:#A0A0A0;font:10px Roboto,Arial,sans-serif}.a{fill:#00C878}</style></defs>
-<rect class="bg" width="390" height="110"/><rect class="bg" y="10" width="390" height="54"/>
-<g transform="translate(5 14)"><rect fill="#123A2B" width="72" height="46" rx="10"/><g text-anchor="middle">
-<text class="a" x="36" y="20" font-size="17">▤</text><text class="a" x="36" y="37" font-size="9">Timeline</text>
-<text class="m" x="111" y="20" font-size="17">✧</text><text class="m" x="111" y="37" font-size="9">Effects</text>
-<text class="m" x="186" y="20" font-size="17">▥</text><text class="m" x="186" y="37" font-size="9">Layers</text>
-<text class="m" x="261" y="20" font-size="17">⌘</text><text class="m" x="261" y="37" font-size="9">Tools</text>
-<text class="m" x="336" y="20" font-size="17">⚙</text><text class="m" x="336" y="37" font-size="9">Properties</text></g></g>
-<text class="m" x="12" y="88">54.dp high · 5 equal-weight tabs · active tab defaults to Timeline when panel is null.</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="54" viewBox="0 0 390 54" role="img" aria-labelledby="title desc">
+<title id="title">TGS Studio PanelTabBar — extracted from EditorScreen.kt</title>
+<desc id="desc">Source: main app/src/main/kotlin/ir/sina/tgsstudio/ui/EditorScreen.kt, PanelTabBar composable. Exact row height 54dp, horizontal padding 5dp, vertical padding 4dp, spacing 3dp, equal-weight tabs, icon size 18dp, vertical content padding 3dp and label font size 9sp are source-backed. Selected tab is state-dependent. This reference artboard assumes 390dp available width; actual tab widths are equal shares of the available width.</desc>
+<defs><style>.panel{fill:#1A1A1A}.active{fill:#123A2B}.muted{fill:#A0A0A0;font-family:Roboto,Arial,sans-serif}.accent{fill:#00C878;font-family:Roboto,Arial,sans-serif}.ic{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}</style></defs>
+<rect class="panel" width="390" height="54"/><rect class="active" x="5" y="4" width="74" height="46" rx="10"/>
+<g transform="translate(33 7) scale(.75)" class="ic" color="#00C878"><circle cx="12" cy="12" r="8.5"/><path d="M12 7V12L16 14"/></g><text class="accent" x="42" y="43" font-size="9" text-anchor="middle">Timeline</text>
+<g transform="translate(109.6 7) scale(.75)" class="ic" color="#A0A0A0"><path d="M12 3L14 10L21 12L14 14L12 21L10 14L3 12L10 10Z"/></g><text class="muted" x="118.6" y="43" font-size="9" text-anchor="middle">Effects</text>
+<g transform="translate(186.2 7) scale(.75)" class="ic" color="#A0A0A0"><path d="M12 3L21 8L12 13L3 8Z M3 12L12 17L21 12 M3 16L12 21L21 16"/></g><text class="muted" x="195.2" y="43" font-size="9" text-anchor="middle">Layers</text>
+<g transform="translate(262.8 7) scale(.75)" class="ic" color="#A0A0A0"><path d="M4 6H20M4 12H20M4 18H20"/><circle cx="9" cy="6" r="2" fill="#A0A0A0"/><circle cx="15" cy="12" r="2" fill="#A0A0A0"/><circle cx="7" cy="18" r="2" fill="#A0A0A0"/></g><text class="muted" x="271.8" y="43" font-size="9" text-anchor="middle">Tools</text>
+<g transform="translate(339.4 7) scale(.75)" class="ic" color="#A0A0A0"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="8"/></g><text class="muted" x="348.4" y="43" font-size="9" text-anchor="middle">Properties</text>
+</svg>
