@@ -135,4 +135,58 @@ class ParentTest {
         val ls2 = d.precomps.first().layers; same(before, Transforms.layerFull(ls2, ls2[0], 0.0))
         assertEquals(dad, s.parentOf(kid))
     }
+
+    @Test fun ungroupingIdentityLayerParentPromotesChildrenWithoutChangingAppearance() {
+        val s = session()
+        s.rect("a", 156.0, 256.0)
+        s.rect("b", 356.0, 256.0)
+        val parent = s.createNullParent(listOf(s.ref("a"), s.ref("b")))!!
+        val before = listOf(s.world("a"), s.world("b"))
+
+        val result = s.ungroupLayerHierarchy(parent, recursive = false)
+        assertEquals(2, result.linked)
+        assertTrue(result.movedLayers.isEmpty())
+        listOf("a", "b").forEachIndexed { i, name ->
+            same(before[i], s.world(name))
+            assertNull(s.parentOf(s.ref(name)))
+        }
+        assertFalse(s.doc.layers.any { it.name == "Parent" })
+        s.undo()
+        assertEquals(2, s.childrenOf(s.ref("Parent")).size)
+    }
+
+    @Test fun recursiveUngroupFlattensNestedIdentityParents() {
+        val s = session()
+        s.rect("a", 120.0, 180.0)
+        s.rect("b", 380.0, 320.0)
+        val inner = s.createNullParent(listOf(s.ref("a"), s.ref("b")))!!
+        val outer = s.createNullParent(listOf(inner))!!
+        val before = listOf(s.world("a"), s.world("b"))
+
+        val result = s.ungroupLayerHierarchy(outer, recursive = true)
+        assertEquals(3, result.linked)
+        assertTrue(result.movedLayers.isEmpty())
+        listOf("a", "b").forEachIndexed { i, name ->
+            same(before[i], s.world(name))
+            assertNull(s.parentOf(s.ref(name)))
+        }
+        assertFalse(s.doc.layers.any { it.name == "Parent" })
+    }
+
+    @Test fun ungroupRefusesAnimatedOrNonIdentityParentWithoutChangingDocument() {
+        val s = session()
+        s.rect("a", 150.0, 200.0)
+        val parent = s.createNullParent(listOf(s.ref("a")))!!
+        val parentTarget = LayerTarget(parent)
+        s.frame = 0.0
+        s.addKeyframe(s.animatedProps(parentTarget).first { it.key == "r" && it.depth == 0 })
+        s.frame = 45.0
+        s.setRotation(parentTarget, 45.0)
+        val before = s.doc.root.deepCopy()
+
+        val result = s.ungroupLayerHierarchy(s.ref("Parent"), recursive = true)
+        assertEquals(OpResult.Reason.GROUP_HAS_TRANSFORM, result.refused)
+        assertEquals(before, s.doc.root)
+    }
+
 }
