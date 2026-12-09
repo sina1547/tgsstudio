@@ -1,50 +1,76 @@
-# TGS Studio UI extraction package
+# TGS Studio — UI extraction package
 
-**Repository source:** `sina1547/tgsstudio`  
+**Repository:** `sina1547/tgsstudio`  
 **Source branch:** `main`  
-**Source commit:** `70e391c5d11d5bb410b8f056f8b8c1f25be0f627`  
-**Package branch:** `ui-extraction-package`
+**Source commit inspected:** `70e391c5d11d5bb410b8f056f8b8c1f25be0f627`  
+**Package branch:** `ui-extraction-package`  
+**Package base commit:** `2ca839ccd4b3c0ad4b8343c7604f74ec7184d1d7`  
+**Backup ref:** `backup/ui-extraction-package-2ca839c`
 
-## What this package is
+## Accuracy statement
 
-The SVG files are editable, source-derived schematics of the actual Jetpack Compose UI components. Their control names, order, interaction roles, and any explicit dimensions are taken from the source files listed below. Dynamic data (layer names, effect catalogue entries, selected values) is represented with neutral placeholders rather than invented project content.
+This package currently contains 13 legacy SVG drafts. They are **not yet a complete extraction of the current Compose UI** and must not be treated as pixel-accurate or fully source-verified. Several SVGs contain illustrative/sample content, generic glyphs, or values that are not established by the current Kotlin source. The extraction work therefore remains **incomplete**.
 
-**Important accuracy boundary:** a static SVG cannot reproduce Compose runtime measurement, device density, responsive constraints, scrolling position, current selection, open menus, animation, or every theme/state combination. Therefore these files are not claimed to be pixel-perfect screenshots. Exact dp values are included only where the source explicitly sets them. Other frame dimensions are schematic working canvases for redesign.
+The current source of truth is the Kotlin source on `main`; no source files on `main` were changed. Values below are called exact only when they are explicit in Compose. Measurements affected by constraints, density, text metrics, scrolling, selection, or runtime state are marked **Runtime-dependent**.
 
-## Source mapping
+## Current SVG inventory
 
-| SVG | Compose source / composable |
-|---|---|
-| 00 Editor Overview | `EditorScreen.kt`, `EditorCanvas.kt`, `PanelTabBar`, `PlaybackBar` |
-| 01 Panel tabs | `EditorScreen.kt` → `PanelTabBar` |
-| 02 Playback | `EditorScreen.kt` → `PlaybackBar` |
-| 03 Timeline | `TimelinePanel.kt` → `TimelinePanel`, `LayerTracks`, `TimelineCanvas`, `KeyframeBar` |
-| 04 Layers | `LayersPanel.kt` → `LayersPanel`; row height 48dp |
-| 05 Effects | `EffectsPanel.kt` → `EffectsPanel` |
-| 06 Tools | `EditorScreen.kt` → `ToolsPanel`, `ToolGroupHeader`, `ToolDrawerItem`, `ToolDrawerAction` |
-| 07 Properties | `PropertiesPanel.kt` → `ToolWindowProperties` and section composables |
-| 08 Touchpad | `PathTouchpad.kt` |
-| 09 Dialogs | `Dialogs.kt`, `AddPanel.kt` |
-| 10 Color and Blend | `Theme.kt` → `StudioColors`; `PropertiesPanel.kt` → `BlendModeSection` |
-| 11 Keyframes | `TimelinePanel.kt` → `KeyframeBar` |
+| File | Intended scope | Current extraction status |
+|---|---|---|
+| `00_Editor_Overview.svg` | Editor workspace overview | Draft; not a runtime screenshot |
+| `01_TopBar.svg` | Editor top controls | Not verified as a standalone Composable |
+| `02_PlaybackBar.svg` | Playback controls | Not verified as a standalone Composable |
+| `03_Timeline.svg` | Timeline and keyframes | Partial; runtime tracks and data are dynamic |
+| `04_Layers.svg` | Layers panel | Partial; row data and menus are dynamic |
+| `05_Effects.svg` | Effects browser and applied effects | Partial; catalogue and parameter UI are dynamic |
+| `06_Tools.svg` | Tools panel | Partial; tool catalogue and state require full source mapping |
+| `07_Properties.svg` | Properties inspector | Partial; tabs/sections are represented, but not every control |
+| `08_Touchpad.svg` | Path touchpad | Partial; gestures and window placement are runtime-dependent |
+| `09_Dialogs.svg` | Dialogs | Incomplete; currently mixes one text-dialog draft with a larger dialog scope |
+| `10_Color_And_Blend.svg` | Color picker and blend modes | Partial; color picker and blend controls need separate source coverage |
+| `11_Keyframe_Controls.svg` | Keyframe controls | Partial; dynamic property and keyframe values |
+| `12_Panel_Tabs.svg` | Editor dock panel selection | Partial; tab layout depends on actual screen constraints |
+
+## Confirmed source dimensions and behavior
+
+- Main editor workspace panel height: `(maxHeight * 0.48f).coerceIn(300.dp, 440.dp)` in `EditorScreen.kt`.
+- Layers panel row height: `48.dp` in `LayersPanel.kt`.
+- Timeline layer-track header row: `34.dp`; ruler: `28.dp`; layer rows: `42.dp`; property row height uses `ROW_H` in `TimelinePanel.kt`.
+- Timeline layer-track viewport: `heightIn(max = 168.dp)`; timeline panel content width depends on document duration, frame scale, and density.
+- Touchpad: square aspect ratio `1f`; floating window width `280.dp.coerceAtMost(maxWidth - 16.dp)`; floating position is measured and clamped at runtime.
+- Add panel: outer padding `14.dp`; AddTile height `78.dp`; AddTile icon size `26.dp`.
+- Tools panel: outer padding `5.dp`; inner tool list has a runtime max height of `620.dp`.
+- Properties tabs are `Transform`, `Appearance`, `Shape`, `Path`, `Blend`, and a separate Touchpad toggle. The Touchpad is **not** a sixth activeSection.
+- Timeline layer row labels, keyframe tracks, selected states, and property rows are populated from the current document and selection: **Runtime-dependent**.
 
 ## Theme tokens
 
-Dark theme values are copied from `Theme.kt`:
-- Background `#101010`
-- Panel `#1A1A1A`
-- PanelRaised `#242424`
-- PanelHigh `#303030`
-- Accent `#00C878`
-- AccentSoft `#123A2B`
-- TextPrimary `#F2F2F2`
-- TextMuted `#A0A0A0`
-- Divider `#353535`
+Values below are the exact Dark palette from `Theme.kt`; Light, Neon, and custom palettes also exist.
 
-Light and Neon themes are also defined in `Theme.kt`; the SVGs use the Dark theme unless explicitly labeled otherwise.
+| Token | Dark HEX |
+|---|---|
+| Background | `#101010` |
+| Panel | `#1A1A1A` |
+| PanelRaised | `#242424` |
+| PanelHigh | `#303030` |
+| Accent | `#00C878` |
+| AccentSoft | `#123A2B` |
+| Violet | `#9A78F2` |
+| Green | `#43C59A` |
+| TextPrimary | `#F2F2F2` |
+| TextMuted | `#A0A0A0` |
+| Divider | `#353535` |
+| Danger | `#FF7185` |
+| Warning | `#FFC46B` |
+| CheckerA | `#303030` |
+| CheckerB | `#242424` |
 
-## Validation
+## Source files inspected
 
-- Each SVG must parse as XML and contain one root `svg` element.
-- The source commit and component mapping above are the extraction reference.
-- A visual screenshot comparison is not claimed because no runtime screenshot was used.
+Primary UI sources: `EditorScreen.kt`, `EditorCanvas.kt`, `LayersPanel.kt`, `TimelinePanel.kt`, `EffectsPanel.kt`, `PropertiesPanel.kt`, `PathTouchpad.kt`, `Theme.kt`, `Icons.kt`, `AddPanel.kt`, `Widgets.kt`, `Dialogs.kt`, `Lang.kt`.
+
+Additional relevant UI sources found in the repository: `ColorPicker.kt`, `EditorState.kt`, `SceneDrawer.kt`, `FrameContent.kt`, `GraphEditor.kt`, `Gallery.kt`, and `App.kt`. They require review where their UI is reachable from the editor.
+
+## Validation status
+
+See `VALIDATION_REPORT.md`. The current package has **not** passed the requested full XML-parser and SVG-renderer validation. No Pixel Perfect claim is made.
