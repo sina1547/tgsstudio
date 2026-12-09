@@ -322,7 +322,7 @@ object EffectEngine {
         val pathRef = pathTarget?.ref ?: return EffectResult(targets, setOf(EffectNote.NO_PATH_SELECTED), 0)
         val objectTargets = targets.filter { it.layer != pathRef.layer }
         if (objectTargets.isEmpty()) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
-        val bezier = s.pathBezier(pathRef)
+        val bezier = s.motionPathBezier(pathRef)
         if (bezier == null || PathOps.segmentCount(bezier) < 1) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
         val pathMatrix = s.pathToDoc(pathRef)
         val notes = LinkedHashSet<EffectNote>()
