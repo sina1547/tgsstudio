@@ -520,7 +520,7 @@ class EffectsTest {
     @Test fun moveAlongPathFollowsTheExplicitBezierPathFromItsFirstToLastPoint() {
         val (s, _) = session()
         val path = s.addFreeform(Bezier(false, doubleArrayOf(100.0, 100.0, 400.0, 100.0), DoubleArray(4), DoubleArray(4)), filled = false)!!
-        s.select(listOf(ShapeTarget(ShapeRef(path.layer, listOf(0))), LayerTarget(s.box())))
+        s.select(listOf(ShapeTarget(ShapeRef(path.layer, listOf(0, 0))), LayerTarget(s.box())))
         val result = s.applyEffect(EffectKind.MOVE_ALONG_PATH, EffectParams(0.0, 30.0))
         assertEquals(1, result.applied)
         near(100.0, s.bounds(0.0)!!.centerX, 0.2)
@@ -534,7 +534,7 @@ class EffectsTest {
         for ((placement, expectedY) in listOf(MotionPathPlacement.ON to 80.0, MotionPathPlacement.UNDER to 120.0)) {
             val (s, _) = session()
             val path = s.addFreeform(Bezier(false, doubleArrayOf(100.0, 100.0, 400.0, 100.0), DoubleArray(4), DoubleArray(4)), filled = false)!!
-            s.select(listOf(ShapeTarget(ShapeRef(path.layer, listOf(0))), LayerTarget(s.box())))
+            s.select(listOf(ShapeTarget(ShapeRef(path.layer, listOf(0, 0))), LayerTarget(s.box())))
             val result = s.applyEffect(EffectKind.MOVE_ALONG_PATH, EffectParams(0.0, 30.0, motionPathPlacement = placement, pathOffset = 20.0))
             assertEquals(1, result.applied, placement.id)
             near(100.0, s.bounds(0.0)!!.centerX, 0.2, placement.id)
