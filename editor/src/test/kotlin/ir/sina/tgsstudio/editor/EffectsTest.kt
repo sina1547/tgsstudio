@@ -503,4 +503,22 @@ class EffectsTest {
         clean(s)
     }
 
+
+    @Test fun moveAlongPathRequiresAnExplicitPathInsteadOfInventingAnOrbit() {
+        val (s, _) = session()
+        s.select(listOf(LayerTarget(s.box())))
+        val before = s.world("box", 0.0)
+        val result = s.applyEffect(EffectKind.MOVE_ALONG_PATH, EffectParams(0.0, 30.0))
+        assertEquals(0, result.applied)
+        assertTrue(EffectNote.NO_PATH_SELECTED in result.notes)
+        assertEquals(0, s.effectNullsOf(s.box()).size)
+        same(before, s.world("box", 0.0), 1e-6)
+    }
+
+    @Test fun motionPathPlacementSettingsRoundTripThroughEffectPresets() {
+        val params = EffectParams(motionPathPlacement = MotionPathPlacement.UNDER, pathOffset = 37.5)
+        val decoded = EffectPresets.fromJson(EffectPresets.toJson(listOf(EffectPreset("Path", EffectKind.MOVE_ALONG_PATH, params)))).single().params
+        assertEquals(MotionPathPlacement.UNDER, decoded.motionPathPlacement)
+        near(37.5, decoded.pathOffset, 1e-9)
+    }
 }
