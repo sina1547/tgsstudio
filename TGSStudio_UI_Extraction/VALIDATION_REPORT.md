@@ -27,7 +27,7 @@ A file existing and containing an `<svg>` root is not counted as validated. No c
 | 06_Tools.svg | Not run | Not run | Partial | ToolsPanel and ToolSettingsWindow identified; all tool groups/settings need full extraction. |
 | 07_Properties.svg | Not run | Not run | Partial | Actual five section selectors plus Touchpad toggle identified; complete fields/states not yet drawn. |
 | 08_Touchpad.svg | Not run | Not run | Partial | Main pad and floating window identified; runtime geometry/gesture states not reproducible statically. |
-| 09_Dialogs.svg | Not run | Not run | Incomplete | TextDialog draft only; other dialogs absent. A stray text fragment follows the close icon path in the current SVG source. |
+| 09_Dialogs.svg | Not run | Not run | Incomplete | TextDialog draft only; other dialogs absent. The stray text fragment in the dialog SVG was removed; formal XML parser and renderer checks remain pending. |
 | 10_Color_And_Blend.svg | Not run | Not run | Partial | ColorPickerDialog and BlendModeSection need separate, complete extraction. |
 | 11_Keyframe_Controls.svg | Not run | Not run | Partial | Keyframe interaction exists; actual keyframe/property values depend on the open project. |
 | 12_Panel_Tabs.svg | Not run | Not run | Incomplete | Actual inline dock tab order, dimensions and active-state behavior require full EditorScreen mapping. |
