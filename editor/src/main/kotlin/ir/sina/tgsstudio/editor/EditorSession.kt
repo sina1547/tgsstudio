@@ -1111,7 +1111,7 @@ class EditorSession(val doc: LottieDocument) {
                 }.toSet()
                 val array = index.layerArray(ref.scope)
                 val indices = array?.items?.mapIndexedNotNull { i, value ->
-                    (value as? JsonObj)?.takeIf { it.int("ind") in removableIds }?.let { i }
+                    (value as? JsonObj)?.takeIf { candidate -> candidate.int("ind")?.let { it in removableIds } == true }?.let { i }
                 }.orEmpty().sortedDescending()
                 indices.forEach { i -> array?.items?.removeAt(i) }
             }
