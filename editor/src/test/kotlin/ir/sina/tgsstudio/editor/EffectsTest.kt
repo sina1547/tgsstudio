@@ -24,7 +24,7 @@ class EffectsTest {
 
     @Test fun everySupportedEffectProducesValidKeyframesAndEntranceEffectsEndAtRest() {
         val returnsToRest = setOf(EffectKind.ZOOM_IN, EffectKind.SHAKE, EffectKind.BOUNCE, EffectKind.PULSE, EffectKind.SLIDE_IN, EffectKind.FLOAT, EffectKind.WIGGLE, EffectKind.SWING, EffectKind.BREATHE, EffectKind.JELLY, EffectKind.HEARTBEAT, EffectKind.WOBBLE, EffectKind.TADA, EffectKind.HOP, EffectKind.ORBIT, EffectKind.FLIP, EffectKind.ZOOM_POP, EffectKind.FADE_IN, EffectKind.OPACITY, EffectKind.GLOW, EffectKind.FAKE_3D, EffectKind.RASTER_EXTRUDE)
-        for (k in EffectKind.entries.filter { it.supported && it.work != EffectWork.TRIM }) {
+        for (k in EffectKind.entries.filter { it.supported && it.work != EffectWork.TRIM && it != EffectKind.MOVE_ALONG_PATH }) {
             val (s, _) = session(); val rest = s.world("box", 0.0)
             val r = apply(s, k)
             assertEquals(1, r.applied, k.id); clean(s)
@@ -513,6 +513,34 @@ class EffectsTest {
         assertTrue(EffectNote.NO_PATH_SELECTED in result.notes)
         assertEquals(0, s.effectNullsOf(s.box()).size)
         same(before, s.world("box", 0.0), 1e-6)
+    }
+
+    @Test fun moveAlongPathFollowsTheExplicitBezierPathFromItsFirstToLastPoint() {
+        val (s, _) = session()
+        val path = s.addFreeform(Bezier(false, doubleArrayOf(100.0, 100.0, 400.0, 100.0), DoubleArray(4), DoubleArray(4)), filled = false)!!
+        s.select(listOf(ShapeTarget(ShapeRef(path.layer, listOf(0))), LayerTarget(s.box())))
+        val result = s.applyEffect(EffectKind.MOVE_ALONG_PATH, EffectParams(0.0, 30.0))
+        assertEquals(1, result.applied)
+        near(100.0, s.bounds(0.0)!!.centerX, 0.2)
+        near(100.0, s.bounds(0.0)!!.centerY, 0.2)
+        near(400.0, s.bounds(30.0)!!.centerX, 0.2)
+        near(100.0, s.bounds(30.0)!!.centerY, 0.2)
+        clean(s)
+    }
+
+    @Test fun moveOnAndUnderPathUseTheLocalNormalAndConfigurableOffset() {
+        for ((placement, expectedY) in listOf(MotionPathPlacement.ON to 80.0, MotionPathPlacement.UNDER to 120.0)) {
+            val (s, _) = session()
+            val path = s.addFreeform(Bezier(false, doubleArrayOf(100.0, 100.0, 400.0, 100.0), DoubleArray(4), DoubleArray(4)), filled = false)!!
+            s.select(listOf(ShapeTarget(ShapeRef(path.layer, listOf(0))), LayerTarget(s.box())))
+            val result = s.applyEffect(EffectKind.MOVE_ALONG_PATH, EffectParams(0.0, 30.0, motionPathPlacement = placement, pathOffset = 20.0))
+            assertEquals(1, result.applied, placement.id)
+            near(100.0, s.bounds(0.0)!!.centerX, 0.2, placement.id)
+            near(expectedY, s.bounds(0.0)!!.centerY, 0.2, placement.id)
+            near(400.0, s.bounds(30.0)!!.centerX, 0.2, placement.id)
+            near(expectedY, s.bounds(30.0)!!.centerY, 0.2, placement.id)
+            clean(s)
+        }
     }
 
     @Test fun motionPathPlacementSettingsRoundTripThroughEffectPresets() {
