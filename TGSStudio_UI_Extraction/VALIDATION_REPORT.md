@@ -19,8 +19,8 @@ A file existing and containing an `<svg>` root is not counted as validated. No c
 | SVG | XML parser | Renderer | Source coverage | Known issue / follow-up |
 |---|---|---|---|---|
 | 00_Editor_Overview.svg | Not run | Not run | Incomplete | Existing file contains sample composition/layer content not proven to be runtime content; replace with a verified screen capture-derived structure or label all placeholders. |
-| 01_TopBar.svg | PASS | PASS (Inkscape) | Direct source mapping; dynamic text/state remains runtime-dependent | Standalone TopBar Composable not found in inspected EditorScreen declarations; map actual inline screen controls before claiming extraction. |
-| 02_PlaybackBar.svg | PASS | PASS (Inkscape) | Direct source mapping; slider width and frame state remain runtime-dependent | Standalone PlaybackBar Composable not found in inspected EditorScreen declarations; inline playback controls need source mapping. |
+| 01_TopBar.svg | PASS | PASS (Inkscape) | Direct source mapping; project metadata, enabled states and menu visibility remain runtime-dependent |
+| 02_PlaybackBar.svg | PASS | PASS (Inkscape) | Direct source mapping; slider width, frame values and playback state remain runtime-dependent |
 | 03_Timeline.svg | Not run | Not run | Partial | Exact row/ruler/header values identified; sample clips, labels, and keyframes are not actual document data. |
 | 04_Layers.svg | Not run | Not run | Partial | Row height and controls identified; sample layer names/hierarchy are placeholders. |
 | 05_Effects.svg | Not run | Not run | Partial | Browser structure identified; category catalogue and per-effect editors need full extraction. |
@@ -30,7 +30,7 @@ A file existing and containing an `<svg>` root is not counted as validated. No c
 | 09_Dialogs.svg | Not run | Not run | Incomplete | TextDialog draft only; other dialogs absent. The stray text fragment in the dialog SVG was removed; formal XML parser and renderer checks remain pending. |
 | 10_Color_And_Blend.svg | Not run | Not run | Partial | ColorPickerDialog and BlendModeSection need separate, complete extraction. |
 | 11_Keyframe_Controls.svg | Not run | Not run | Partial | Keyframe interaction exists; actual keyframe/property values depend on the open project. |
-| 12_Panel_Tabs.svg | PASS | PASS (Inkscape) | Direct source mapping; active tab and actual viewport width remain runtime-dependent | Actual inline dock tab order, dimensions and active-state behavior require full EditorScreen mapping. |
+| 12_Panel_Tabs.svg | PASS | PASS (Inkscape) | Direct source mapping; active tab and actual viewport width remain runtime-dependent |
 
 ## Required validation to close this report
 
