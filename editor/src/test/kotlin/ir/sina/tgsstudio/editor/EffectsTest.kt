@@ -552,13 +552,15 @@ class EffectsTest {
                 "ellipse" -> s.addEllipse(250.0, 100.0, 300.0, 120.0)!!
                 else -> s.addStar(250.0, 100.0, 90.0)!!
             }
+            val pathLayerId = s.index.layerRaw(pathLayer.layer)?.int("ind") ?: error("missing path layer id")
             val pathRef = ShapeRef(pathLayer.layer, listOf(0, 0))
             val originalType = s.index.shapeRaw(pathRef)?.string("ty")
             assertEquals(when (shape) { "rectangle" -> "rc"; "ellipse" -> "el"; else -> "sr" }, originalType)
             s.select(listOf(pathLayer, LayerTarget(s.box())))
             val result = s.applyEffect(EffectKind.MOVE_ALONG_PATH, EffectParams(0.0, 30.0))
             assertEquals(1, result.applied, "$shape path should be accepted")
-            assertEquals(originalType, s.index.shapeRaw(pathRef)?.string("ty"), "$shape artwork must remain native and editable")
+            val livePathLayer = EffectEngine.layerRefById(s.index, pathLayer.layer.scope, pathLayerId) ?: error("path layer moved or disappeared")
+            assertEquals(originalType, s.index.shapeRaw(ShapeRef(livePathLayer, listOf(0, 0)))?.string("ty"), "$shape artwork must remain native and editable")
             val controller = s.effectNullsOf(s.box()).single()
             val position = s.animatedProps(LayerTarget(controller)).first { it.key == "p" && it.depth == 0 }.prop
             val keyTimes = KeyframeOps.times(position)
