@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -612,6 +613,19 @@ fun EffectsPanel(state: EditorState) {
                 }
             }
         } else {
+            Dialog(onDismissRequest = {
+                discardPreview(state)
+                editingEffectRef = null
+                showEffectSettings = false
+            }) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(StudioColors.PanelRaised)
+                        .padding(12.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 IconBtn(Ic.Back, { discardPreview(state); editingEffectRef = null; showEffectSettings = false }, size = 38.dp, iconSize = 20.dp)
                 Text(kindLabel(kind), color = StudioColors.TextPrimary, fontSize = 15.sp, modifier = Modifier.weight(1f))
@@ -640,6 +654,12 @@ fun EffectsPanel(state: EditorState) {
                             NumberField(params.pathOffset, { updateParams(params.copy(pathOffset = it.coerceIn(0.0, 10000.0))) }, decimals = 1)
                         }
                     }
+                    Text(
+                        tr("Applying this effect creates editable Position keyframes on its effect controller. Orient to Path also creates Rotation keyframes.",
+                           "با اعمال افکت، کی‌فریم‌های قابل‌ویرایش Position روی کنترل‌گر افکت ساخته می‌شود؛ حالت چرخش در امتداد مسیر، کی‌فریم‌های Rotation را هم ایجاد می‌کند."),
+                        color = StudioColors.TextMuted,
+                        fontSize = 11.sp,
+                    )
                 }
                 if (kind == EffectKind.RASTER_EXTRUDE) {
                     Text(tr("Automatic timing · uses this layer's in/out frames", "زمان‌بندی خودکار · بر اساس فریم ورود و خروج همین لایه"), color = StudioColors.Accent, fontSize = 11.sp)
@@ -831,14 +851,18 @@ fun EffectsPanel(state: EditorState) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (state.fxPreviewing) {
-                        SmallButton(tr("Keep", "نگه‌دار"), { keepPreview(state); editingEffectRef = null }, primary = true, ic = Ic.Check)
+                        SmallButton(tr("Keep", "نگه‌دار"), { keepPreview(state); editingEffectRef = null; showEffectSettings = false }, primary = true, ic = Ic.Check)
                         SmallButton(tr("Discard", "دور بینداز"), { discardPreview(state); editingEffectRef = null; showEffectSettings = false })
                         SmallButton(tr("Replay", "پخش دوباره"), { if (editingEffectRef != null) EffectEngine.effectSourceOf(state.session.index, editingEffectRef!!)?.let { startEditPreview(state, editingEffectRef!!, it, kind, params) } else startPreview(state, kind, params) })
                     } else {
                         SmallButton(tr("Preview", "پیش‌نمایش"), { rememberRecent(kind); if (editingEffectRef != null) EffectEngine.effectSourceOf(state.session.index, editingEffectRef!!)?.let { startEditPreview(state, editingEffectRef!!, it, kind, params) } else startPreview(state, kind, params) }, ic = Ic.Play, enabled = selection.isNotEmpty())
                         SmallButton(tr("Apply", "اعمال"), {
                             val r = state.act { applyEffect(kind, params) }
-                            if (r.applied > 0) rememberRecent(kind)
+                            if (r.applied > 0) {
+                                rememberRecent(kind)
+                                editingEffectRef = null
+                                showEffectSettings = false
+                            }
                             state.message = noteText(state, r) ?: (if (state.isFa) "افکت اعمال شد" else "Effect applied")
                             if (r.applied > 0) { state.seek(effectStartFrame(state, kind, params)); state.playing = true }
                         }, primary = true, enabled = selection.isNotEmpty())
@@ -847,6 +871,8 @@ fun EffectsPanel(state: EditorState) {
                 }
             }
             if (state.fxPreviewing) Text(tr("Previewing: Keep it, or Discard to undo. Closing this panel discards it.", "در حال پیش‌نمایش: نگه دارید یا دور بیندازید. بستن پنل آن را دور می‌اندازد."), color = StudioColors.TextMuted, fontSize = 12.sp)
+                }
+            }
         }
         if (presets.isNotEmpty()) {
             Text(tr("My presets", "پیش‌تنظیم‌های من"), color = StudioColors.TextMuted, fontSize = 13.sp)
