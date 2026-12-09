@@ -49,7 +49,8 @@ Until these checks are run and the source coverage gaps are closed, the package 
 - Source snapshot inspected: `main@70e391c5d11d5bb410b8f056f8b8c1f25be0f627`.
 - Replaced `01_TopBar.svg`, `02_PlaybackBar.svg`, and `12_Panel_Tabs.svg` using the actual `TopBar`, `PlaybackBar`, and `PanelTabBar` declarations in `EditorScreen.kt` plus icon definitions in `Icons.kt`.
 - XML parser: **PASS** for the three regenerated SVGs using Python `xml.etree.ElementTree` (local check on 2026-12-09).
-- SVG renderer: **NOT RUN**.
+- SVG renderer: **PASS** for the three regenerated SVGs using Inkscape CLI (local render check on 2026-12-09); PNG outputs were produced at 390×48, 390×42.
+- SVG renderer: **PASS** for the three regenerated SVGs using Inkscape CLI; PNG outputs were produced at 390×48, 390×42 and 390×54 respectively.
 - Pixel comparison against a live app capture: **NOT RUN**.
 - Source coverage: these three assets now have direct declaration mappings, but dynamic states and exact device-width rendering remain unverified. The other ten SVGs remain partial/incomplete as documented above.
 - Overall package acceptance: **NOT PASSED / INCOMPLETE**.
