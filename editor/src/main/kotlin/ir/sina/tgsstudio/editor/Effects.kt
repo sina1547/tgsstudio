@@ -104,6 +104,11 @@ enum class RasterExtrudeMode(val id: String, val title: String) {
     companion object { fun byId(id: String) = entries.firstOrNull { it.id == id } }
 }
 
+enum class MotionPathPlacement(val id: String) {
+    ALONG("along"), ON("on"), UNDER("under");
+    companion object { fun byId(id: String) = entries.firstOrNull { it.id == id } ?: ALONG }
+}
+
 data class EffectParams(
     val startFrame: Double = 0.0,
     val durationFrames: Double = 30.0,
@@ -149,9 +154,13 @@ data class EffectParams(
     val fake3dBackgroundFade: Rgba = Rgba(0.12, 0.28, 0.42, 1.0),
     val fake3dLightColor: Rgba = Rgba(1.0, 0.92, 0.76, 1.0),
     val fake3dShadowColor: Rgba = Rgba(0.015, 0.02, 0.035, 0.82),
+    /** Position the moving object's centre on, above, or below the selected path. */
+    val motionPathPlacement: MotionPathPlacement = MotionPathPlacement.ALONG,
+    /** Perpendicular distance from the path in document units; used by ON and UNDER. */
+    val pathOffset: Double = 24.0,
 )
 
-enum class EffectNote { BLUR_UNSUPPORTED, SHORTENED_TO_TIMELINE, NOT_ENOUGH_TIME, NO_STROKE, NOT_A_SHAPE_LAYER, GLOW_ADDS_LAYERS, FAKE_3D_ADDS_LAYERS, FAKE_3D_INTERIOR_SHAPE_ONLY, NO_TARGET }
+enum class EffectNote { BLUR_UNSUPPORTED, SHORTENED_TO_TIMELINE, NOT_ENOUGH_TIME, NO_STROKE, NOT_A_SHAPE_LAYER, GLOW_ADDS_LAYERS, FAKE_3D_ADDS_LAYERS, FAKE_3D_INTERIOR_SHAPE_ONLY, NO_PATH_SELECTED, NO_TARGET }
 
 class EffectResult(val targets: List<LayerTarget>, val notes: Set<EffectNote>, val applied: Int)
 
@@ -162,6 +171,7 @@ object EffectPresets {
     fun toJson(list: List<EffectPreset>): String = ir.sina.tgsstudio.document.json.JsonWriter.write(JsonArr(list.mapTo(mutableListOf<JsonValue>()) { p ->
         obj("name" to str(p.name), "kind" to str(p.kind.id), "start" to jn(p.params.startFrame), "duration" to jn(p.params.durationFrames), "strength" to jn(p.params.strength),
             "loop" to ir.sina.tgsstudio.document.json.JsonBool(p.params.loop), "direction" to int(p.params.direction),
+            "motionPathPlacement" to str(p.params.motionPathPlacement.id), "pathOffset" to jn(p.params.pathOffset),
             "depth" to jn(p.params.depth), "perspective" to jn(p.params.perspective), "bevel" to jn(p.params.bevel),
             "lightAngle" to jn(p.params.lightAngle), "lightIntensity" to jn(p.params.lightIntensity), "shadow" to jn(p.params.shadow), "depthLayers" to jn(p.params.depthLayers),
             "rotationDegrees" to jn(p.params.rotationDegrees),
@@ -192,6 +202,8 @@ object EffectPresets {
             EffectPreset(o.string("name") ?: kind.title, kind, EffectParams(
                 startFrame = o.double("start") ?: 0.0, durationFrames = o.double("duration") ?: 30.0, strength = o.double("strength") ?: 100.0,
                 loop = o.bool("loop") ?: false, direction = o.int("direction") ?: 0,
+                motionPathPlacement = MotionPathPlacement.byId(o.string("motionPathPlacement") ?: "along"),
+                pathOffset = (o.double("pathOffset") ?: 24.0).coerceIn(0.0, 10000.0),
                 depth = o.double("depth") ?: 28.0, perspective = o.double("perspective") ?: 8.0, bevel = o.double("bevel") ?: 2.0,
                 lightAngle = legacyLightAngle, lightIntensity = o.double("lightIntensity") ?: 70.0,
                 shadow = o.double("shadow") ?: 32.0, depthLayers = o.double("depthLayers") ?: 5.0,
@@ -307,12 +319,12 @@ object EffectEngine {
     }
 
     private fun applyAlongPath(s: EditorSession, targets: List<LayerTarget>, p: EffectParams, pathTarget: ShapeTarget?): EffectResult {
-        val pathRef = pathTarget?.ref
-        val objectTargets = if (pathRef == null) targets else targets.filter { it.layer != pathRef.layer }
+        val pathRef = pathTarget?.ref ?: return EffectResult(targets, setOf(EffectNote.NO_PATH_SELECTED), 0)
+        val objectTargets = targets.filter { it.layer != pathRef.layer }
         if (objectTargets.isEmpty()) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
-        val bezier = pathRef?.let { s.pathBezier(it) }
-        if (pathRef != null && (bezier == null || PathOps.segmentCount(bezier) < 1)) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
-        val pathMatrix = pathRef?.let { s.pathToDoc(it) }
+        val bezier = s.pathBezier(pathRef)
+        if (bezier == null || PathOps.segmentCount(bezier) < 1) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
+        val pathMatrix = s.pathToDoc(pathRef)
         val notes = LinkedHashSet<EffectNote>()
         val finished = ArrayList<LayerRef>()
         var applied = 0
@@ -323,7 +335,7 @@ object EffectEngine {
             val centerX = bounds?.centerX ?: 0.0
             val centerY = bounds?.centerY ?: 0.0
             val pathSamples = ArrayList<Pair<Double, Double>>()
-            if (pathRef != null && bezier != null && pathMatrix != null) {
+            if (pathMatrix != null) {
                 val segments = PathOps.segmentCount(bezier)
                 for (seg in 0 until segments) {
                     val next = (seg + 1) % bezier.count
@@ -339,18 +351,27 @@ object EffectEngine {
                         pathSamples += pathMatrix.mapX(x, y) to pathMatrix.mapY(x, y)
                     }
                 }
-            } else {
-                // With no explicit path selected, provide an editable closed orbit as a useful starting path.
-                for (step in 0..24) {
-                    val progress = step / 24.0
-                    val angle = 2.0 * Math.PI * progress
-                    val radius = 48.0 * kotlin.math.sin(Math.PI * progress)
-                    pathSamples += (centerX + radius * kotlin.math.cos(angle)) to (centerY + radius * kotlin.math.sin(angle))
+            }
+            if (pathSamples.size < 2) { notes += EffectNote.NO_TARGET; continue }
+            val offsetSign = when (p.motionPathPlacement) {
+                MotionPathPlacement.ALONG -> 0.0
+                MotionPathPlacement.ON -> 1.0
+                MotionPathPlacement.UNDER -> -1.0
+            }
+            val offset = p.pathOffset.coerceIn(0.0, 10000.0) * offsetSign
+            val offsetSamples = pathSamples.mapIndexed { i, point ->
+                if (offset == 0.0) point else {
+                    val before = pathSamples[(i - 1).coerceAtLeast(0)]
+                    val after = pathSamples[(i + 1).coerceAtMost(pathSamples.lastIndex)]
+                    val dx = after.first - before.first
+                    val dy = after.second - before.second
+                    val length = kotlin.math.hypot(dx, dy)
+                    if (length <= 1e-9) point else (point.first + dy / length * offset) to (point.second - dx / length * offset)
                 }
             }
             val pivotX = parentInverse.mapX(centerX, centerY)
             val pivotY = parentInverse.mapY(centerX, centerY)
-            val local = pathSamples.map { (x, y) -> parentInverse.mapX(x, y) to parentInverse.mapY(x, y) }
+            val local = offsetSamples.map { (x, y) -> parentInverse.mapX(x, y) to parentInverse.mapY(x, y) }
             val motion = local.mapIndexed { i, point ->
                 val before = local[(i - 1).coerceAtLeast(0)]
                 val after = local[(i + 1).coerceAtMost(local.lastIndex)]
