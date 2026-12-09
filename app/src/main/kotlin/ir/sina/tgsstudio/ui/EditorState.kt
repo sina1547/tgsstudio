@@ -20,7 +20,7 @@ import kotlin.math.sin
 
 enum class Tool { SELECT, HAND, PEN, NODE, ADD_NODE, DELETE_NODE, SMOOTH_NODE, CORNER_NODE, LINE, RECT, ELLIPSE, STAR, POLYGON, ARC, SPIRAL, DRAW, ERASE }
 enum class Workspace { DESIGN, ANIMATION, ADVANCED }
-enum class PanelTab { LAYERS, TIMELINE, EFFECTS }
+enum class PanelTab { LAYERS, TIMELINE, EFFECTS, TOOLS, PROPERTIES }
 
 private data class ToolSettingsSnapshot(
     val constrainShape: Boolean,
@@ -147,6 +147,7 @@ class EditorState(val projectId: String, var projectName: String, val session: E
         gradientEditTarget = null
         pathTouchLineStart = null
         openToolSettings()
+        updatePanel(PanelTab.PROPERTIES)
     }
 
     var constrainShape by mutableStateOf(false)

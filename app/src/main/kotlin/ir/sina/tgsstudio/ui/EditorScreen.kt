@@ -597,6 +597,27 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                         when (state.panel ?: PanelTab.TIMELINE) {
                             PanelTab.TIMELINE -> TimelinePanel(state)
                             PanelTab.EFFECTS -> EffectsPanel(state)
+                            PanelTab.TOOLS -> ToolsPanel(state,
+                                onText = { pendingImportParent = null; editingTextTarget = null; showText = true },
+                                onSvg = { showMediaChooser = true },
+                            )
+                            PanelTab.PROPERTIES -> Column(
+                                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (state.session.selection.isEmpty()) {
+                                    Text(tr("Select a layer to edit its properties.", "برای ویرایش ویژگی‌ها یک لایه انتخاب کنید."), color = StudioColors.TextMuted, fontSize = 12.sp)
+                                } else {
+                                    ContextBars(state, Modifier.fillMaxWidth())
+                                    ToolWindowProperties(state)
+                                    if (state.toolSettingsOpen) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            SmallButton(tr("Cancel", "انصراف"), { state.cancelToolSettings() }, modifier = Modifier.weight(1f))
+                                            SmallButton(tr("Apply changes", "تأیید تغییرات"), { state.confirmToolSettings() }, primary = true, modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
                             PanelTab.LAYERS -> LayersPanel(
                                 state,
                                 onReplacePathFromSvg = { target ->
@@ -677,7 +698,7 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
                 }
             }
         }
-        if (!state.previewMode) ToolSettingsWindow(state, screenHeight - workspacePanelHeight, workspacePanelHeight)
+        if (!state.previewMode && state.panel != PanelTab.PROPERTIES) ToolSettingsWindow(state, screenHeight - workspacePanelHeight, workspacePanelHeight)
         if (!state.previewMode && state.touchpadWindowOpen) PathTouchpadWindow(state, screenHeight - workspacePanelHeight, workspacePanelHeight)
         }
     }
@@ -907,7 +928,12 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
 
 @Composable
 private fun CanvasArea(state: EditorState, onText: () -> Unit, onSvg: () -> Unit) {
-    val toolsOpen = state.toolsDrawerOpen
+    EditorCanvas(state)
+}
+
+@Composable
+private fun ToolsPanel(state: EditorState, onText: () -> Unit, onSvg: () -> Unit) {
+    val toolsOpen = true
     var expandedToolGroups by remember { mutableStateOf(setOf("selection", "paths", "shapes", "drawing")) }
     fun toggleToolGroup(key: String) { expandedToolGroups = if (key in expandedToolGroups) expandedToolGroups - key else expandedToolGroups + key }
     val doc = state.session.doc
@@ -938,22 +964,15 @@ private fun CanvasArea(state: EditorState, onText: () -> Unit, onSvg: () -> Unit
             finishAdd()
         }
     }
-    Box(Modifier.fillMaxSize()) {
-        EditorCanvas(state)
-        // Dock is anchored to the canvas edge; contextual controls stay inside this fixed overlay.
-        Column(
-            Modifier.align(Alignment.CenterStart).padding(start = 8.dp)
-                .width(if (toolsOpen) 168.dp else 64.dp)
-                .clip(if (toolsOpen) RoundedCornerShape(14.dp) else CircleShape)
-                .background(StudioColors.Panel.copy(alpha = 0.97f))
-                .padding(5.dp),
+    Column(Modifier.fillMaxSize().background(StudioColors.Panel).padding(5.dp)) {
+        Column(Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (toolsOpen) {
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Ic.Tools, StudioColors.Accent, 21.dp)
                     Text(tr("Tools", "ابزارها"), color = StudioColors.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
-                    IconBtn(Ic.Chevron, { state.toolsDrawerOpen = false }, size = 36.dp, iconSize = 18.dp)
+                    IconBtn(Ic.Chevron, { state.updatePanel(PanelTab.LAYERS) }, size = 36.dp, iconSize = 18.dp)
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
                 Column(Modifier.fillMaxWidth().heightIn(max = 620.dp).verticalScroll(rememberScrollState())) {
@@ -993,16 +1012,8 @@ private fun CanvasArea(state: EditorState, onText: () -> Unit, onSvg: () -> Unit
                     ToolDrawerAction(Ic.Fit, tr("Fit canvas", "برازش بوم")) { state.fit(state.fitSize.x, state.fitSize.y) }
                     Box(Modifier.fillMaxWidth().padding(vertical = 5.dp).height(1.dp).background(StudioColors.Divider))
                 }
-            } else {
-                Box(
-                    Modifier.fillMaxWidth().height(54.dp).clip(CircleShape)
-                        .background(StudioColors.Accent)
-                        .clickable { state.openToolsDrawer() },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Ic.Plus, Color.White, 29.dp) }
             }
         }
-
     }
 }
 
@@ -1120,7 +1131,6 @@ private fun ToolSettingsWindow(state: EditorState, dockTop: androidx.compose.ui.
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 ContextBars(state, Modifier.fillMaxWidth())
-                ToolWindowProperties(state)
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(StudioColors.Divider))
             Row(
@@ -1550,6 +1560,8 @@ private fun PanelTabBar(state: EditorState) {
         DockItem(PanelTab.TIMELINE, Ic.Timeline, tr("Timeline", "تایم‌لاین")),
         DockItem(PanelTab.EFFECTS, Ic.Effects, tr("Effects", "افکت‌ها")),
         DockItem(PanelTab.LAYERS, Ic.Layers, tr("Layers", "لایه‌ها")),
+        DockItem(PanelTab.TOOLS, Ic.Tools, tr("Tools", "ابزارها")),
+        DockItem(PanelTab.PROPERTIES, Ic.Settings, tr("Properties", "ویژگی‌ها")),
     )
     Row(
         Modifier.fillMaxWidth().height(54.dp).background(StudioColors.Panel)
@@ -1563,9 +1575,13 @@ private fun PanelTabBar(state: EditorState) {
                 Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp))
                     .background(if (active) StudioColors.AccentSoft else Color.Transparent)
                     .clickable {
-                        state.toolsDrawerOpen = false
-                        if (item.tab == PanelTab.EFFECTS) state.confirmToolSettings()
-                        item.tab?.let(state::updatePanel)
+                        state.toolsDrawerOpen = item.tab == PanelTab.TOOLS
+                        if (state.toolSettingsOpen && item.tab != PanelTab.PROPERTIES) state.confirmToolSettings()
+                        if (item.tab == PanelTab.PROPERTIES && state.session.selection.isNotEmpty()) {
+                            state.openToolSettingsForSelection()
+                        } else {
+                            item.tab?.let(state::updatePanel)
+                        }
                     }.padding(vertical = 3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,

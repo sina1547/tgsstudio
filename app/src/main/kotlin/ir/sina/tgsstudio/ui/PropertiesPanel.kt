@@ -283,17 +283,28 @@ private fun BlendModeSection(state: EditorState, target: LayerTarget) {
         "Color Dodge", "Color Burn", "Hard Light", "Soft Light",
         "Difference", "Exclude", "Hue", "Saturation", "Color", "Luminosity", "Add",
     )
-    val active = state.session.layerBlendMode(target.layer).coerceIn(0, modes.lastIndex)
-    var expanded by rememberSaveable(target.layer.scope, target.layer.index) { mutableStateOf(false) }
+    val selectedLayers = state.session.selection.filterIsInstance<LayerTarget>().distinctBy { it.layer }
+    val targets = selectedLayers.ifEmpty { listOf(target) }
+    val values = targets.map { state.session.layerBlendMode(it.layer).coerceIn(0, modes.lastIndex) }
+    val active = values.firstOrNull() ?: 0
+    val mixed = values.distinct().size > 1
+    var expanded by rememberSaveable(targets.map { it.layer.scope to it.layer.index }) { mutableStateOf(false) }
     Section(tr("Blending mode", "حالت ترکیب"), defaultOpen = true) {
-        Text(tr("Choose how this layer combines with the layers below it.", "نحوه ترکیب این لایه با لایه‌های زیرین را انتخاب کنید."), color = StudioColors.TextMuted, fontSize = 11.sp)
+        Text(
+            if (targets.size > 1) tr("Applied to all selected layers.", "روی تمام لایه‌های انتخاب‌شده اعمال می‌شود.")
+            else tr("Choose how this layer combines with the layers below it.", "نحوه ترکیب این لایه با لایه‌های زیرین را انتخاب کنید."),
+            color = StudioColors.TextMuted, fontSize = 11.sp,
+        )
         Box {
-            SmallButton(modes[active] + " ▾", { expanded = true }, primary = true)
+            SmallButton((if (mixed) tr("Mixed", "ترکیبی") else modes[active]) + " ▾", { expanded = true }, primary = true)
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 modes.forEachIndexed { index, name ->
                     DropdownMenuItem(
-                        text = { Text(name, color = if (index == active) StudioColors.Accent else StudioColors.TextPrimary) },
-                        onClick = { state.act { setLayerBlendMode(target.layer, index) }; expanded = false },
+                        text = { Text(name, color = if (!mixed && index == active) StudioColors.Accent else StudioColors.TextPrimary) },
+                        onClick = {
+                            state.act { targets.forEach { setLayerBlendMode(it.layer, index) } }
+                            expanded = false
+                        },
                     )
                 }
             }
