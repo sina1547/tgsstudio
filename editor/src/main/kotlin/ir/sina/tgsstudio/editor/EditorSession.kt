@@ -1805,7 +1805,7 @@ class EditorSession(val doc: LottieDocument) {
         // Prefer an explicitly selected shape. For Layers-panel selection, resolve the first
         // selected layer containing an editable Bézier path as the path source.
         val selectedPath = selection.filterIsInstance<ShapeTarget>().firstOrNull()
-            ?: if (kind == EffectKind.MOVE_ALONG_PATH) selection.filterIsInstance<LayerTarget>()
+            ?: if (kind == EffectKind.MOVE_ALONG_PATH && layers.size >= 2) selection.filterIsInstance<LayerTarget>()
                 .firstNotNullOfOrNull { firstBezierPathTarget(it.layer) } else null
         var result = EffectResult(layers, emptySet(), 0)
         edit("Effect: ${kind.title}") { result = EffectEngine.apply(this, layers, kind, params, selectedPath) }
