@@ -50,6 +50,7 @@ import ir.sina.tgsstudio.editor.EffectKind
 import ir.sina.tgsstudio.editor.EffectNote
 import ir.sina.tgsstudio.editor.EffectParams
 import ir.sina.tgsstudio.editor.EffectPreset
+import ir.sina.tgsstudio.editor.MotionPathPlacement
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -158,6 +159,7 @@ private fun noteText(state: EditorState, r: EffectResult): String? {
             EffectNote.GLOW_ADDS_LAYERS -> if (fa) "درخشش با دو لایهٔ اضافه ساخته شد (حجم فایل کمی بیشتر می‌شود)." else "Glow was built with two extra layers (the file gets a little bigger)."
             EffectNote.FAKE_3D_ADDS_LAYERS -> if (fa) "اکستروژن سه‌بعدی با لایه‌های عمق، سایه، لبه و سطح داخلی ساخته شد؛ حجم فایل ممکن است بیشتر شود." else "The 3D extrusion uses editable depth, shadow, bevel and inset-face layers; file size may increase."
             EffectNote.FAKE_3D_INTERIOR_SHAPE_ONLY -> if (fa) "گرادیان Interior فقط روی لایه‌های Shape اعمال می‌شود؛ بقیه بخش‌های Fake 3D همچنان فعال‌اند." else "The Interior gradient is supported on Shape layers; the remaining Fake 3D geometry is still applied."
+            EffectNote.NO_PATH_SELECTED -> if (fa) "مسیر حرکت انتخاب نشده است؛ مسیر بزیه و لایه آبجکت را هم‌زمان انتخاب کنید." else "No motion path selected. Select a Bézier path and the object layer together."
             EffectNote.NO_TARGET -> if (fa) "اول یک لایه را انتخاب کنید." else "Select a layer first."
         }
     }
@@ -622,7 +624,22 @@ fun EffectsPanel(state: EditorState) {
                     Text(tr("The shape remains fixed on the canvas. Its editable contour is revealed with Trim Paths from the selected edge.", "شکل روی بوم ثابت می‌ماند و مسیر قابل‌ویرایش آن با Trim Paths از ضلع انتخابی رسم می‌شود."), color = StudioColors.Accent, fontSize = 11.sp)
                 }
                 if (kind == EffectKind.MOVE_ALONG_PATH) {
-                    Text(tr("Select the motion path (a Bézier path) and the object layer together. The object follows the selected path; choose Orient to path to rotate it along the tangent.", "مسیر بزیه و لایهٔ هدف را هم‌زمان انتخاب کنید. شیء مسیر انتخاب‌شده را دنبال می‌کند؛ برای چرخش هم‌جهت با مسیر، گزینهٔ «چرخش در امتداد مسیر» را انتخاب کنید."), color = StudioColors.Accent, fontSize = 11.sp)
+                    Text(tr("Select the motion path (a Bézier path) and the object layer together. Along places the centre on the line; On/Under offset it along the local path normal.", "مسیر بزیه و لایهٔ آبجکت را هم‌زمان انتخاب کنید. Along مرکز را روی خط می‌گذارد؛ On و Under با فاصله قابل تنظیم در دو سمت مسیر حرکت می‌کنند."), color = StudioColors.Accent, fontSize = 11.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(MotionPathPlacement.ALONG, MotionPathPlacement.ON, MotionPathPlacement.UNDER).forEach { placement ->
+                            val label = when (placement) {
+                                MotionPathPlacement.ALONG -> tr("Move Along Path", "روی مسیر")
+                                MotionPathPlacement.ON -> tr("Move On Path", "بالای مسیر")
+                                MotionPathPlacement.UNDER -> tr("Move Under Path", "زیر مسیر")
+                            }
+                            Chip(label, params.motionPathPlacement == placement) { updateParams(params.copy(motionPathPlacement = placement)) }
+                        }
+                    }
+                    if (params.motionPathPlacement != MotionPathPlacement.ALONG) {
+                        Labeled(tr("Path Offset", "فاصله از مسیر")) {
+                            NumberField(params.pathOffset, { updateParams(params.copy(pathOffset = it.coerceIn(0.0, 10000.0))) }, decimals = 1)
+                        }
+                    }
                 }
                 if (kind == EffectKind.RASTER_EXTRUDE) {
                     Text(tr("Automatic timing · uses this layer's in/out frames", "زمان‌بندی خودکار · بر اساس فریم ورود و خروج همین لایه"), color = StudioColors.Accent, fontSize = 11.sp)
