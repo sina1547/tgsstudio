@@ -45,6 +45,7 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
     ZOOM_POP("zoom_pop", "Zoom Pop", EffectWork.OPACITY),
     MOVE_ALONG_PATH("move_along_path", "Move Along Path", EffectWork.TRANSFORM, periodic = true, directional = true),
     DRAW_ON("draw_on", "Draw On", EffectWork.TRIM),
+    SHAPE_DRAW("shape_draw", "Shape Draw", EffectWork.TRIM, directional = true),
     DRAW_OFF("draw_off", "Draw Off", EffectWork.TRIM),
     GLOW("glow", "Glow", EffectWork.GLOW, periodic = true),
     FAKE_3D("fake_3d", "Fake 3D", EffectWork.FAKE_3D),
@@ -77,7 +78,7 @@ enum class EffectKind(val id: String, val title: String, val work: EffectWork, v
             FLIP -> EffectParams(start, sec(1.0), loop = true)
             ZOOM_POP -> EffectParams(start, sec(0.8))
             MOVE_ALONG_PATH -> EffectParams(start, sec(2.0), direction = 1)
-            DRAW_ON, DRAW_OFF -> EffectParams(start, sec(1.0))
+            DRAW_ON, DRAW_OFF, SHAPE_DRAW -> EffectParams(start, sec(1.0))
             GLOW -> EffectParams(start, sec(1.5), loop = false)
             FAKE_3D -> EffectParams(start, sec(0.8), depth = 28.0, perspective = 8.0, bevel = 2.0, lightAngle = 315.0, lightIntensity = 70.0, shadow = 32.0, depthLayers = 5.0)
             RASTER_EXTRUDE -> EffectParams(start, sec(1.0), depth = 34.0, perspective = 10.0, bevel = 2.0, lightAngle = 315.0, lightIntensity = 78.0, shadow = 38.0, depthLayers = 7.0)
@@ -275,7 +276,7 @@ object EffectEngine {
                     val originalShapes = s.index.layerRaw(ref)?.arr("shapes")?.deepCopy()
                     val settings = obj()
                     originalShapes?.let { settings["originalShapes"] = it }
-                    val trimmed = trim(s, ref, kind, timeline, notes)
+                    val trimmed = trim(s, ref, kind, targetParams, timeline, notes)
                     if (!trimmed) false else {
                         val wrapped = wrapWithNull(s, ref, kind, p, timeline, notes, effectSettings = settings)
                         if (wrapped == null) false else { newRef = wrapped; inserted = 1; true }
@@ -626,13 +627,23 @@ object EffectEngine {
 
     // ---- trim and glow ------------------------------------------------------------------------------------------
 
-    private fun trim(s: EditorSession, ref: LayerRef, kind: EffectKind, tl: Timeline, notes: MutableSet<EffectNote>): Boolean {
+    private fun trim(s: EditorSession, ref: LayerRef, kind: EffectKind, p: EffectParams, tl: Timeline, notes: MutableSet<EffectNote>): Boolean {
         val layer = s.index.layer(ref) ?: return false
         if (layer.type != LayerType.SHAPE) { notes += EffectNote.NOT_A_SHAPE_LAYER; return false }
-        if (Targets.styleItems(s.index, LayerTarget(ref)).none { ShapeKind.fromCode(it.string("ty")) == ShapeKind.STROKE }) notes += EffectNote.NO_STROKE
+        if (kind != EffectKind.SHAPE_DRAW && Targets.styleItems(s.index, LayerTarget(ref)).none { ShapeKind.fromCode(it.string("ty")) == ShapeKind.STROKE }) notes += EffectNote.NO_STROKE
         val lf = Spaces.localFrame(s.index, ref.scope, tl.start)
         var ok = false
-        for (g in TrimOps.groupsOfLayer(layer.raw)) { val trim = TrimOps.ensure(g) ?: continue; TrimOps.animate(trim, if (kind == EffectKind.DRAW_ON) TrimAnim.DRAW_ON else TrimAnim.DRAW_OFF, lf, tl.period); ok = true }
+        for (g in TrimOps.groupsOfLayer(layer.raw)) {
+            val trim = TrimOps.ensure(g) ?: continue
+            TrimOps.animate(trim, if (kind == EffectKind.DRAW_OFF) TrimAnim.DRAW_OFF else TrimAnim.DRAW_ON, lf, tl.period)
+            if (kind == EffectKind.SHAPE_DRAW) {
+                val edge = p.direction.coerceIn(0, 3)
+                val offset = when (edge) { 0 -> 0.0; 1 -> 180.0; 2 -> 270.0; else -> 90.0 }
+                trim["o"] = staticProp(offset)
+                trim.putString("nm", "Shape Draw - " + listOf("Left", "Right", "Top", "Bottom")[edge])
+            }
+            ok = true
+        }
         return ok
     }
 

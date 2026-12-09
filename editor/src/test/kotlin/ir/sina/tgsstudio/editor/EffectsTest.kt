@@ -211,6 +211,20 @@ class EffectsTest {
         rect.select(listOf(rt)); assertTrue(EffectNote.NO_STROKE in rect.applyEffect(EffectKind.DRAW_ON, EffectParams(0.0, 30.0)).notes)
     }
 
+    @Test fun shapeDrawKeepsShapeTransformFixedAndAddsDirectionalTrimPaths() {
+        val s = EditorSession(Creator.blankDocument("shape draw"))
+        val rect = s.addRect(180.0, 140.0, 120.0, 72.0, roundness = 14.0)!!
+        val before = s.world("Rectangle", 0.0)
+        s.select(listOf(rect))
+        val result = s.applyEffect(EffectKind.SHAPE_DRAW, EffectParams(0.0, 30.0, direction = 1))
+        assertEquals(1, result.applied)
+        val layer = s.index.layer(rect.layer)!!
+        val trims = TrimOps.groupsOfLayer(layer.raw).mapNotNull(TrimOps::find)
+        assertTrue(trims.isNotEmpty(), "Shape Draw must add editable Lottie Trim Paths")
+        assertEquals(180.0, PropEval.number(trims.first().obj("o"), 0.0, 0.0), 1e-6)
+        assertEquals(before, s.world("Rectangle", 30.0), "the shape transform must not move or scale")
+    }
+
     @Test fun glowAddsTranslucentHaloLayersBelowTheShape() {
         val (s, _) = session(); val r = apply(s, EffectKind.GLOW, EffectParams(0.0, 60.0, 100.0, loop = true))
         assertTrue(EffectNote.GLOW_ADDS_LAYERS in r.notes)

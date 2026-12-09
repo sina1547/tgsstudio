@@ -86,6 +86,7 @@ fun kindLabel(k: EffectKind): String = when (k) {
     EffectKind.ZOOM_POP -> tr("Zoom Pop", "بزرگ‌نمایی جهشی")
     EffectKind.MOVE_ALONG_PATH -> tr("Move Along Path", "حرکت روی مسیر")
     EffectKind.DRAW_ON -> tr("Draw On", "رسم تدریجی")
+    EffectKind.SHAPE_DRAW -> tr("Shape Draw", "رسم شکل")
     EffectKind.DRAW_OFF -> tr("Draw Off", "جمع شدن مسیر")
     EffectKind.GLOW -> tr("Glow", "درخشش")
     EffectKind.FAKE_3D -> tr("Fake 3D · Hybrid", "سه‌بعدی کاذب · ترکیبی")
@@ -130,7 +131,7 @@ private fun InteriorColorChip(label: String, color: Rgba, modifier: Modifier = M
 private data class EffectCategoryUi(val id: String, val en: String, val fa: String, val kinds: List<EffectKind>)
 
 private fun effectCategories() = listOf(
-    EffectCategoryUi("draw", "Drawing & Edge", "طراحی و لبه", listOf(EffectKind.DRAW_ON, EffectKind.DRAW_OFF)),
+    EffectCategoryUi("draw", "Drawing & Edge", "طراحی و لبه", listOf(EffectKind.SHAPE_DRAW, EffectKind.DRAW_ON, EffectKind.DRAW_OFF)),
     EffectCategoryUi("color", "Color & Light", "رنگ و نور", listOf(EffectKind.GLOW)),
     EffectCategoryUi("depth", "3D & Depth", "سه‌بعدی و عمق", listOf(EffectKind.RASTER_EXTRUDE, EffectKind.FAKE_3D)),
     EffectCategoryUi("warp", "Distortion / Warp", "اعوجاج و تغییر شکل", listOf(EffectKind.SHAKE, EffectKind.BOUNCE)),
@@ -372,7 +373,7 @@ private fun EffectMotionPreview(effect: EffectKind, rasterMode: RasterExtrudeMod
                     alpha = phase
                 }
             }
-            EffectKind.DRAW_ON, EffectKind.DRAW_OFF, EffectKind.GLOW, EffectKind.BLUR -> Unit
+            EffectKind.DRAW_ON, EffectKind.DRAW_OFF, EffectKind.SHAPE_DRAW, EffectKind.GLOW, EffectKind.BLUR -> Unit
             else -> Unit
         }
         // Projected 3D flips can produce negative or zero scale; draw a positive, thin silhouette at edge-on poses.
@@ -409,7 +410,7 @@ private fun EffectMotionPreview(effect: EffectKind, rasterMode: RasterExtrudeMod
                 alpha = alpha.coerceIn(0.08f, 1f),
             )
         }
-        if (effect == EffectKind.DRAW_ON || effect == EffectKind.DRAW_OFF) {
+        if (effect == EffectKind.DRAW_ON || effect == EffectKind.DRAW_OFF || effect == EffectKind.SHAPE_DRAW) {
             val sweep = if (effect == EffectKind.DRAW_ON) 360f * phase else 360f * (1f - phase)
             drawArc(
                 color = StudioColors.TextPrimary.copy(alpha = 0.85f),
@@ -559,7 +560,7 @@ fun EffectsPanel(state: EditorState) {
                     }
                 }
                 val visibleKinds = when (browseMode) {
-                    "popular" -> listOf(EffectKind.FAKE_3D, EffectKind.ROTATE, EffectKind.JELLY, EffectKind.TADA, EffectKind.FADE_IN, EffectKind.GLOW, EffectKind.SHAKE, EffectKind.SCALE, EffectKind.DRAW_ON, EffectKind.PULSE)
+                    "popular" -> listOf(EffectKind.FAKE_3D, EffectKind.ROTATE, EffectKind.JELLY, EffectKind.TADA, EffectKind.FADE_IN, EffectKind.GLOW, EffectKind.SHAKE, EffectKind.SCALE, EffectKind.DRAW_ON, EffectKind.SHAPE_DRAW, EffectKind.PULSE)
                     "favorites" -> EffectKind.entries.filter { it.id in favorites }
                     "recent" -> recent.mapNotNull { EffectKind.byId(it) }
                     else -> effectCategories().firstOrNull { it.id == categoryId }?.kinds.orEmpty()
@@ -617,6 +618,9 @@ fun EffectsPanel(state: EditorState) {
             if (!kind.supported) {
                 Text(tr("Blur is a layer effect, and Telegram's TGS format forbids layer effects, so it can't be added. Glow gives a similar soft halo.", "بلور یک افکت لایه است و فرمت TGS تلگرام افکت لایه را ممنوع کرده؛ پس قابل افزودن نیست. «درخشش» حالت هالهٔ نرم مشابهی می‌دهد."), color = StudioColors.Warning, fontSize = 13.sp)
             } else {
+                if (kind == EffectKind.SHAPE_DRAW) {
+                    Text(tr("The shape remains fixed on the canvas. Its editable contour is revealed with Trim Paths from the selected edge.", "شکل روی بوم ثابت می‌ماند و مسیر قابل‌ویرایش آن با Trim Paths از ضلع انتخابی رسم می‌شود."), color = StudioColors.Accent, fontSize = 11.sp)
+                }
                 if (kind == EffectKind.MOVE_ALONG_PATH) {
                     Text(tr("Select the motion path (a Bézier path) and the object layer together. The object follows the selected path; choose Orient to path to rotate it along the tangent.", "مسیر بزیه و لایهٔ هدف را هم‌زمان انتخاب کنید. شیء مسیر انتخاب‌شده را دنبال می‌کند؛ برای چرخش هم‌جهت با مسیر، گزینهٔ «چرخش در امتداد مسیر» را انتخاب کنید."), color = StudioColors.Accent, fontSize = 11.sp)
                 }
