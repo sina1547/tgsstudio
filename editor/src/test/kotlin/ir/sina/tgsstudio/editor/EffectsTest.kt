@@ -1,6 +1,8 @@
 package ir.sina.tgsstudio.editor
 
 import ir.sina.tgsstudio.document.LayerRef
+import ir.sina.tgsstudio.document.ShapeRef
+import ir.sina.tgsstudio.renderer.Bezier
 import ir.sina.tgsstudio.document.LayerType
 import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.renderer.Affine
