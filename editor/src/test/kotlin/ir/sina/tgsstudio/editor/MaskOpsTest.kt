@@ -4,6 +4,7 @@ import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.document.json.JsonObj
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class MaskOpsTest {
     @Test fun createsMaskFromTopLevelPathAndUndoesIt() {
