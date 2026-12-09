@@ -590,6 +590,123 @@ class EditorSession(val doc: LottieDocument) {
         }
     }
 
+    /**
+     * Applies a moving alpha-matte controller to every visual layer below it.
+     *
+     * Each target receives its own adjacent matte-source clone. The clones are parented
+     * to the hidden controller with identity local transforms, so animating the controller
+     * moves every matte together while preserving standard Lottie td/tt adjacency.
+     * [hideUnderMask] selects the inverted matte (Mask Hide) instead of alpha reveal.
+     */
+    fun applyWipeMatteToLayersBelow(controller: LayerRef, hideUnderMask: Boolean): Int {
+        val layers = index.layerArray(controller.scope) ?: return 0
+        val source = layers.items.getOrNull(controller.index) as? JsonObj ?: return 0
+        val sourceId = source.int("ind") ?: return 0
+        if (source.int("ty") in setOf(3, 6) || source.int("td") == 1 ||
+            source.fields.containsKey("sinaWipeMode")) return 0
+
+        val targetIds = layers.items.drop(controller.index + 1)
+            .filterIsInstance<JsonObj>()
+            .mapNotNull { target ->
+                val id = target.int("ind") ?: return@mapNotNull null
+                val existingMatte = target.int("tt")
+                val existingSource = target.int("sinaMatteSourceInd")
+                if (existingMatte != null && existingMatte != 0) return 0
+                if (existingSource != null) return 0
+                id
+            }
+        if (targetIds.isEmpty()) return 0
+
+        var applied = 0
+        edit(if (hideUnderMask) "Mask Hide Wipe" else "Exclude Reveal Wipe") {
+            val currentLayers = index.layerArray(controller.scope) ?: return@edit
+            val currentSource = currentLayers.items.firstOrNull {
+                (it as? JsonObj)?.int("ind") == sourceId
+            } as? JsonObj ?: return@edit
+            currentSource.putBool("sinaWipeWasHidden", currentSource.bool("hd") == true)
+            currentSource.putBool("hd", true)
+
+            // Work from bottom to top so each inserted matte remains immediately above its target.
+            targetIds.asReversed().forEach { targetId ->
+                val targetIndex = currentLayers.items.indexOfFirst {
+                    (it as? JsonObj)?.int("ind") == targetId
+                }
+                if (targetIndex < 0) return@forEach
+                val target = currentLayers.items[targetIndex] as? JsonObj ?: return@forEach
+                if ((target.int("tt") ?: 0) != 0) return@forEach
+
+                val matte = currentSource.deepCopy() as? JsonObj ?: return@forEach
+                val matteId = Creator.nextIndex(currentLayers)
+                matte.putInt("ind", matteId)
+                matte.putInt("td", 1)
+                matte.putInt("parent", sourceId)
+                matte.remove("hd")
+                matte.remove("tt")
+                matte.remove("sinaMatteSourceInd")
+                matte.putInt("bm", 0)
+                matte.remove("sinaBlend")
+                matte.putString("nm", (currentSource.string("nm") ?: "Wipe") + " · Matte")
+                matte.putInt("sinaWipeMatteControllerInd", sourceId)
+                val transform = matte.obj("ks") ?: JsonObj().also { matte["ks"] = it }
+                transform["p"] = staticProp(0.0, 0.0, 0.0)
+                transform["a"] = staticProp(0.0, 0.0, 0.0)
+                transform["s"] = staticProp(100.0, 100.0, 100.0)
+                transform["r"] = staticProp(0.0)
+                transform["sk"] = staticProp(0.0)
+                transform["sa"] = staticProp(0.0)
+
+                currentLayers.items.add(targetIndex, matte)
+                val shiftedTarget = currentLayers.items[targetIndex + 1] as? JsonObj ?: return@forEach
+                shiftedTarget.putInt("tt", if (hideUnderMask) 2 else 1)
+                shiftedTarget.putInt("sinaMatteSourceInd", matteId)
+                shiftedTarget.putInt("sinaWipeControllerInd", sourceId)
+                applied++
+            }
+            if (applied > 0) currentSource.putInt("sinaWipeMode", if (hideUnderMask) 2 else 1)
+            else {
+                currentSource.remove("sinaWipeWasHidden")
+                currentSource.remove("hd")
+            }
+        }
+        return applied
+    }
+
+    /** Removes all matte clones created by [applyWipeMatteToLayersBelow] and restores controller visibility. */
+    fun removeWipeMatte(controller: LayerRef): Int {
+        val source = index.layerRaw(controller) ?: return 0
+        val sourceId = source.int("ind") ?: return 0
+        val layers = index.layerArray(controller.scope) ?: return 0
+        val targets = layers.items.filterIsInstance<JsonObj>().filter {
+            it.int("sinaWipeControllerInd") == sourceId
+        }
+        val matteClones = layers.items.filterIsInstance<JsonObj>().filter {
+            it.int("sinaWipeMatteControllerInd") == sourceId
+        }
+        if (targets.isEmpty() && matteClones.isEmpty()) return 0
+        val removedCount = targets.size
+        edit("Remove Wipe Matte") {
+            val current = index.layerArray(controller.scope) ?: return@edit
+            current.items.filterIsInstance<JsonObj>().filter {
+                it.int("sinaWipeControllerInd") == sourceId
+            }.forEach {
+                it.remove("tt")
+                it.remove("sinaMatteSourceInd")
+                it.remove("sinaWipeControllerInd")
+            }
+            val cloneIndices = current.items.mapIndexedNotNull { i, value ->
+                (value as? JsonObj)?.takeIf { it.int("sinaWipeMatteControllerInd") == sourceId }?.let { i }
+            }.sortedDescending()
+            cloneIndices.forEach { current.items.removeAt(it) }
+            val liveSource = current.items.filterIsInstance<JsonObj>().firstOrNull { it.int("ind") == sourceId }
+            liveSource?.let {
+                if (it.bool("sinaWipeWasHidden") == true) it.putBool("hd", true) else it.remove("hd")
+                it.remove("sinaWipeWasHidden")
+                it.remove("sinaWipeMode")
+            }
+        }
+        return removedCount
+    }
+
     /** Assigns an adjacent upper layer as the Lottie track-matte source. */
     fun setTrackMatte(target: LayerRef, source: LayerRef, type: Int): Boolean {
         if (target.scope != source.scope || source.index != target.index - 1 || type !in 1..4) return false
@@ -948,6 +1065,65 @@ class EditorSession(val doc: LottieDocument) {
         ParentOps.validate(index, children, parent)?.let { return ParentResult(0, 0, emptyList(), it) }
         var result = ParentResult(0, 0, emptyList())
         edit(if (parent == null) "Detach" else "Parent") { result = ParentOps.setParent(index, children, parent, frame, keepPosition) }
+        return result
+    }
+
+    /**
+     * Ungroups a layer hierarchy. Recursive mode promotes every descendant to the selected
+     * layer's former parent. Group transforms must be static identity matrices; otherwise the
+     * operation is refused rather than silently changing the composition's appearance.
+     */
+    fun ungroupLayerHierarchy(ref: LayerRef, recursive: Boolean = false): ParentResult {
+        if (index.layerRaw(ref) == null) return ParentResult(0, 0, emptyList(), OpResult.Reason.NOT_FOUND)
+        val direct = ParentOps.childrenOf(index, ref)
+        if (direct.isEmpty()) return ParentResult(0, 0, emptyList(), OpResult.Reason.INVALID)
+        val descendants = ParentOps.descendants(index, ref)
+        val moving = if (recursive) descendants.toList().sortedBy { it.index } else direct
+        val groupsToRemove = if (recursive) {
+            (listOf(ref) + descendants.filter { ParentOps.childrenOf(index, it).isNotEmpty() }).distinct()
+        } else listOf(ref)
+
+        val localFrame = Spaces.localFrame(index, ref.scope, frame)
+        for (groupRef in groupsToRemove) {
+            val raw = index.layerRaw(groupRef) ?: continue
+            val ks = raw.obj("ks")
+            val transformKeys = listOf("p", "a", "s", "r", "sk", "sa")
+            if (transformKeys.any { PropWrite.isAnimated(ks?.obj(it)) } ||
+                ir.sina.tgsstudio.renderer.Transforms.of(ks, localFrame) != Affine.IDENTITY
+            ) {
+                return ParentResult(0, 0, emptyList(), OpResult.Reason.GROUP_HAS_TRANSFORM)
+            }
+        }
+
+        val parent = ParentOps.parentOf(index, ref)
+        val movingIds = moving.mapNotNull { index.layerRaw(it)?.int("ind") }
+        var result = ParentResult(0, 0, emptyList())
+        edit(if (recursive) "Ungroup all sublayers" else "Ungroup sublayers") {
+            result = ParentOps.setParent(index, moving, parent, frame, keepPosition = false)
+            if (result.refused == null) {
+                // Empty Null containers no longer serve a purpose after their children are promoted.
+                val removableIds = groupsToRemove.mapNotNull { groupRef ->
+                    val raw = index.layerRaw(groupRef) ?: return@mapNotNull null
+                    val isNull = raw.int("ty") == 3
+                    val hasEffects = raw.arr("ef")?.items?.isNotEmpty() == true
+                    val hasMasks = raw.arr("masksProperties")?.items?.isNotEmpty() == true
+                    raw.int("ind")?.takeIf { isNull && !hasEffects && !hasMasks }
+                }.toSet()
+                val array = index.layerArray(ref.scope)
+                val indices = array?.items?.mapIndexedNotNull { i, value ->
+                    (value as? JsonObj)?.takeIf { it.int("ind") in removableIds }?.let { i }
+                }.orEmpty().sortedDescending()
+                indices.forEach { i -> array?.items?.removeAt(i) }
+            }
+        }
+        if (result.refused == null) {
+            val array = index.layerArray(ref.scope)
+            val selected = movingIds.mapNotNull { id ->
+                val at = array?.items?.indexOfFirst { (it as? JsonObj)?.int("ind") == id } ?: -1
+                if (at >= 0) LayerTarget(LayerRef(ref.scope, at)) else null
+            }
+            select(selected)
+        }
         return result
     }
 
