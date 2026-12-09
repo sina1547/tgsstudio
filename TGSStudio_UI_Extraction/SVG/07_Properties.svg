@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="390" height="760" viewBox="0 0 390 760" role="img" aria-labelledby="title desc">
 <title id="title">TGS Studio — Properties inspector, source-derived control map</title>
-<desc id="desc">Controls and hierarchy taken from ToolWindowProperties, TransformSection, AlignmentControls, AppearanceSection, ShapeSection, PathSection, MaskSection, TrackMatteSection and BlendModeSection in the main branch. Layout is an editable schematic; responsive Compose runtime dimensions are not fixed by source.</desc>
+<desc id="desc">PARTIAL DRAFT. ToolWindowProperties uses Transform, Appearance, Shape, Path, Blend plus a separate Touchpad toggle. The full conditional controls and target states are not yet extracted.</desc>
 <defs><style>
 .bg{fill:#1A1A1A}.raised{fill:#242424}.high{fill:#303030}.line{stroke:#353535;stroke-width:1}
 .t{fill:#F2F2F2;font:13px Roboto,Arial,sans-serif}.muted{fill:#A0A0A0;font:11px Roboto,Arial,sans-serif}.small{fill:#A0A0A0;font:10px Roboto,Arial,sans-serif}.tab{fill:#303030}.active{fill:#123A2B}.accent{fill:#00C878}.field{fill:#303030;stroke:#353535;stroke-width:1}.btn{fill:#242424;stroke:#353535;stroke-width:1}.bold{font-weight:600}

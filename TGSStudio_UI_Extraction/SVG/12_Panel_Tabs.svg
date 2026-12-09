@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="390" height="110" viewBox="0 0 390 110" role="img" aria-labelledby="title desc">
-<title id="title">TGS Studio bottom panel tab bar — source-derived</title><desc id="desc">PanelTabBar composable: five equal-weight tabs in source order Timeline, Effects, Layers, Tools, Properties. Height 54dp, active background uses AccentSoft.</desc><defs><style>.bg{fill:#1A1A1A}.raised{fill:#242424}.high{fill:#303030}.line{stroke:#353535;stroke-width:1}.t{fill:#F2F2F2;font:13px Roboto,Arial,sans-serif}.m{fill:#A0A0A0;font:10px Roboto,Arial,sans-serif}.a{fill:#00C878}</style></defs>
+<title id="title">TGS Studio bottom panel tab bar — source-derived</title><desc id="desc">DRAFT ONLY. Dock panel selection is state-driven; exact inline tab layout and dimensions require full EditorScreen mapping.</desc><defs><style>.bg{fill:#1A1A1A}.raised{fill:#242424}.high{fill:#303030}.line{stroke:#353535;stroke-width:1}.t{fill:#F2F2F2;font:13px Roboto,Arial,sans-serif}.m{fill:#A0A0A0;font:10px Roboto,Arial,sans-serif}.a{fill:#00C878}</style></defs>
 <rect class="bg" width="390" height="110"/><rect class="bg" y="10" width="390" height="54"/>
 <g transform="translate(5 14)"><rect fill="#123A2B" width="72" height="46" rx="10"/><g text-anchor="middle">
 <text class="a" x="36" y="20" font-size="17">▤</text><text class="a" x="36" y="37" font-size="9">Timeline</text>

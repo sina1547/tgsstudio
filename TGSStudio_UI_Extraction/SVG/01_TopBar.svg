@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="390" height="90" viewBox="0 0 390 90" role="img" aria-labelledby="title desc">
-<title id="title">TGS Studio editor TopBar — source-derived</title><desc id="desc">TopBar composable: 48dp height; back; project name and dirty marker; document dimensions and FPS; undo, redo, save, export and overflow menu.</desc><defs><style>.bg{fill:#1A1A1A}.raised{fill:#242424}.high{fill:#303030}.line{stroke:#353535;stroke-width:1}.t{fill:#F2F2F2;font:13px Roboto,Arial,sans-serif}.m{fill:#A0A0A0;font:10px Roboto,Arial,sans-serif}.a{fill:#00C878}</style></defs>
+<title id="title">TGS Studio editor TopBar — source-derived</title><desc id="desc">DRAFT ONLY. No standalone TopBar Composable was found in the inspected EditorScreen declarations. Inline controls, dimensions, and order remain unverified.</desc><defs><style>.bg{fill:#1A1A1A}.raised{fill:#242424}.high{fill:#303030}.line{stroke:#353535;stroke-width:1}.t{fill:#F2F2F2;font:13px Roboto,Arial,sans-serif}.m{fill:#A0A0A0;font:10px Roboto,Arial,sans-serif}.a{fill:#00C878}</style></defs>
 <rect class="bg" width="390" height="90"/><rect class="bg" y="12" width="390" height="48"/>
 <path d="M22 36l-9-8 9-8M13 28h17" fill="none" stroke="#F2F2F2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
 <text class="t" x="43" y="32">Project name</text><circle cx="117" cy="27" r="3" fill="#FFC46B"/><text class="m" x="43" y="46">Width × Height · FPS</text>
