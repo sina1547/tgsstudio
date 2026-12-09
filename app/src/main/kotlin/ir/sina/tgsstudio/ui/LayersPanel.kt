@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
@@ -195,6 +196,10 @@ fun LayersPanel(
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Ic.Layers, StudioColors.Accent, 20.dp)
             Text(tr("Layers", "لایه‌ها"), color = StudioColors.TextPrimary, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 8.dp).weight(1f))
+            SmallButton(tr(if (state.multiSelect) "Done" else "Multi-select", if (state.multiSelect) "پایان انتخاب" else "انتخاب چندگانه"), {
+                state.multiSelect = !state.multiSelect
+            }, ic = Ic.Check)
+            Spacer(Modifier.width(6.dp))
             SmallButton(tr("Select all", "انتخاب همه"), {
                 state.multiSelect = true
                 state.act { select(allLayerTargets(state)) }
@@ -256,6 +261,15 @@ fun LayersPanel(
                     if (row.expandable) {
                         IconBtn(if (row.key in expanded) Ic.ChevronDown else Ic.Chevron, { if (row.key in expanded) expanded.remove(row.key) else expanded.add(row.key) }, size = 32.dp, iconSize = 16.dp)
                     } else Spacer(Modifier.width(32.dp))
+                    Checkbox(
+                        checked = selected,
+                        onCheckedChange = { checked ->
+                            state.multiSelect = true
+                            val current = state.session.selection
+                            state.act { select(if (checked) current + row.target else current - row.target) }
+                        },
+                        modifier = Modifier.size(32.dp),
+                    )
                     Icon(row.icon, if (row.hidden) StudioColors.TextMuted else StudioColors.TextPrimary, 20.dp)
                     Text(
                         row.name, color = if (row.hidden) StudioColors.TextMuted else StudioColors.TextPrimary, fontSize = 14.sp, maxLines = 1,
@@ -295,6 +309,43 @@ fun LayersPanel(
                                     item(tr("Paste as sublayer", "چسباندن به‌عنوان زیرلایه")) {
                                         val pasted = state.act { pasteLayerAsChild(row.target.layer) }
                                         state.message = if (pasted != null) (if (state.isFa) "لایه و زیرلایه‌ها داخل این لایه چسبانده شدند." else "Layer subtree pasted as a child.") else (if (state.isFa) "چسباندن به‌عنوان زیرلایه انجام نشد." else "Paste as sublayer failed.")
+                                    }
+                                }
+                                val childLayers = state.session.childrenOf(row.target.layer)
+                                if (childLayers.isNotEmpty()) {
+                                    item(tr("Ungroup sublayers", "بازکردن زیرلایه‌ها")) {
+                                        val result = state.act { ungroupLayerHierarchy(row.target.layer, false) }
+                                        state.message = when {
+                                            result.refused != null -> if (state.isFa) "برای حفظ ظاهر، این گروه Transform غیرقابل‌انتقال یا انیمیشن‌دار دارد و بازکردن آن متوقف شد." else "Ungroup was refused to preserve appearance: this group has an animated or non-identity transform."
+                                            else -> if (state.isFa) "زیرلایه‌ها به لایه‌های مستقل تبدیل شدند." else "Sublayers were promoted to independent layers."
+                                        }
+                                    }
+                                    item(tr("Ungroup all recursively", "بازکردن تمام زیرلایه‌ها به‌صورت بازگشتی")) {
+                                        val result = state.act { ungroupLayerHierarchy(row.target.layer, true) }
+                                        state.message = when {
+                                            result.refused != null -> if (state.isFa) "برای حفظ ظاهر، یکی از گروه‌های داخلی Transform غیرقابل‌انتقال یا انیمیشن‌دار دارد؛ هیچ تغییری اعمال نشد." else "Recursive ungroup was refused because a nested group has an animated or non-identity transform."
+                                            else -> if (state.isFa) "تمام زیرلایه‌ها مستقل شدند." else "All nested sublayers were promoted."
+                                        }
+                                    }
+                                }
+                                item(tr("Exclude Reveal · Wipe", "آشکارسازی Exclude · Wipe")) {
+                                    val count = state.act { applyWipeMatteToLayersBelow(row.target.layer, false) }
+                                    state.message = if (count > 0) {
+                                        if (state.isFa) "کنترل‌کننده مخفی شد و $count لایه زیرین به آن متصل شدند؛ با Transform همین لایه حرکت Wipe را انیمیت کن."
+                                        else "Controller hidden; $count lower layers now follow its alpha wipe. Animate this layer's Transform to move the wipe."
+                                    } else if (state.isFa) "لایه زیرین واجد شرایطی پیدا نشد یا یکی از آن‌ها Matte فعال دارد." else "No eligible lower layers found, or a target already has a matte."
+                                }
+                                item(tr("Mask Hide · Wipe", "پنهان‌سازی Mask · Wipe")) {
+                                    val count = state.act { applyWipeMatteToLayersBelow(row.target.layer, true) }
+                                    state.message = if (count > 0) {
+                                        if (state.isFa) "Mask به‌عنوان کنترل‌کننده مخفی شد و $count لایه زیرین با ماسک معکوس متصل شدند؛ Transform این لایه را انیمیت کن."
+                                        else "Mask controller hidden; $count lower layers now use an inverted alpha matte. Animate this layer's Transform."
+                                    } else if (state.isFa) "لایه زیرین واجد شرایطی پیدا نشد یا یکی از آن‌ها Matte فعال دارد." else "No eligible lower layers found, or a target already has a matte."
+                                }
+                                if (state.session.index.layerRaw(row.target.layer)?.int("sinaWipeMode") != null) {
+                                    item(tr("Remove Wipe Matte", "حذف Wipe Matte")) {
+                                        val count = state.act { removeWipeMatte(row.target.layer) }
+                                        state.message = if (count > 0) (if (state.isFa) "Wipe Matte از $count لایه حذف شد." else "Wipe Matte removed from $count layers.") else (if (state.isFa) "چیزی برای حذف نبود." else "Nothing to remove.")
                                     }
                                 }
                                 val sel = if (row.target.layer in selectedLayers) selectedLayers else listOf(row.target.layer)
