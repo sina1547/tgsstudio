@@ -555,7 +555,7 @@ class EffectsTest {
             val pathLayerId = s.index.layerRaw(pathLayer.layer)?.int("ind") ?: error("missing path layer id")
             val pathRef = ShapeRef(pathLayer.layer, listOf(0, 0))
             val originalType = s.index.shapeRaw(pathRef)?.string("ty")
-            assertEquals(when (shape) { "rectangle" -> "rc"; "ellipse" -> "el"; else -> "sr" }, originalType)
+            assertEquals(when (shape) { "rectangle" -> "rc"; "ellipse" -> "el"; else -> "sh" }, originalType)
             s.select(listOf(pathLayer, LayerTarget(s.box())))
             val result = s.applyEffect(EffectKind.MOVE_ALONG_PATH, EffectParams(0.0, 30.0))
             assertEquals(1, result.applied, "$shape path should be accepted")
