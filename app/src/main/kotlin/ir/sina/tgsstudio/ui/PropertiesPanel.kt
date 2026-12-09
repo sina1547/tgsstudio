@@ -105,6 +105,11 @@ fun ToolWindowProperties(state: EditorState) {
         sections.forEach { (key, label) ->
             SmallButton(label, { activeSection = key }, primary = activeSection == key)
         }
+        SmallButton(
+            tr("Touchpad", "تاچ‌پد"),
+            { state.touchpadWindowOpen = !state.touchpadWindowOpen },
+            primary = state.touchpadWindowOpen,
+        )
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         when (activeSection) {
@@ -308,6 +313,24 @@ private fun BlendModeSection(state: EditorState, target: LayerTarget) {
                     )
                 }
             }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SmallButton(tr("Exclude", "Exclude"), {
+                val count = state.act { applyWipeMatteToLayersBelow(target.layer, false) }
+                state.message = if (count > 0) {
+                    if (state.isFa) "کنترل‌کننده مخفی شد و $count لایه زیرین به آن متصل شدند؛ با Transform همین لایه حرکت Wipe را انیمیت کن."
+                    else "Controller hidden; $count lower layers now follow its alpha wipe. Animate this layer's Transform to move the wipe."
+                } else if (state.isFa) "لایه زیرین واجد شرایطی پیدا نشد یا یکی از آن‌ها Matte فعال دارد."
+                else "No eligible lower layers found, or a target already has a matte."
+            })
+            SmallButton(tr("Mask", "Mask"), {
+                val count = state.act { applyWipeMatteToLayersBelow(target.layer, true) }
+                state.message = if (count > 0) {
+                    if (state.isFa) "Mask به‌عنوان کنترل‌کننده مخفی شد و $count لایه زیرین با ماسک معکوس متصل شدند؛ Transform این لایه را انیمیت کن."
+                    else "Mask controller hidden; $count lower layers now use an inverted alpha matte. Animate this layer's Transform."
+                } else if (state.isFa) "لایه زیرین واجد شرایطی پیدا نشد یا یکی از آن‌ها Matte فعال دارد."
+                else "No eligible lower layers found, or a target already has a matte."
+            })
         }
     }
 }
