@@ -1753,6 +1753,22 @@ class EditorSession(val doc: LottieDocument) {
 
     fun pathBezier(ref: ShapeRef): Bezier? = index.shapeRaw(ref)?.let { PathEdit.read(it, Spaces.localFrame(index, ref.layer.scope, frame)) }
 
+    /** Resolve the first editable Bézier path inside a selected layer.
+     * Layer-panel selection produces LayerTarget values, while Motion Path needs the nested ShapeRef. */
+    private fun firstBezierPathTarget(layer: LayerRef): ShapeTarget? {
+        val roots = index.layerRaw(layer)?.arr("shapes") ?: return null
+        fun find(items: JsonArr?, parentPath: List<Int>): ShapeRef? {
+            for ((itemIndex, value) in items?.items.orEmpty().withIndex()) {
+                val item = value as? JsonObj ?: continue
+                val path = parentPath + itemIndex
+                if (item.string("ty") == "sh" && pathBezier(ShapeRef(layer, path)) != null) return ShapeRef(layer, path)
+                if (item.string("ty") == "gr") find(item.arr("it"), path)?.let { return it }
+            }
+            return null
+        }
+        return find(roots, emptyList())?.let(::ShapeTarget)
+    }
+
     /** Matrix from the path's coordinates to document space. */
     fun pathToDoc(ref: ShapeRef): ir.sina.tgsstudio.renderer.Affine {
         val parent = ShapeTarget(ref)
@@ -1772,7 +1788,11 @@ class EditorSession(val doc: LottieDocument) {
     /** Applies [kind] to every selected layer (shape targets use their layer). The selection follows the layers, whose refs may shift. */
     fun applyEffect(kind: EffectKind, params: EffectParams): EffectResult {
         val layers = selection.map { LayerTarget(it.layer) }.distinct()
+        // Prefer an explicitly selected shape. For Layers-panel selection, resolve the first
+        // selected layer containing an editable Bézier path as the path source.
         val selectedPath = selection.filterIsInstance<ShapeTarget>().firstOrNull()
+            ?: if (kind == EffectKind.MOVE_ALONG_PATH) selection.filterIsInstance<LayerTarget>()
+                .firstNotNullOfOrNull { firstBezierPathTarget(it.layer) } else null
         var result = EffectResult(layers, emptySet(), 0)
         edit("Effect: ${kind.title}") { result = EffectEngine.apply(this, layers, kind, params, selectedPath) }
         if (result.applied > 0) select(result.targets)
