@@ -218,9 +218,11 @@ class EffectsTest {
         s.select(listOf(rect))
         val result = s.applyEffect(EffectKind.SHAPE_DRAW, EffectParams(0.0, 30.0, direction = 1))
         assertEquals(1, result.applied)
-        val layer = s.index.layer(rect.layer)!!
-        val trims = TrimOps.groupsOfLayer(layer.raw).mapNotNull(TrimOps::find)
-        assertTrue(trims.isNotEmpty(), "Shape Draw must add editable Lottie Trim Paths")
+        // Applying an effect inserts its identity controller and shifts the source layer's array index.
+        // Resolve the original artwork by its stable document name instead of the pre-effect LayerRef index.
+        val sourceLayer = s.doc.layers.first { it.name == "Rectangle" }
+        val trims = TrimOps.groupsOfLayer(sourceLayer.raw).mapNotNull(TrimOps::find)
+        assertTrue(trims.isNotEmpty(), "Shape Draw must add editable Lottie Trim Paths to the original shape")
         assertEquals(180.0, PropEval.number(trims.first().obj("o"), 0.0, 0.0), 1e-6)
         assertEquals(before, s.world("Rectangle", 30.0), "the shape transform must not move or scale")
     }
