@@ -1317,14 +1317,9 @@ private fun ContextBars(state: EditorState, modifier: Modifier) {
     val sel = state.session.selection
     Column(modifier.padding(bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val pen = state.penPath
-        fun updateSelectedShapeValue(key: String, value: Double) {
+        fun updateSelectedRegularShape(points: Int, star: Boolean) {
             val target = state.session.selection.singleOrNull() ?: return
-            val entry = state.session.animatedProps(target).firstOrNull { it.key == key } ?: return
-            state.act {
-                edit("Adjust shape $key") {
-                    PropWrite.setValues(entry.prop, Spaces.localFrame(index, target.layer.scope, frame), doubleArrayOf(value))
-                }
-            }
+            if (state.session.setRegularShapePoints(target, points, star)) state.changed()
         }
         if (state.tool == Tool.SELECT && sel.isEmpty()) {
             Text(tr("Select an object to access its editing actions.", "برای دسترسی به فرمان‌های ویرایش، یک شیء را انتخاب کنید."), color = StudioColors.TextMuted, fontSize = 12.sp)
@@ -1341,14 +1336,14 @@ private fun ContextBars(state: EditorState, modifier: Modifier) {
                     Text(tr("Star points: ${state.starPoints}", "تعداد پره‌ها: ${state.starPoints}"), color = StudioColors.TextMuted, fontSize = 11.sp)
                     GestureSlider(state.starPoints.toFloat(), 3f..20f, { state.session.beginGesture("Adjust star points") }, { value ->
                         state.starPoints = value.toInt().coerceIn(3, 20)
-                        updateSelectedShapeValue("points", state.starPoints.toDouble())
+                        updateSelectedRegularShape(state.starPoints, star = true)
                     }, { state.session.endGesture() })
                 }
                 Tool.POLYGON -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelRaised).padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(tr("Sides: ${state.polygonSides}", "تعداد اضلاع: ${state.polygonSides}"), color = StudioColors.TextMuted, fontSize = 11.sp)
                     GestureSlider(state.polygonSides.toFloat(), 3f..20f, { state.session.beginGesture("Adjust polygon sides") }, { value ->
                         state.polygonSides = value.toInt().coerceIn(3, 20)
-                        updateSelectedShapeValue("points", state.polygonSides.toDouble())
+                        updateSelectedRegularShape(state.polygonSides, star = false)
                     }, { state.session.endGesture() })
                 }
                 Tool.ARC -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(StudioColors.PanelRaised).padding(horizontal = 12.dp, vertical = 6.dp)) {
