@@ -572,9 +572,10 @@ class EffectsTest {
             assertEquals(when (shape) { "rectangle" -> "rc"; "ellipse" -> "el"; else -> "sh" }, originalType)
             val target = s.addRect(256.0, 256.0, 100.0, 60.0, Rgba(1.0, 1.0, 1.0, 1.0))!!
             s.rename(target, "box")
-            assertTrue(target.layer.index < pathLayer.layer.index, "target must be stacked above path")
+            val pathLayerNow = EffectEngine.layerRefById(s.index, pathLayer.layer.scope, pathLayerId) ?: error("path layer disappeared after target insertion")
+            assertTrue(target.layer.index < pathLayerNow.index, "target must be stacked above path")
             // Select target first, then the lower motion path, as in the layer panel.
-            s.select(listOf(target, pathLayer))
+            s.select(listOf(target, LayerTarget(pathLayerNow)))
             val result = s.applyEffect(EffectKind.MOVE_ALONG_PATH, EffectParams(0.0, 30.0))
             assertEquals(1, result.applied, "$shape path should be accepted")
             val livePathLayer = EffectEngine.layerRefById(s.index, pathLayer.layer.scope, pathLayerId) ?: error("path layer moved or disappeared")
