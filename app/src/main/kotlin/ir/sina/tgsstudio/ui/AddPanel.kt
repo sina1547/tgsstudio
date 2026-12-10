@@ -64,8 +64,8 @@ fun AddPanel(state: EditorState, onPickSvg: () -> Unit, onText: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AddTile(Ic.Rect, tr("Rectangle", "مستطیل"), { add { addRect(w, h, 220.0, 160.0) } }, Modifier.weight(1f))
             AddTile(Ic.Ellipse, tr("Ellipse", "بیضی"), { add { addEllipse(w, h, 200.0, 200.0) } }, Modifier.weight(1f))
-            AddTile(Ic.Star, tr("Star", "ستاره"), { add { addStar(w, h, 110.0) } }, Modifier.weight(1f))
-            AddTile(Ic.Polygon, tr("Polygon", "چندضلعی"), { add { addPolygon(w, h, 110.0) } }, Modifier.weight(1f))
+            AddTile(Ic.Star, tr("Star", "ستاره"), { add { addStar(w, h, 110.0, points = state.starPoints) } }, Modifier.weight(1f))
+            AddTile(Ic.Polygon, tr("Polygon", "چندضلعی"), { add { addPolygon(w, h, 110.0, points = state.polygonSides) } }, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AddTile(Ic.Pen, tr("Pen path", "مسیر آزاد"), { state.tool = Tool.PEN; state.updatePanel(null); state.changed() }, Modifier.weight(1f))

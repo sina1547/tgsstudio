@@ -143,6 +143,25 @@ class SessionTest {
         s.undo(); assertNotEquals(400.0, s.pathBezier(ref)!!.v[0])
     }
 
+    @Test fun starAndPolygonPointSettingsRebuildArtworkImmediatelyAndAreUndoable() {
+        val s = session()
+        val star = s.addStar(256.0, 256.0, 60.0, points = 5)!!
+        val starPath = ShapeRef(star.layer, listOf(0, 0))
+        assertEquals(10, s.pathBezier(starPath)!!.count)
+        assertTrue(s.setRegularShapePoints(LayerTarget(star.layer), 9, star = true))
+        assertEquals(18, s.pathBezier(starPath)!!.count, "star point changes must rebuild the existing artwork immediately")
+        s.undo()
+        assertEquals(10, s.pathBezier(starPath)!!.count, "undo restores the original star contour")
+        s.redo()
+        assertEquals(18, s.pathBezier(starPath)!!.count, "redo restores the updated star contour")
+
+        val polygon = s.addPolygon(400.0, 256.0, 50.0, points = 6)!!
+        val polygonPath = ShapeRef(polygon.layer, listOf(0, 0))
+        assertEquals(6, s.pathBezier(polygonPath)!!.count)
+        assertTrue(s.setRegularShapePoints(LayerTarget(polygon.layer), 11, star = false))
+        assertEquals(11, s.pathBezier(polygonPath)!!.count, "polygon side changes must rebuild the existing artwork immediately")
+    }
+
     @Test fun keyframeWorkflow() {
         val s = session(); val t = s.addStar(256.0, 256.0, 60.0)!!
         s.frame = 0.0

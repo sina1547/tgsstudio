@@ -1159,6 +1159,50 @@ class EditorSession(val doc: LottieDocument) {
     fun addPolygon(cx: Double, cy: Double, radius: Double, points: Int = 6, color: Rgba = Creator.DEFAULT_FILL) =
         addLayer("Polygon", cx, cy, color, Creator.group("Polygon", Creator.polygonPath(points, radius), Creator.fill(color)))
 
+    /**
+     * Rebuild the generated Star/Polygon contour in-place when its tool setting changes.
+     * These shapes are stored as ordinary Bézier paths for Telegram compatibility, so they
+     * do not expose a native animated "points" property. Keep the existing contour radius,
+     * group transform, fill and layer identity while replacing only the path geometry.
+     */
+    fun setRegularShapePoints(target: Target, points: Int, star: Boolean): Boolean {
+        val count = points.coerceIn(3, 20)
+        val groupName = if (star) "Star" else "Polygon"
+        var updated = false
+        edit(if (star) "Adjust star points" else "Adjust polygon sides") {
+            val layer = index.layerRaw(target.layer) ?: return@edit
+            fun findPath(items: JsonArr?): JsonObj? {
+                for (value in items?.items.orEmpty()) {
+                    val item = value as? JsonObj ?: continue
+                    if (item.string("ty") != "gr") continue
+                    if (item.string("nm") == groupName) {
+                        return item.arr("it")?.items?.filterIsInstance<JsonObj>()
+                            ?.firstOrNull { it.string("ty") == "sh" }
+                    }
+                    findPath(item.arr("it"))?.let { return it }
+                }
+                return null
+            }
+            val pathItem = findPath(layer.arr("shapes")) ?: return@edit
+            val localFrame = Spaces.localFrame(index, target.layer.scope, frame)
+            val current = PathEdit.read(pathItem, localFrame) ?: return@edit
+            var radius = 0.0
+            for (i in 0 until current.count) {
+                radius = maxOf(radius, kotlin.math.hypot(current.v[2 * i], current.v[2 * i + 1]))
+            }
+            if (!radius.isFinite() || radius <= 0.0) return@edit
+            val generated = if (star) {
+                Creator.starPath(count, radius, radius * 0.45)
+            } else {
+                Creator.polygonPath(count, radius)
+            }
+            val geometry = generated.obj("ks")?.deepCopy() ?: return@edit
+            pathItem["ks"] = geometry
+            updated = true
+        }
+        return updated
+    }
+
     /** Adds a real empty vector group as a selectable shape layer. */
     fun addEmptyGroup(cx: Double = doc.width / 2.0, cy: Double = doc.height / 2.0) =
         addLayer("Empty Group", cx, cy, null, Creator.group("Empty Group"))
