@@ -1849,8 +1849,14 @@ class EditorSession(val doc: LottieDocument) {
         // Prefer an explicitly selected shape. For Layers-panel selection, resolve the first
         // selected layer containing an editable Bézier path as the path source.
         val selectedPath = selection.filterIsInstance<ShapeTarget>().firstOrNull()
-            ?: if (kind == EffectKind.MOVE_ALONG_PATH && layers.size >= 2) selection.filterIsInstance<LayerTarget>()
-                .firstNotNullOfOrNull { firstBezierPathTarget(it.layer) } else null
+            ?: if (kind == EffectKind.MOVE_ALONG_PATH && layers.size >= 2) {
+                // In the Layers panel the target object is stacked above its motion-path layer.
+                // Lottie stores the upper layer at the smaller index, so resolve the lowest
+                // selected layer that contains a usable contour instead of trusting selection order.
+                selection.filterIsInstance<LayerTarget>()
+                    .mapNotNull { firstBezierPathTarget(it.layer) }
+                    .maxByOrNull { it.ref.layer.index }
+            } else null
         var result = EffectResult(layers, emptySet(), 0)
         edit("Effect: ${kind.title}") { result = EffectEngine.apply(this, layers, kind, params, selectedPath) }
         if (result.applied > 0) select(result.targets)
