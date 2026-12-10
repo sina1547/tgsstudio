@@ -535,13 +535,14 @@ class EffectsTest {
         // New layers are inserted at the top: create the path first, then the target,
         // so the target is visually above the path exactly as in the Layers panel workflow.
         val pathLayer = s.addFreeform(Bezier(false, doubleArrayOf(100.0, 100.0, 400.0, 100.0), DoubleArray(4), DoubleArray(4)), filled = false)!!
+        val pathId = s.index.layerRaw(pathLayer.layer)?.int("ind") ?: error("missing path layer id")
         val target = s.addRect(256.0, 256.0, 100.0, 60.0, Rgba(1.0, 1.0, 1.0, 1.0))!!
         s.rename(target, "box")
-        assertTrue(target.layer.index < pathLayer.layer.index, "target must be stacked above the motion path")
-        val pathId = s.index.layerRaw(pathLayer.layer)?.int("ind") ?: error("missing path layer id")
+        val livePathBefore = EffectEngine.layerRefById(s.index, pathLayer.layer.scope, pathId) ?: error("motion path layer disappeared")
+        assertTrue(target.layer.index < livePathBefore.index, "target must be stacked above the motion path")
         val pathWorldBefore = s.world("Path", 0.0)
         // The Layers panel selects whole layers; selection order is top target, then lower path.
-        s.select(listOf(target, pathLayer))
+        s.select(listOf(target, LayerTarget(livePathBefore)))
         val result = s.applyEffect(EffectKind.MOVE_ALONG_PATH, EffectParams(0.0, 30.0))
         assertEquals(1, result.applied)
         near(100.0, s.bounds(0.0)!!.centerX, 0.2)
