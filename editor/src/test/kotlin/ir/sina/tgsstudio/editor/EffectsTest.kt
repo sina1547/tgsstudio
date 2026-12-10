@@ -565,6 +565,7 @@ class EffectsTest {
             val position = s.animatedProps(LayerTarget(controller)).first { it.key == "p" && it.depth == 0 }.prop
             val keyTimes = KeyframeOps.times(position)
             assertTrue(keyTimes.size >= 2, "$shape motion must create position keyframes")
+            assertTrue(keyTimes.zipWithNext().all { (a, b) -> b - a >= 1.0 - 1e-6 }, "$shape motion keyframes must not collapse at sub-frame intervals")
             near(0.0, keyTimes.first(), 1e-6)
             near(30.0, keyTimes.last(), 1e-6)
             clean(s)
