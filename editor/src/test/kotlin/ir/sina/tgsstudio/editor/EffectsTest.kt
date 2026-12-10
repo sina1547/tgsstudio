@@ -544,6 +544,34 @@ class EffectsTest {
         clean(s)
     }
 
+    @Test fun moveAlongPathAcceptsRectangleEllipseAndStarWithoutChangingTheirArtwork() {
+        for (shape in listOf("rectangle", "ellipse", "star")) {
+            val (s, _) = session()
+            val pathLayer = when (shape) {
+                "rectangle" -> s.addRect(250.0, 100.0, 300.0, 120.0)!!
+                "ellipse" -> s.addEllipse(250.0, 100.0, 300.0, 120.0)!!
+                else -> s.addStar(250.0, 100.0, 90.0)!!
+            }
+            val pathLayerId = s.index.layerRaw(pathLayer.layer)?.int("ind") ?: error("missing path layer id")
+            val pathRef = ShapeRef(pathLayer.layer, listOf(0, 0))
+            val originalType = s.index.shapeRaw(pathRef)?.string("ty")
+            assertEquals(when (shape) { "rectangle" -> "rc"; "ellipse" -> "el"; else -> "sh" }, originalType)
+            s.select(listOf(pathLayer, LayerTarget(s.box())))
+            val result = s.applyEffect(EffectKind.MOVE_ALONG_PATH, EffectParams(0.0, 30.0))
+            assertEquals(1, result.applied, "$shape path should be accepted")
+            val livePathLayer = EffectEngine.layerRefById(s.index, pathLayer.layer.scope, pathLayerId) ?: error("path layer moved or disappeared")
+            assertEquals(originalType, s.index.shapeRaw(ShapeRef(livePathLayer, listOf(0, 0)))?.string("ty"), "$shape artwork must remain native and editable")
+            val controller = s.effectNullsOf(s.box()).single()
+            val position = s.animatedProps(LayerTarget(controller)).first { it.key == "p" && it.depth == 0 }.prop
+            val keyTimes = KeyframeOps.times(position)
+            assertTrue(keyTimes.size >= 2, "$shape motion must create position keyframes")
+            assertTrue(keyTimes.zipWithNext().all { (a, b) -> b - a >= 1.0 - 1e-6 }, "$shape motion keyframes must not collapse at sub-frame intervals")
+            near(0.0, keyTimes.first(), 1e-6)
+            near(30.0, keyTimes.last(), 1e-6)
+            clean(s)
+        }
+    }
+
     @Test fun moveOnAndUnderPathUseTheLocalNormalAndConfigurableOffset() {
         for ((placement, expectedY) in listOf(MotionPathPlacement.ON to 80.0, MotionPathPlacement.UNDER to 120.0)) {
             val (s, _) = session()

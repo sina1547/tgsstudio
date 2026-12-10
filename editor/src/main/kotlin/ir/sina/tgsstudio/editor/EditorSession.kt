@@ -1753,15 +1753,29 @@ class EditorSession(val doc: LottieDocument) {
 
     fun pathBezier(ref: ShapeRef): Bezier? = index.shapeRaw(ref)?.let { PathEdit.read(it, Spaces.localFrame(index, ref.layer.scope, frame)) }
 
-    /** Resolve the first editable Bézier path inside a selected layer.
-     * Layer-panel selection produces LayerTarget values, while Motion Path needs the nested ShapeRef. */
+    /**
+     * Resolve a motion contour from either an editable Bézier path or a native vector primitive.
+     * Primitive conversion is performed on a deep copy: selecting a rectangle, ellipse or star as
+     * a motion path must never replace or otherwise mutate the user's original artwork.
+     */
+    fun motionPathBezier(ref: ShapeRef): Bezier? {
+        val raw = index.shapeRaw(ref) ?: return null
+        val localFrame = Spaces.localFrame(index, ref.layer.scope, frame)
+        if (raw.string("ty") == "sh") return PathEdit.read(raw, localFrame)
+        if (raw.string("ty") !in setOf("rc", "el", "sr")) return null
+        val temporary = JsonArr(mutableListOf<JsonValue>(raw.deepCopy()))
+        val converted = PathEdit.convertToPath(temporary, 0, localFrame) ?: return null
+        return PathEdit.read(converted, localFrame)
+    }
+
+    /** Resolve the first usable motion contour inside a selected layer, including nested groups. */
     private fun firstBezierPathTarget(layer: LayerRef): ShapeTarget? {
         val roots = index.layerRaw(layer)?.arr("shapes") ?: return null
         fun find(items: JsonArr?, parentPath: List<Int>): ShapeRef? {
             for ((itemIndex, value) in items?.items.orEmpty().withIndex()) {
                 val item = value as? JsonObj ?: continue
                 val path = parentPath + itemIndex
-                if (item.string("ty") == "sh" && pathBezier(ShapeRef(layer, path)) != null) return ShapeRef(layer, path)
+                if (item.string("ty") in setOf("sh", "rc", "el", "sr") && motionPathBezier(ShapeRef(layer, path)) != null) return ShapeRef(layer, path)
                 if (item.string("ty") == "gr") find(item.arr("it"), path)?.let { return it }
             }
             return null
@@ -1791,7 +1805,7 @@ class EditorSession(val doc: LottieDocument) {
         // Prefer an explicitly selected shape. For Layers-panel selection, resolve the first
         // selected layer containing an editable Bézier path as the path source.
         val selectedPath = selection.filterIsInstance<ShapeTarget>().firstOrNull()
-            ?: if (kind == EffectKind.MOVE_ALONG_PATH) selection.filterIsInstance<LayerTarget>()
+            ?: if (kind == EffectKind.MOVE_ALONG_PATH && layers.size >= 2) selection.filterIsInstance<LayerTarget>()
                 .firstNotNullOfOrNull { firstBezierPathTarget(it.layer) } else null
         var result = EffectResult(layers, emptySet(), 0)
         edit("Effect: ${kind.title}") { result = EffectEngine.apply(this, layers, kind, params, selectedPath) }

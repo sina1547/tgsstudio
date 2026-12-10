@@ -322,7 +322,7 @@ object EffectEngine {
         val pathRef = pathTarget?.ref ?: return EffectResult(targets, setOf(EffectNote.NO_PATH_SELECTED), 0)
         val objectTargets = targets.filter { it.layer != pathRef.layer }
         if (objectTargets.isEmpty()) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
-        val bezier = s.pathBezier(pathRef)
+        val bezier = s.motionPathBezier(pathRef)
         if (bezier == null || PathOps.segmentCount(bezier) < 1) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
         val pathMatrix = s.pathToDoc(pathRef)
         val notes = LinkedHashSet<EffectNote>()
@@ -359,10 +359,14 @@ object EffectEngine {
                 MotionPathPlacement.UNDER -> -1.0
             }
             val offset = p.pathOffset.coerceIn(0.0, 10000.0) * offsetSign
-            val offsetSamples = pathSamples.mapIndexed { i, point ->
+            // Keep at most one position keyframe per timeline frame. Dense paths (notably a
+            // 10-vertex star sampled at 10 steps per segment) otherwise produce sub-frame keys;
+            // write() coalesces keys closer than half a frame and can collapse the whole motion.
+            val motionSamples = resampleByArcLength(pathSamples, timeline.period.toInt().coerceAtLeast(2) + 1)
+            val offsetSamples = motionSamples.mapIndexed { i, point ->
                 if (offset == 0.0) point else {
-                    val before = pathSamples[(i - 1).coerceAtLeast(0)]
-                    val after = pathSamples[(i + 1).coerceAtMost(pathSamples.lastIndex)]
+                    val before = motionSamples[(i - 1).coerceAtLeast(0)]
+                    val after = motionSamples[(i + 1).coerceAtMost(motionSamples.lastIndex)]
                     val dx = after.first - before.first
                     val dy = after.second - before.second
                     val length = kotlin.math.hypot(dx, dy)
@@ -382,6 +386,31 @@ object EffectEngine {
             finished += wrapped
         }
         return EffectResult(finished.map { LayerTarget(it) }, notes, applied)
+    }
+
+    /** Resample a polyline at uniform arc-length intervals so its keyframes fit the available frames. */
+    private fun resampleByArcLength(points: List<Pair<Double, Double>>, maxSamples: Int): List<Pair<Double, Double>> {
+        val count = maxSamples.coerceAtLeast(2)
+        if (points.size <= count) return points
+        val distances = DoubleArray(points.size)
+        for (i in 1 until points.size) {
+            val dx = points[i].first - points[i - 1].first
+            val dy = points[i].second - points[i - 1].second
+            distances[i] = distances[i - 1] + kotlin.math.hypot(dx, dy)
+        }
+        val total = distances.last()
+        if (total <= 1e-9) return listOf(points.first(), points.last())
+
+        var segment = 0
+        return List(count) { sample ->
+            val target = total * sample / (count - 1).toDouble()
+            while (segment < points.lastIndex - 1 && distances[segment + 1] < target) segment++
+            val from = points[segment]
+            val to = points[segment + 1]
+            val span = distances[segment + 1] - distances[segment]
+            val t = if (span <= 1e-9) 0.0 else ((target - distances[segment]) / span).coerceIn(0.0, 1.0)
+            (from.first + (to.first - from.first) * t) to (from.second + (to.second - from.second) * t)
+        }
     }
 
     /** First frame, one-cycle length and cycle count after fitting into the timeline. */
