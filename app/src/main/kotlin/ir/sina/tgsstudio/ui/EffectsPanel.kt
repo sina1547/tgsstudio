@@ -7,6 +7,15 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,7 +33,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
-import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +63,7 @@ import ir.sina.tgsstudio.editor.MotionPathPlacement
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.roundToInt
 import ir.sina.tgsstudio.editor.EffectResult
 import ir.sina.tgsstudio.editor.Targets
 import ir.sina.tgsstudio.editor.RasterExtrudeMode
@@ -439,6 +448,8 @@ fun EffectsPanel(state: EditorState) {
     var params by remember { mutableStateOf(kind.defaults(fps, state.frame)) }
     var naming by remember { mutableStateOf(false) }
     var showEffectSettings by rememberSaveable { mutableStateOf(false) }
+    var effectWindowOffset by remember { mutableStateOf(IntOffset.Zero) }
+    var effectWindowWidth by rememberSaveable { mutableStateOf(340f) }
     var editingEffectRef by remember { mutableStateOf<ir.sina.tgsstudio.document.LayerRef?>(null) }
     var showInteriorColorPicker by remember { mutableStateOf(false) }
     var showInteriorFadePicker by remember { mutableStateOf(false) }
@@ -613,21 +624,28 @@ fun EffectsPanel(state: EditorState) {
                 }
             }
         } else {
-            Dialog(onDismissRequest = {
-                discardPreview(state)
-                editingEffectRef = null
-                showEffectSettings = false
-            }) {
-                Column(
-                    Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(StudioColors.PanelRaised)
-                        .padding(12.dp)
-                        .verticalScroll(rememberScrollState()),
+            val configuration = LocalConfiguration.current
+            val density = LocalDensity.current
+            val maxWindowWidth = (configuration.screenWidthDp - 24).coerceAtLeast(280).coerceAtMost(440).toFloat()
+            val maxWindowHeight = (configuration.screenHeightDp * 0.82f).coerceAtLeast(300f)
+            Popup(alignment = Alignment.TopEnd, offset = effectWindowOffset, properties = PopupProperties(focusable = false, dismissOnClickOutside = false)) {
+                Column(Modifier.width(effectWindowWidth.coerceIn(280f, maxWindowWidth).dp).heightIn(max = maxWindowHeight.dp)
+                    .clip(RoundedCornerShape(16.dp)).background(StudioColors.PanelRaised).padding(12.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.pointerInput(configuration.screenWidthDp, configuration.screenHeightDp, effectWindowWidth) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        val maxLeft = with(density) { -(configuration.screenWidthDp.dp - effectWindowWidth.coerceIn(280f, maxWindowWidth).dp).toPx() }
+                        val maxTop = with(density) { (configuration.screenHeightDp.dp - 120.dp).toPx() }
+                        effectWindowOffset = IntOffset((effectWindowOffset.x + dragAmount.x).roundToInt().coerceIn(maxLeft.roundToInt(), 0),
+                            (effectWindowOffset.y + dragAmount.y).roundToInt().coerceIn(0, maxTop.roundToInt()))
+                    }
+                },
+            ) {
                 IconBtn(Ic.Back, { discardPreview(state); editingEffectRef = null; showEffectSettings = false }, size = 38.dp, iconSize = 20.dp)
+                Text("⠿", color = StudioColors.TextMuted, fontSize = 16.sp)
                 Text(kindLabel(kind), color = StudioColors.TextPrimary, fontSize = 15.sp, modifier = Modifier.weight(1f))
                 SmallButton(tr("All effects", "همه افکت‌ها"), { discardPreview(state); editingEffectRef = null; showEffectSettings = false })
             }
@@ -871,6 +889,11 @@ fun EffectsPanel(state: EditorState) {
                 }
             }
             if (state.fxPreviewing) Text(tr("Previewing: Keep it, or Discard to undo. Closing this panel discards it.", "در حال پیش‌نمایش: نگه دارید یا دور بیندازید. بستن پنل آن را دور می‌اندازد."), color = StudioColors.TextMuted, fontSize = 12.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Text("↘", color = StudioColors.TextMuted, modifier = Modifier.pointerInput(effectWindowWidth, maxWindowWidth) {
+                    detectDragGestures { change, dragAmount -> change.consume(); effectWindowWidth = (effectWindowWidth + dragAmount.x / density.density).coerceIn(280f, maxWindowWidth) }
+                }.padding(horizontal = 8.dp, vertical = 4.dp), fontSize = 16.sp)
+            }
                 }
             }
         }

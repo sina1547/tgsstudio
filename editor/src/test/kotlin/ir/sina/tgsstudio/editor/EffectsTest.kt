@@ -592,6 +592,32 @@ class EffectsTest {
         }
     }
 
+    @Test fun moveAlongPathFindsNestedChildLayerPathAndLeavesItsParentBranchUntouched() {
+        val s = EditorSession(Creator.blankDocument("t"))
+        val path = s.addFreeform(Bezier(false, doubleArrayOf(100.0, 100.0, 400.0, 100.0), DoubleArray(4), DoubleArray(4)), filled = false)!!
+        s.rename(path, "Nested Path")
+        val pathId = s.index.layerRaw(path.layer)?.int("ind") ?: error("missing path id")
+        val pathWorldBefore = s.world("Nested Path", 30.0)
+        val parentResult = ParentOps.createNullParent(s.index, listOf(path.layer), 0.0, "Path Group") ?: error("could not create nested path parent")
+        val pathParentId = s.index.layerRaw(parentResult.first)?.int("ind") ?: error("missing path parent id")
+        val target = s.addRect(256.0, 256.0, 100.0, 60.0, Rgba(1.0, 1.0, 1.0, 1.0))!!
+        s.rename(target, "box")
+        val livePathParent = EffectEngine.layerRefById(s.index, null, pathParentId) ?: error("path parent disappeared")
+        val livePath = EffectEngine.layerRefById(s.index, null, pathId) ?: error("nested path disappeared")
+        assertEquals(livePathParent, ParentOps.parentOf(s.index, livePath))
+        s.select(listOf(target, LayerTarget(livePathParent)))
+        val result = s.applyEffect(EffectKind.MOVE_ALONG_PATH, EffectParams(0.0, 30.0))
+        assertEquals(1, result.applied, "nested child-layer path must resolve as the source")
+        near(100.0, s.bounds(0.0)!!.centerX, 0.2)
+        near(400.0, s.bounds(30.0)!!.centerX, 0.2)
+        val pathParentAfter = EffectEngine.layerRefById(s.index, null, pathParentId) ?: error("path parent was altered")
+        val pathAfter = EffectEngine.layerRefById(s.index, null, pathId) ?: error("path layer was altered")
+        assertEquals(pathParentAfter, ParentOps.parentOf(s.index, pathAfter), "path subtree hierarchy must remain intact")
+        assertTrue(s.effectNullsOf(pathAfter).isEmpty(), "path branch must not receive the effect")
+        assertTrue(s.effectNullsOf(s.box()).isNotEmpty(), "only the independent target gets the effect controller")
+        same(pathWorldBefore, s.world("Nested Path", 30.0), 1e-6)
+        clean(s)
+    }
     @Test fun moveOnAndUnderPathUseTheLocalNormalAndConfigurableOffset() {
         for ((placement, expectedY) in listOf(MotionPathPlacement.ON to 80.0, MotionPathPlacement.UNDER to 120.0)) {
             val (s, _) = session()

@@ -320,7 +320,14 @@ object EffectEngine {
 
     private fun applyAlongPath(s: EditorSession, targets: List<LayerTarget>, p: EffectParams, pathTarget: ShapeTarget?): EffectResult {
         val pathRef = pathTarget?.ref ?: return EffectResult(targets, setOf(EffectNote.NO_PATH_SELECTED), 0)
-        val objectTargets = targets.filter { it.layer != pathRef.layer }
+        // The selected path may live several parent-linked layers below the selected path row.
+        // Exclude the whole source branch so its parent Null/group is never animated as the target.
+        val pathBranch = LinkedHashSet<LayerRef>()
+        var pathAncestor: LayerRef? = pathRef.layer
+        while (pathAncestor != null && pathBranch.add(pathAncestor)) {
+            pathAncestor = ParentOps.parentOf(s.index, pathAncestor)
+        }
+        val objectTargets = targets.filter { it.layer !in pathBranch }
         if (objectTargets.isEmpty()) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)
         val bezier = s.motionPathBezier(pathRef)
         if (bezier == null || PathOps.segmentCount(bezier) < 1) return EffectResult(targets, setOf(EffectNote.NO_TARGET), 0)

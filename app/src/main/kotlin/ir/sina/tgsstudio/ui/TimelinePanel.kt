@@ -98,27 +98,10 @@ private fun timelineLayerRows(doc: ir.sina.tgsstudio.document.LottieDocument, ex
     fun visit(node: LayerNode, depth: Int) {
         val layer = node.layer
         val id = layer.index ?: return
-        // Effect controllers are implementation details. Present their original artwork as the
-        // visible parent row and nest generated depth/shadow/bevel layers beneath that source row.
-        val sourceChild = if (layer.type == LayerType.NULL && layer.name.startsWith("Fx:"))
-            node.children.firstOrNull { !it.layer.name.startsWith("Fx:") && it.layer.type != LayerType.NULL }
-        else null
-        if (sourceChild != null) {
-            val generatedChildren = node.children.filterNot { it === sourceChild }
-            val sourceId = sourceChild.layer.index ?: return
-            append(sourceChild.layer, depth, generatedChildren.isNotEmpty(), effectGroup = true)
-            if (sourceId in expanded) generatedChildren.forEach { visit(it, depth + 1) }
-            return
-        }
-        // Collapse controller chains created when several effects are stacked on one source.
-        if (layer.type == LayerType.NULL && layer.name.startsWith("Fx:") && node.children.size == 1) {
-            val child = node.children.single()
-            if (child.layer.type == LayerType.NULL && child.layer.name.startsWith("Fx:")) {
-                visit(child, depth)
-                return
-            }
-        }
-        append(layer, depth, node.children.isNotEmpty())
+        // Keep the effect controller as a real timeline row. Its child artwork remains
+        // nested below it so controller keyframes and the source layer are both editable.
+        val isEffectController = layer.type == LayerType.NULL && layer.name.startsWith("Fx:")
+        append(layer, depth, node.children.isNotEmpty(), effectGroup = isEffectController)
         val isExpanded = if (layer.name.startsWith("Fx:")) id in expanded else id !in collapsed
         if (isExpanded) node.children.forEach { visit(it, depth + 1) }
     }

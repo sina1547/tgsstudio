@@ -74,53 +74,6 @@ private fun buildRows(state: EditorState, expanded: Set<String>): List<LayerRow>
         // the parent/child tree: children sit under their parent (a layer's `parent` field), siblings keep document order
         fun emit(node: LayerNode, d: Int) {
             val l = node.layer
-            val isFxController = l.type == LayerType.NULL && l.name.startsWith("Fx:")
-            if (isFxController) {
-                // Effect controllers are implementation details. Show the original artwork as
-                // the visible layer and keep generated depth/glow pieces nested beneath it.
-                val sourceChild = node.children.firstOrNull {
-                    !it.layer.name.startsWith("Fx:") && it.layer.type != LayerType.NULL
-                }
-                if (sourceChild != null) {
-                    val source = sourceChild.layer
-                    val sourceIndex = list.indexOfFirst { it === source }
-                    if (sourceIndex >= 0) {
-                        val sourceRef = LayerRef(scope, sourceIndex)
-                        val sourceKey = "l:$scope:$sourceIndex"
-                        val generated = node.children.filterNot { it === sourceChild }
-                        val sourceAsset = assetsById[source.refId]
-                        val sourceIsVideo = source.type == LayerType.IMAGE && !sourceAsset?.string("sinaVideoPath").isNullOrBlank()
-                        val sourceIcon = when (source.type) {
-                            LayerType.SHAPE -> Ic.Shape
-                            LayerType.NULL -> Ic.NullLayer
-                            LayerType.PRECOMP -> Ic.Precomp
-                            LayerType.AUDIO -> Ic.AudioWave
-                            LayerType.IMAGE -> if (sourceIsVideo) Ic.Video else Ic.Svg
-                            LayerType.TEXT -> Ic.Text
-                            else -> Ic.Layers
-                        }
-                        val sourceName = source.name.ifBlank { "Layer ${source.index ?: sourceIndex}" }
-                        val displayName = when {
-                            source.type == LayerType.AUDIO && !sourceName.contains("audio", ignoreCase = true) -> "$sourceName · Audio"
-                            sourceIsVideo && !sourceName.contains("video", ignoreCase = true) -> "$sourceName · Video"
-                            else -> sourceName
-                        }
-                        rows += LayerRow(
-                            LayerTarget(sourceRef), d, displayName, sourceIcon, source.hidden,
-                            generated.isNotEmpty() || sourceChild.children.isNotEmpty(), sourceKey,
-                        )
-                        sourceChild.children.forEach { emit(it, d + 1) }
-                        if (sourceKey in expanded) generated.forEach { emit(it, d + 1) }
-                        return
-                    }
-                }
-                val onlyChild = node.children.singleOrNull()
-                if (onlyChild != null && onlyChild.layer.type == LayerType.NULL && onlyChild.layer.name.startsWith("Fx:")) {
-                    emit(onlyChild, d)
-                    return
-                }
-            }
-
             val i = list.indexOfFirst { it === l }
             if (i < 0) return
             val ref = LayerRef(scope, i)
@@ -142,7 +95,7 @@ private fun buildRows(state: EditorState, expanded: Set<String>): List<LayerRow>
                 isVideo && !baseName.contains("video", ignoreCase = true) -> "$baseName · Video"
                 else -> baseName
             }
-            val expandable = l.type == LayerType.SHAPE || l.type == LayerType.PRECOMP
+            val expandable = l.type == LayerType.SHAPE || l.type == LayerType.PRECOMP || node.children.isNotEmpty()
             rows += LayerRow(LayerTarget(ref), d, displayName, icon, l.hidden, expandable, key)
             node.children.forEach { emit(it, d + 1) }
             if (key in expanded) {

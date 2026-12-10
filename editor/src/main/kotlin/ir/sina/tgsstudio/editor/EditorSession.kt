@@ -1812,21 +1812,27 @@ class EditorSession(val doc: LottieDocument) {
         return PathEdit.read(converted, localFrame)
     }
 
-    /** Resolve the first usable motion contour inside a selected layer, including nested groups. */
+    /** Resolve the first usable motion contour in a selected layer subtree, including
+     * parent-linked child layers and arbitrarily nested shape groups. */
     private fun firstBezierPathTarget(layer: LayerRef): ShapeTarget? {
-        val roots = index.layerRaw(layer)?.arr("shapes") ?: return null
-        fun find(items: JsonArr?, parentPath: List<Int>): ShapeRef? {
-            for ((itemIndex, value) in items?.items.orEmpty().withIndex()) {
-                val item = value as? JsonObj ?: continue
-                val path = parentPath + itemIndex
-                if (item.string("ty") in setOf("sh", "rc", "el", "sr") && motionPathBezier(ShapeRef(layer, path)) != null) return ShapeRef(layer, path)
-                if (item.string("ty") == "gr") find(item.arr("it"), path)?.let { return it }
+        val candidateLayers = listOf(layer) + ParentOps.descendants(index, layer)
+        for (candidateLayer in candidateLayers) {
+            val roots = index.layerRaw(candidateLayer)?.arr("shapes") ?: continue
+            fun find(items: JsonArr?, parentPath: List<Int>): ShapeRef? {
+                for ((itemIndex, value) in items?.items.orEmpty().withIndex()) {
+                    val item = value as? JsonObj ?: continue
+                    val path = parentPath + itemIndex
+                    if (item.string("ty") in setOf("sh", "rc", "el", "sr") &&
+                        motionPathBezier(ShapeRef(candidateLayer, path)) != null
+                    ) return ShapeRef(candidateLayer, path)
+                    if (item.string("ty") == "gr") find(item.arr("it"), path)?.let { return it }
+                }
+                return null
             }
-            return null
+            find(roots, emptyList())?.let { return ShapeTarget(it) }
         }
-        return find(roots, emptyList())?.let(::ShapeTarget)
+        return null
     }
-
     /** Matrix from the path's coordinates to document space. */
     fun pathToDoc(ref: ShapeRef): ir.sina.tgsstudio.renderer.Affine {
         val parent = ShapeTarget(ref)
