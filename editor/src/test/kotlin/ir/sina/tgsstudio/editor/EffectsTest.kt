@@ -556,9 +556,11 @@ class EffectsTest {
         clean(s)
     }
 
-    @Test fun moveAlongPathAcceptsRectangleEllipseAndStarWithoutChangingTheirArtwork() {
+    @Test fun moveAlongPathAcceptsRectangleEllipseAndStarWhenTargetIsAbovePath() {
         for (shape in listOf("rectangle", "ellipse", "star")) {
-            val (s, _) = session()
+            val s = EditorSession(Creator.blankDocument("t"))
+            // Create the path first and the target second: the target is above the path
+            // in the Layers panel, matching the required production stacking order.
             val pathLayer = when (shape) {
                 "rectangle" -> s.addRect(250.0, 100.0, 300.0, 120.0)!!
                 "ellipse" -> s.addEllipse(250.0, 100.0, 300.0, 120.0)!!
@@ -568,11 +570,16 @@ class EffectsTest {
             val pathRef = ShapeRef(pathLayer.layer, listOf(0, 0))
             val originalType = s.index.shapeRaw(pathRef)?.string("ty")
             assertEquals(when (shape) { "rectangle" -> "rc"; "ellipse" -> "el"; else -> "sh" }, originalType)
-            s.select(listOf(pathLayer, LayerTarget(s.box())))
+            val target = s.addRect(256.0, 256.0, 100.0, 60.0, Rgba(1.0, 1.0, 1.0, 1.0))!!
+            s.rename(target, "box")
+            assertTrue(target.layer.index < pathLayer.layer.index, "target must be stacked above path")
+            // Select target first, then the lower motion path, as in the layer panel.
+            s.select(listOf(target, pathLayer))
             val result = s.applyEffect(EffectKind.MOVE_ALONG_PATH, EffectParams(0.0, 30.0))
             assertEquals(1, result.applied, "$shape path should be accepted")
             val livePathLayer = EffectEngine.layerRefById(s.index, pathLayer.layer.scope, pathLayerId) ?: error("path layer moved or disappeared")
             assertEquals(originalType, s.index.shapeRaw(ShapeRef(livePathLayer, listOf(0, 0)))?.string("ty"), "$shape artwork must remain native and editable")
+            assertTrue(s.effectNullsOf(s.box()).isNotEmpty(), "$shape motion must attach to the target, not the path")
             val controller = s.effectNullsOf(s.box()).single()
             val position = s.animatedProps(LayerTarget(controller)).first { it.key == "p" && it.depth == 0 }.prop
             val keyTimes = KeyframeOps.times(position)
