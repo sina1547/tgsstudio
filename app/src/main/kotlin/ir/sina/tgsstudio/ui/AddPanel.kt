@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import java.io.File
 import ir.sina.tgsstudio.editor.Creator
 import ir.sina.tgsstudio.editor.Skeleton
 import ir.sina.tgsstudio.editor.Target
@@ -116,6 +119,15 @@ fun TextDialog(
     var useSavedFont by remember(editingTarget) { mutableStateOf(editingTarget != null) }
     val savedFontPath = existing?.string("sinaTextFont")?.takeIf { it.isNotBlank() }
     val activeFontPath = if (useSavedFont) savedFontPath ?: state.fontPath else state.fontPath
+    val context = LocalContext.current
+    var showFontLibrary by remember { mutableStateOf(false) }
+    var fontLibraryRevision by remember { mutableStateOf(0) }
+    val savedFonts = remember(showFontLibrary, fontLibraryRevision) {
+        File(context.filesDir, "fonts").listFiles()
+            ?.filter { it.isFile && it.extension.lowercase() in setOf("ttf", "otf") }
+            ?.sortedBy { it.name.lowercase() }
+            .orEmpty()
+    }
     var error by remember { mutableStateOf<String?>(null) }
     val noText = tr("Couldn't turn this text into vectors.", "نتوانستم متن را به مسیر برداری تبدیل کنم.")
     AlertDialog(
@@ -126,6 +138,7 @@ fun TextDialog(
                 OutlinedTextField(text, { text = it; error = null }, minLines = 2, maxLines = 4, label = { Text(tr("Text", "متن")) }, modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmallButton(tr("Import TTF / OTF", "واردکردن فونت"), { useSavedFont = false; onImportFont() })
+                    SmallButton(tr("Font library", "کتابخانه فونت"), { showFontLibrary = true })
                     Text(activeFontPath?.substringAfterLast('/') ?: tr("System font", "فونت سیستم"), color = StudioColors.TextMuted, fontSize = 11.sp, maxLines = 1, modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -200,6 +213,57 @@ fun TextDialog(
         },
         dismissButton = { TextButton(onDismiss) { Text(tr("Cancel", "انصراف"), color = StudioColors.TextMuted) } },
     )
+    if (showFontLibrary) {
+        AlertDialog(
+            onDismissRequest = { showFontLibrary = false },
+            containerColor = StudioColors.Panel,
+            title = { Text(tr("Saved fonts", "فونت‌های ذخیره‌شده"), color = StudioColors.TextPrimary) },
+            text = {
+                if (savedFonts.isEmpty()) {
+                    Text(tr("No imported fonts yet. Import a TTF or OTF file to keep it here.", "هنوز فونتی وارد نشده است. یک فایل TTF یا OTF وارد کنید تا اینجا ذخیره شود."), color = StudioColors.TextMuted)
+                } else {
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        savedFonts.forEach { fontFile ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        state.persistImportedFontPath(fontFile.absolutePath)
+                                        useSavedFont = false
+                                        showFontLibrary = false
+                                    }.padding(horizontal = 8.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    fontFile.nameWithoutExtension,
+                                    color = if (fontFile.absolutePath == activeFontPath) StudioColors.Accent else StudioColors.TextPrimary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = {
+                                    if (fontFile.delete()) {
+                                        if (state.fontPath == fontFile.absolutePath) state.persistImportedFontPath(null)
+                                        fontLibraryRevision++
+                                    }
+                                }) {
+                                    Text(tr("Delete", "حذف"), color = StudioColors.Danger, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFontLibrary = false }) {
+                    Text(tr("Close", "بستن"), color = StudioColors.Accent)
+                }
+            },
+        )
+    }
     if (picking) ColorPickerDialog(color, { color = it }, { picking = false })
 }
 

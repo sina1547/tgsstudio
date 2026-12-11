@@ -403,9 +403,14 @@ fun EditorScreen(state: EditorState, store: ProjectStore, lang: Lang, onExit: ()
             var target: java.io.File? = null
             runCatching {
                 val fontsDir = java.io.File(context.filesDir, "fonts").apply { mkdirs() }
-                val pickedName = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':').orEmpty()
-                val ext = pickedName.substringAfterLast('.', "ttf").lowercase().takeIf { it == "ttf" || it == "otf" } ?: "ttf"
-                target = java.io.File(fontsDir, "custom-font-" + System.currentTimeMillis() + "." + ext)
+                val pickedName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                } ?: uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':').orEmpty()
+                val ext = pickedName.substringAfterLast('.', "").lowercase()
+                require(ext == "ttf" || ext == "otf") { "Only TTF and OTF font files are supported." }
+                val safeBaseName = pickedName.substringBeforeLast('.')
+                    .replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().take(64).ifBlank { "Imported font" }
+                target = java.io.File(fontsDir, "${safeBaseName}-${System.currentTimeMillis()}.${ext}")
                 context.contentResolver.openInputStream(uri)?.use { input -> target!!.outputStream().use(input::copyTo) } ?: error("no font stream")
                 android.graphics.Typeface.createFromFile(target!!)
                 state.persistImportedFontPath(target!!.absolutePath)
