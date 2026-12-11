@@ -1,6 +1,10 @@
 package ir.sina.tgsstudio
 
 import ir.sina.tgsstudio.parser.TgsCodec
+import ir.sina.tgsstudio.export.Severity
+import ir.sina.tgsstudio.export.Validator
+import ir.sina.tgsstudio.editor.TgsPrepare
+import ir.sina.tgsstudio.document.LayerType
 
 /**
  * Narrow, UI-free bridge between Telegram TGS/Lottie documents and AbsentMotion's
@@ -39,6 +43,10 @@ object AbsentMotionTgsInterop {
         }
         val document = TgsCodec.read(tgsBytes)
         if (document.name.isNullOrBlank()) document.name = fallbackName.ifBlank { "Telegram Sticker" }
+        val unsupportedImages = document.layers.filter { it.type == LayerType.IMAGE }
+        require(unsupportedImages.isEmpty()) {
+            "This TGS contains image layers that cannot be represented as editable AbsentMotion layers."
+        }
         val stats = document.stats()
         val xml = AlightMotionXmlExporter.export(document)
         require(xml.isNotEmpty() && xml.size <= MAX_PROJECT_XML_BYTES) {
@@ -65,7 +73,17 @@ object AbsentMotionTgsInterop {
         }
         val converted = AlightMotionXmlImporter.parse(projectXml, fallbackName)
         require(converted.importedLayers > 0) { "No supported vector or animation layers were found to export." }
-        val tgs = TgsCodec.writeTgs(converted.document)
+        require(converted.skippedLayers == 0 && converted.skippedEffects == 0 && converted.skippedMedia == 0) {
+            "TGS export would omit unsupported content (layers: ${converted.skippedLayers}, effects: ${converted.skippedEffects}, media: ${converted.skippedMedia})."
+        }
+        val (prepared, _) = TgsPrepare.repaired(converted.document)
+        val issues = Validator.validate(prepared, asExported = false)
+        val errors = issues.filter { it.severity == Severity.ERROR }
+        require(errors.isEmpty()) {
+            "This project does not meet Telegram TGS requirements: " +
+                errors.joinToString { issue -> issue.code + issue.detail.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty() }
+        }
+        val tgs = TgsCodec.writeTgs(prepared)
         require(tgs.isNotEmpty() && tgs.size <= MAX_TGS_BYTES) { "Generated TGS exceeds the 64 MB export limit." }
         return ExportResult(
             tgsBytes = tgs,
