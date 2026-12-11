@@ -177,7 +177,26 @@ class EditorSession(val doc: LottieDocument) {
 
     // ---- selection ---------------------------------------------------------------------------------
 
-    fun select(targets: List<Target>) { selection = targets.filter { isLive(it) }; touch() }
+    /** Replace the current selection while preserving order and removing duplicate or stale targets. */
+    fun select(targets: List<Target>) { selection = targets.filter(::isLive).distinct(); touch() }
+
+    /** Canonical selection operation shared by the canvas, Layers panel and Timeline. */
+    fun select(target: Target, mode: SelectionMode) {
+        val current = selection.filter(::isLive)
+        if (!isLive(target)) {
+            if (mode == SelectionMode.REPLACE) selection = emptyList() else selection = current
+            touch()
+            return
+        }
+        selection = when (mode) {
+            SelectionMode.REPLACE -> listOf(target)
+            SelectionMode.ADD -> (current + target).distinct()
+            SelectionMode.TOGGLE -> if (target in current) current - target else current + target
+            SelectionMode.REMOVE -> current - target
+        }
+        touch()
+    }
+
     fun clearSelection() = select(emptyList())
     fun isLocked(ref: LayerRef) = index.layer(ref)?.index?.let { (ref.scope to it) in locked } ?: false
     fun toggleLock(ref: LayerRef) { val k = index.layer(ref)?.index?.let { ref.scope to it } ?: return; if (!locked.add(k)) locked.remove(k); touch() }
@@ -194,7 +213,7 @@ class EditorSession(val doc: LottieDocument) {
         // the first canvas tap; parent layers/groups remain independently selectable
         // from the Layers panel instead of requiring a second tap on the same artwork.
         val next: Target = shapeT ?: layerT
-        if (additive) select(if (next in selection) selection - next else selection + next) else select(listOf(next))
+        select(next, if (additive) SelectionMode.TOGGLE else SelectionMode.REPLACE)
     }
 
     /** Document-space box around the selection, or null. */

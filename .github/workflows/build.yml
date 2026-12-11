@@ -11,7 +11,8 @@ permissions:
 
 concurrency:
   group: tgsstudio-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel an active signing/release job because a newer editor commit was pushed.
+  cancel-in-progress: false
 
 jobs:
   build-and-release:

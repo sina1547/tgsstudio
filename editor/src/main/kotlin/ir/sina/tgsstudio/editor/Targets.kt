@@ -14,6 +14,8 @@ import ir.sina.tgsstudio.renderer.PropEval
 import ir.sina.tgsstudio.renderer.Rgba
 import ir.sina.tgsstudio.renderer.Transforms
 
+enum class SelectionMode { REPLACE, ADD, TOGGLE, REMOVE }
+
 /** Something the user can select: a whole layer or one shape item (usually a group) inside it. */
 sealed interface Target {
     val layer: LayerRef

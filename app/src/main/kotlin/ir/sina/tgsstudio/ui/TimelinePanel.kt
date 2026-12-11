@@ -266,15 +266,12 @@ private fun LayerTracks(state: EditorState, widthDp: androidx.compose.ui.unit.Dp
     val insertTopPx = rulerPx + (selectedIndex + 1) * rowPx
     fun selectLayer(ref: LayerRef, keepSelected: Boolean = false) {
         val target = LayerTarget(ref)
-        val current = state.session.selection
-        val next = if (state.multiSelect) {
-            when {
-                target in current && keepSelected -> current
-                target in current -> current - target
-                else -> current + target
-            }
-        } else listOf(target)
-        state.act { select(next) }
+        val mode = when {
+            !state.multiSelect -> ir.sina.tgsstudio.editor.SelectionMode.REPLACE
+            keepSelected -> ir.sina.tgsstudio.editor.SelectionMode.ADD
+            else -> ir.sina.tgsstudio.editor.SelectionMode.TOGGLE
+        }
+        state.act { select(target, mode) }
     }
     fun toggleExpanded(row: TimelineLayerRow) {
         val id = row.layer.index ?: return

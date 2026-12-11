@@ -184,8 +184,7 @@ fun LayersPanel(
                         .background(if (selected) StudioColors.AccentSoft else StudioColors.Panel)
                         .combinedClickable(
                             onClick = {
-                                val cur = state.session.selection
-                                state.act { select(if (state.multiSelect) (if (row.target in cur) cur - row.target else cur + row.target) else listOf(row.target)) }
+                                state.act { select(row.target, if (state.multiSelect) ir.sina.tgsstudio.editor.SelectionMode.TOGGLE else ir.sina.tgsstudio.editor.SelectionMode.REPLACE) }
                                 // A normal tap from the Layers tree must open the same inspector
                                 // as a canvas long-press. Selection stays shared with the session,
                                 // so Path rows feed Masks and multi-selected Layer rows feed Track Matte.
@@ -193,7 +192,7 @@ fun LayersPanel(
                             },
                             onLongClick = {
                                 state.multiSelect = false
-                                state.act { select(listOf(row.target)) }
+                                state.act { select(row.target, ir.sina.tgsstudio.editor.SelectionMode.REPLACE) }
                                 state.openToolSettingsForSelection()
                             },
                         )
