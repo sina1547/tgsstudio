@@ -11,8 +11,11 @@ class SelectionStateTest {
     @Test
     fun selectionModesAreConsistentAndPreserveInsertionOrder() {
         val session = session()
-        val first = LayerTarget(session.addRect(80.0, 100.0, 30.0, 30.0)!!.layer)
-        val second = LayerTarget(session.addEllipse(160.0, 100.0, 30.0, 30.0)!!.layer)
+        session.addRect(80.0, 100.0, 30.0, 30.0)
+        session.addEllipse(160.0, 100.0, 30.0, 30.0)
+        val targets = session.doc.layers.indices.map { LayerTarget(LayerRef(null, it)) }
+        val first = targets[0]
+        val second = targets[1]
 
         session.select(first, SelectionMode.REPLACE)
         assertEquals(listOf(first), session.selection)
@@ -36,8 +39,11 @@ class SelectionStateTest {
     @Test
     fun selectionDropsDuplicatesAndRejectsStaleTargets() {
         val session = session()
-        val first = LayerTarget(session.addRect(80.0, 100.0, 30.0, 30.0)!!.layer)
-        val second = LayerTarget(session.addEllipse(160.0, 100.0, 30.0, 30.0)!!.layer)
+        session.addRect(80.0, 100.0, 30.0, 30.0)
+        session.addEllipse(160.0, 100.0, 30.0, 30.0)
+        val targets = session.doc.layers.indices.map { LayerTarget(LayerRef(null, it)) }
+        val first = targets[0]
+        val second = targets[1]
         val stale = LayerTarget(LayerRef(null, 999))
 
         session.select(listOf(first, second, first))
