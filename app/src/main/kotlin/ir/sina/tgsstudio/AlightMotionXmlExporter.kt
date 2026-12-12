@@ -44,7 +44,8 @@ internal object AlightMotionXmlExporter {
             4 -> {
                 val shapes = layer.arr("shapes")?.items?.filterIsInstance<JsonObj>().orEmpty()
                 val fill = shapes.any { hasKind(it, "fl") || hasKind(it, "gf") }
-                "<shape " + common + " fillType=\"" + (if (fill) "color" else "none") +
+                val style = shapeStyle(shapes)?.let { " s=\"" + it + "\"" }.orEmpty()
+                "<shape " + common + style + " fillType=\"" + (if (fill) "color" else "none") +
                     "\" mediaFillMode=\"fill\">" + transform + shapes.joinToString("") { shapeXml(it) } + "</shape>"
             }
             5 -> {
@@ -129,6 +130,32 @@ internal object AlightMotionXmlExporter {
         return "<" + tag + " value=\"" + esc(valueString(value, factor)) + "\"/>"
     }
 
+    private fun shapeStyle(items: List<JsonObj>): String? {
+        val geometry = ArrayList<JsonObj>()
+        fun collect(item: JsonObj) {
+            when (item.string("ty")) {
+                "rc", "el", "sr" -> geometry += item
+                "gr" -> item.arr("it")?.items?.filterIsInstance<JsonObj>()?.forEach(::collect)
+            }
+        }
+        items.forEach(::collect)
+        if (geometry.size != 1) return null
+        val item = geometry.single()
+        return when (item.string("ty")) {
+            "rc" -> if ((numberValue(item.obj("r")?.get("k")) ?: 0.0) > 0.0) ".roundrect" else ".rect"
+            "el" -> ".circle"
+            "sr" -> if ((item.int("sy") ?: 1) == 1) ".star" else ".poly"
+            else -> null
+        }
+    }
+
+    private fun numberValue(value: JsonValue?): Double? = when (value) {
+        is JsonNum -> value.value.toDouble()
+        is JsonArr -> value.items.firstNotNullOfOrNull(::numberValue)
+        is JsonObj -> numberValue(value["k"] ?: value["s"])
+        else -> null
+    }
+
     private fun shapeXml(item: JsonObj): String = when (item.string("ty")) {
         "gr" -> item.arr("it")?.items?.filterIsInstance<JsonObj>()?.filter { it.string("ty") != "tr" }?.joinToString("") { shapeXml(it) } ?: ""
         "sh" -> {
@@ -152,6 +179,22 @@ internal object AlightMotionXmlExporter {
             esc(valueString(item.obj("s")?.get("k"))) + "\"/><property name=\"cornerRadius\" type=\"float\" value=\"" +
             esc(valueString(item.obj("r")?.get("k"))) + "\"/>"
         "el" -> "<property name=\"size\" type=\"vec2\" value=\"" + esc(valueString(item.obj("s")?.get("k"))) + "\"/>"
+        "sr" -> {
+            val star = (item.int("sy") ?: 1) == 1
+            val properties = if (star) listOf(
+                "pointCount" to item.obj("pt")?.get("k"),
+                "outerRadius" to item.obj("or")?.get("k"),
+                "innerRadius" to item.obj("ir")?.get("k"),
+                "offsetAngle" to item.obj("r")?.get("k"),
+            ) else listOf(
+                "sideCount" to item.obj("pt")?.get("k"),
+                "radius" to item.obj("or")?.get("k"),
+                "offsetAngle" to item.obj("r")?.get("k"),
+            )
+            properties.filter { it.second != null }.joinToString("") { (name, value) ->
+                "<property name=\"" + name + "\" type=\"float\" value=\"" + esc(valueString(value)) + "\"/>"
+            }
+        }
         else -> ""
     }
 
