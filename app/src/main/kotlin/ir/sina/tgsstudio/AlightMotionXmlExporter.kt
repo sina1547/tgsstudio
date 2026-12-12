@@ -228,7 +228,8 @@ internal object AlightMotionXmlExporter {
                 before.channels[axis] + (after.channels.getOrElse(axis) { before.channels[axis] } - before.channels[axis]) * fraction
             }
         }
-        val positions = (colors.map { it.position } + alphaStops.map { it.position }).distinct().sorted().take(9)
+        val allPositions = (colors.map { it.position } + alphaStops.map { it.position }).distinct().sorted()
+        val positions = if (allPositions.size > 9) allPositions.take(8) + allPositions.last() else allPositions
         val resolved = positions.map { position ->
             val rgb = sample(colors, position, listOf(1.0, 1.0, 1.0))
             val alpha = sample(alphaStops, position, listOf(1.0)).first()
