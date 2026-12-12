@@ -167,14 +167,7 @@ internal object AlightMotionXmlExporter {
         }
         "sh" -> pathShapeXml(item, ip, op, parentMatrix)
         "fl" -> "<fillColor value=\"" + colorHex(item.obj("c")?.get("k")) + "\"/>"
-        "gf" -> {
-            val values = item.obj("g")?.obj("k")?.obj("k")?.arr("unused")?.toDoubles().orEmpty()
-            val stops = item.obj("g")?.obj("k")?.get("k") as? JsonArr
-            val nums = stops?.toDoubles().orEmpty()
-            val a = if (nums.size >= 8) colorHex(nums.subList(1, 5)) else "#FF1F7AFF"
-            val b = if (nums.size >= 8) colorHex(nums.takeLast(4)) else "#FF8C40F0"
-            "<gradient type=\"linear\" startColor=\"" + a + "\" endColor=\"" + b + "\" start=\"0,0\" end=\"1,0\"/>"
-        }
+        "gf" -> gradientXml(item)
         "st" -> "<path-stroke direction=\"centered\" join=\"round\"><color value=\"" +
             colorHex(item.obj("c")?.get("k")) + "\"/><size value=\"" +
             esc(valueString(item.obj("w")?.get("k"))) + "\"/></path-stroke>"
@@ -198,6 +191,55 @@ internal object AlightMotionXmlExporter {
             }
         }
         else -> ""
+    }
+
+    /** Convert Lottie's RGB and optional alpha stop arrays into the native editable stop list. */
+    private fun gradientXml(item: JsonObj): String {
+        val gradient = item.obj("g")
+        val encoded = gradient?.obj("k")?.get("k")
+        val sample = if (encoded is JsonArr && encoded.items.firstOrNull() is JsonObj)
+            (encoded.items.first() as JsonObj)["s"] else encoded
+        val numbers = (sample as? JsonArr)?.toDoubles().orEmpty()
+        val declaredCount = gradient?.int("p") ?: (numbers.size / 4)
+        val colorCount = declaredCount.coerceIn(2, 32).coerceAtMost(numbers.size / 4)
+        data class Stop(val position: Double, val channels: List<Double>)
+        val colors = (0 until colorCount).map { index ->
+            val offset = index * 4
+            Stop(numbers[offset].coerceIn(0.0, 1.0), listOf(
+                numbers[offset + 1].coerceIn(0.0, 1.0),
+                numbers[offset + 2].coerceIn(0.0, 1.0),
+                numbers[offset + 3].coerceIn(0.0, 1.0),
+            ))
+        }.sortedBy { it.position }
+        if (colors.size < 2) {
+            val fallback = listOf(Stop(0.0, listOf(0.12, 0.48, 1.0)), Stop(1.0, listOf(0.55, 0.25, 0.95)))
+            return "<gradient type=\"linear\" startColor=\"#FF1F7AFF\" endColor=\"#FF8C40F0\" stops=\"0.000000:#FF1F7AFF;1.000000:#FF8C40F0\" start=\"0,0\" end=\"1,0\"/>"
+        }
+        val alphaStops = numbers.drop(colorCount * 4).chunked(2).filter { it.size == 2 }
+            .map { Stop(it[0].coerceIn(0.0, 1.0), listOf(it[1].coerceIn(0.0, 1.0))) }
+            .sortedBy { it.position }
+        fun sample(stops: List<Stop>, position: Double, fallback: List<Double>): List<Double> {
+            if (stops.isEmpty()) return fallback
+            val before = stops.lastOrNull { it.position <= position } ?: stops.first()
+            val after = stops.firstOrNull { it.position >= position } ?: stops.last()
+            if (before === after || after.position <= before.position) return before.channels
+            val fraction = ((position - before.position) / (after.position - before.position)).coerceIn(0.0, 1.0)
+            return before.channels.indices.map { axis ->
+                before.channels[axis] + (after.channels.getOrElse(axis) { before.channels[axis] } - before.channels[axis]) * fraction
+            }
+        }
+        val positions = (colors.map { it.position } + alphaStops.map { it.position }).distinct().sorted().take(9)
+        val resolved = positions.map { position ->
+            val rgb = sample(colors, position, listOf(1.0, 1.0, 1.0))
+            val alpha = sample(alphaStops, position, listOf(1.0)).first()
+            position to colorHex(rgb + alpha)
+        }
+        val first = resolved.first().second
+        val last = resolved.last().second
+        val stopsAttribute = resolved.joinToString(";") { (position, color) -> fmt(position) + ":" + color }
+        val type = if ((item.int("t") ?: 1) == 2) "radial" else "linear"
+        return "<gradient type=\"" + type + "\" startColor=\"" + first + "\" endColor=\"" + last +
+            "\" stops=\"" + esc(stopsAttribute) + "\" start=\"0,0\" end=\"1,0\"/>"
     }
 
     private data class ShapeMatrix(
