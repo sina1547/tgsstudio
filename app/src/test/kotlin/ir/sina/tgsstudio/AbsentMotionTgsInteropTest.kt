@@ -74,4 +74,29 @@ class AbsentMotionTgsInteropTest {
         assertTrue("Both static and animated paths must remain in the imported scene", imported.document.stats().shapeItems >= 4)
         assertTrue("Animated path keyframes must survive XML re-import", imported.document.stats().keyframes >= 2)
     }
+
+    @Test
+    fun exportsAndReimportsParentLinksVisibilityAndLayerStackOrder() {
+        val json = """
+            {
+              "v":"5.7.0","fr":30,"ip":0,"op":30,"w":512,"h":512,
+              "layers":[
+                {"ty":3,"ind":20,"nm":"Child","parent":10,"hd":true,"ip":0,"op":30,
+                 "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}},
+                {"ty":3,"ind":10,"nm":"Parent","ip":0,"op":30,
+                 "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}}
+              ]
+            }
+        """.trimIndent()
+        val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
+        assertTrue("Parent index must be written to the source XML", xml.contains("parent=\\"10\\""))
+        assertTrue("Hidden state must be written to the source XML", xml.contains("hidden=\\"true\\""))
+        assertTrue("XML siblings must be serialized bottom-to-top", xml.indexOf("id=\\"10\\"") < xml.indexOf("id=\\"20\\""))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "Hierarchy regression").document
+        assertEquals(2, imported.layers.size)
+        assertEquals(2, imported.layers.first().parentIndex)
+        assertTrue(imported.layers.first().hidden)
+        assertEquals("Parent", imported.layers.last().name)
+    }
 }
