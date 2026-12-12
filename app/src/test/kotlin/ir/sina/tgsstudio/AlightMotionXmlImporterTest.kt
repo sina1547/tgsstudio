@@ -813,4 +813,68 @@ class AlightMotionXmlImporterTest {
         assertTrue(scene.layers.all { it.matte == null })
     }
 
+
+    @Test
+    fun exportsTimelineValuesAsIntegersForNativeSceneParser() {
+        val root = ir.sina.tgsstudio.document.json.JsonParser.parse(
+            """{"v":"5.0.0","fr":60,"ip":0,"op":180,"w":512,"h":512,"layers":[{"ddd":0,"ind":1,"ty":3,"nm":"Null","sr":1,"ks":{},"ip":0,"op":180,"st":0,"bm":0}]}""",
+        ) as JsonObj
+        val document = ir.sina.tgsstudio.document.LottieDocument(root)
+        val xml = String(AlightMotionXmlExporter.export(document), Charsets.UTF_8)
+
+        // The native scene model parses fps, totalTime, startTime and endTime as integers.
+        assertTrue(xml.contains("fps=\"60\""))
+        assertTrue(xml.contains("totalTime=\"3000\""))
+        assertTrue(xml.contains("startTime=\"0\""))
+        assertTrue(xml.contains("endTime=\"3000\""))
+
+        val roundTrip = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "timeline")
+        assertEquals(60.0, roundTrip.document.frameRate, 0.001)
+        assertEquals(180.0, roundTrip.document.outPoint, 0.001)
+    }
+
+
+    @Test
+    fun exportsPrimitiveLocalPositionAndNestedGroupTransformAsPathGeometry() {
+        val root = ir.sina.tgsstudio.document.json.JsonParser.parse(
+            """{"v":"5.0.0","fr":60,"ip":0,"op":180,"w":512,"h":512,"layers":[{"ddd":0,"ind":1,"ty":4,"nm":"Primitive","ip":0,"op":180,"st":0,"ks":{},"shapes":[{"ty":"gr","nm":"Group","it":[{"ty":"rc","p":{"a":0,"k":[20,30]},"s":{"a":0,"k":[40,20]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100}},{"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[100,100]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}]}]}]}""",
+        ) as JsonObj
+        val document = ir.sina.tgsstudio.document.LottieDocument(root)
+        val xml = String(AlightMotionXmlExporter.export(document), Charsets.UTF_8)
+
+        // Local rectangle center (20,30), size (40,20), plus group offset (100,100).
+        assertTrue(xml.contains("""d="M 100.000000 120.000000"""))
+        assertTrue(xml.contains("""L 140.000000 120.000000"""))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "geometry")
+        assertEquals(1, imported.importedLayers)
+        assertTrue(imported.document.layers.single().shapes.any { it.kind == ir.sina.tgsstudio.document.ShapeKind.GROUP })
+    }
+
+
+    @Test
+    fun importsAndRetainsAllGradientColorStops() {
+        val xml = """
+            <scene title="Gradient stops" width="512" height="512" fps="60" totalTime="3000">
+              <shape id="gradient" label="Three stop gradient" s=".rect" fillType="color" startTime="0" endTime="3000">
+                <transform><location value="256,256,0"/></transform>
+                <property name="size" type="vec2" value="100,100"/>
+                <gradient type="linear" startColor="#FFFF0000" endColor="#FF0000FF"
+                  stops="0.000000:#FFFF0000;0.500000:#FF00FF00;1.000000:#FF0000FF" start="0,0" end="1,0"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+        val imported = AlightMotionXmlImporter.parse(xml, "gradient")
+        val layer = imported.document.layers.single()
+        val group = layer.raw.arr("shapes")!!.items.filterIsInstance<JsonObj>().single()
+        val gradient = group.arr("it")!!.items.filterIsInstance<JsonObj>().single { it.string("ty") == "gf" }
+        val gradientData = gradient.obj("g")!!
+        assertEquals(3, gradientData.int("p"))
+        val encoded = gradientData.obj("k")!!.arr("k")!!
+        assertEquals(18, encoded.items.size)
+        assertEquals(0.5, (encoded.items[4] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+        assertEquals(0.5, (encoded.items[14] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+        assertEquals(1.0, (encoded.items[15] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+    }
+
 }

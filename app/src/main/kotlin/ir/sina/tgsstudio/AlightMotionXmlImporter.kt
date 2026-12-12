@@ -355,9 +355,19 @@ internal object AlightMotionXmlImporter {
         val gradient = e.descendants().firstOrNull { it.localTag() == "gradient" }
         if (fillType !in setOf("none", "stroke")) {
             if (gradient != null) {
-                val first = parseColor(gradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)
-                val last = parseColor(gradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
-                items += Creator.gradientFill(first, last)
+                val stops = gradient.getAttribute("stops").split(';').mapNotNull { entry ->
+                    val parts = entry.split(':', limit = 2)
+                    val position = parts.getOrNull(0)?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+                    val color = parseColor(parts.getOrNull(1)) ?: return@mapNotNull null
+                    position.coerceIn(0.0, 1.0) to color
+                }.sortedBy { it.first }.take(9)
+                if (stops.size >= 2) {
+                    items += Creator.gradientFill(stops)
+                } else {
+                    val first = parseColor(gradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)
+                    val last = parseColor(gradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
+                    items += Creator.gradientFill(first, last)
+                }
             } else if (fill != null || fillType == "color") {
                 items += Creator.fill(fill ?: Rgba(1.0, 1.0, 1.0, 1.0))
             }
