@@ -823,10 +823,10 @@ class AlightMotionXmlImporterTest {
         val xml = String(AlightMotionXmlExporter.export(document), Charsets.UTF_8)
 
         // The native scene model parses fps, totalTime, startTime and endTime as integers.
-        assertTrue(xml.contains("fps=\\\"60\\\""))
-        assertTrue(xml.contains("totalTime=\\\"3000\\\""))
-        assertTrue(xml.contains("startTime=\\\"0\\\""))
-        assertTrue(xml.contains("endTime=\\\"3000\\\""))
+        assertTrue(xml.contains("fps=\"60\""))
+        assertTrue(xml.contains("totalTime=\"3000\""))
+        assertTrue(xml.contains("startTime=\"0\""))
+        assertTrue(xml.contains("endTime=\"3000\""))
 
         val roundTrip = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "timeline")
         assertEquals(60.0, roundTrip.document.frameRate, 0.001)
