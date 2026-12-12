@@ -813,4 +813,24 @@ class AlightMotionXmlImporterTest {
         assertTrue(scene.layers.all { it.matte == null })
     }
 
+
+    @Test
+    fun exportsTimelineValuesAsIntegersForNativeSceneParser() {
+        val root = ir.sina.tgsstudio.document.json.JsonParser.parse(
+            """{"v":"5.0.0","fr":60,"ip":0,"op":180,"w":512,"h":512,"layers":[{"ddd":0,"ind":1,"ty":3,"nm":"Null","sr":1,"ks":{},"ip":0,"op":180,"st":0,"bm":0}]}""",
+        ) as JsonObj
+        val document = ir.sina.tgsstudio.document.LottieDocument(root)
+        val xml = String(AlightMotionXmlExporter.export(document), Charsets.UTF_8)
+
+        // The native scene model parses fps, totalTime, startTime and endTime as integers.
+        assertTrue(xml.contains("fps=\\\"60\\\""))
+        assertTrue(xml.contains("totalTime=\\\"3000\\\""))
+        assertTrue(xml.contains("startTime=\\\"0\\\""))
+        assertTrue(xml.contains("endTime=\\\"3000\\\""))
+
+        val roundTrip = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "timeline")
+        assertEquals(60.0, roundTrip.document.frameRate, 0.001)
+        assertEquals(180.0, roundTrip.document.outPoint, 0.001)
+    }
+
 }
