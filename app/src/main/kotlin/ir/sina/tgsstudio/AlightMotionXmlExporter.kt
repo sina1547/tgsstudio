@@ -45,9 +45,11 @@ internal object AlightMotionXmlExporter {
         return when (type) {
             4 -> {
                 val shapes = layer.arr("shapes")?.items?.filterIsInstance<JsonObj>().orEmpty()
-                val fill = shapes.any { hasKind(it, "fl") || hasKind(it, "gf") }
+                val gradient = shapes.any { hasKind(it, "gf") }
+                val fill = shapes.any { hasKind(it, "fl") } || gradient
+                val fillType = if (gradient) "gradient" else if (fill) "color" else "none"
                 val style = shapeStyle(shapes)?.let { " s=\"" + it + "\"" }.orEmpty()
-                "<shape " + common + style + " fillType=\"" + (if (fill) "color" else "none") +
+                "<shape " + common + style + " fillType=\"" + fillType +
                     "\" mediaFillMode=\"fill\">" + transform + shapes.joinToString("") { shapeXml(it, ip, op, ShapeMatrix.Identity) } + "</shape>"
             }
             5 -> {
