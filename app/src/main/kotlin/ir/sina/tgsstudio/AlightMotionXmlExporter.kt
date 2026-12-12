@@ -392,7 +392,7 @@ internal object AlightMotionXmlExporter {
             else -> emptyList()
         }
     }
-    private fun integerValue(v: Double): String = if (v.isFinite()) kotlin.math.roundToLong(v).toString() else "0"
+    private fun integerValue(v: Double): String = if (v.isFinite()) java.lang.Math.round(v).toString() else "0"
     private fun fmt(v: Double): String = String.format(Locale.US, "%.6f", v)
     private fun esc(s: String): String = s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "&apos;")
 }
