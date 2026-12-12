@@ -277,7 +277,9 @@ internal object AlightMotionXmlExporter {
         fun pairs(path: JsonObj, key: String): List<Pair<Double, Double>> {
             val values = path.arr(key)?.toDoubles().orEmpty()
             require(values.size % 2 == 0) { "Lottie path coordinates must be x/y pairs." }
-            return values.chunked(2).map { it[0] to it[1] }
+            return values.chunked(2).map {
+                if (key == "v") matrix.point(it[0], it[1]) else matrix.vector(it[0], it[1])
+            }
         }
 
         val vertexCount = pairs(pathFrames.first().second, "v").size
@@ -320,22 +322,27 @@ internal object AlightMotionXmlExporter {
     private fun hasKind(item: JsonObj, kind: String): Boolean =
         item.string("ty") == kind || item.arr("it")?.items?.filterIsInstance<JsonObj>()?.any { hasKind(it, kind) } == true
 
-    private fun pathData(path: JsonObj): String {
+    private fun pathData(path: JsonObj, matrix: ShapeMatrix): String {
         val v = path.arr("v")?.toDoubles() ?: return ""
         val i = path.arr("i")?.toDoubles() ?: return ""
         val o = path.arr("o")?.toDoubles() ?: return ""
         val n = v.size / 2
         if (n == 0) return ""
         val closed = path.bool("c") ?: false
-        val b = StringBuilder("M " + fmt(v[0]) + " " + fmt(v[1]))
+        val first = matrix.point(v[0], v[1])
+        val b = StringBuilder("M " + fmt(first.first) + " " + fmt(first.second))
         val segments = if (closed) n else n - 1
         for (k in 0 until segments) {
             val j = (k + 1) % n
-            b.append(" C ").append(fmt(v[2*k] + o.getOrElse(2*k) { 0.0 })).append(" ")
-                .append(fmt(v[2*k+1] + o.getOrElse(2*k+1) { 0.0 })).append(" ")
-                .append(fmt(v[2*j] + i.getOrElse(2*j) { 0.0 })).append(" ")
-                .append(fmt(v[2*j+1] + i.getOrElse(2*j+1) { 0.0 })).append(" ")
-                .append(fmt(v[2*j])).append(" ").append(fmt(v[2*j+1]))
+            val start = matrix.point(v[2*k], v[2*k+1])
+            val end = matrix.point(v[2*j], v[2*j+1])
+            val out = matrix.vector(o.getOrElse(2*k) { 0.0 }, o.getOrElse(2*k+1) { 0.0 })
+            val incoming = matrix.vector(i.getOrElse(2*j) { 0.0 }, i.getOrElse(2*j+1) { 0.0 })
+            b.append(" C ").append(fmt(start.first + out.first)).append(" ")
+                .append(fmt(start.second + out.second)).append(" ")
+                .append(fmt(end.first + incoming.first)).append(" ")
+                .append(fmt(end.second + incoming.second)).append(" ")
+                .append(fmt(end.first)).append(" ").append(fmt(end.second))
         }
         if (closed) b.append(" Z")
         return b.toString()
