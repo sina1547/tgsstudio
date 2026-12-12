@@ -46,7 +46,7 @@ internal object AlightMotionXmlExporter {
                 val fill = shapes.any { hasKind(it, "fl") || hasKind(it, "gf") }
                 val style = shapeStyle(shapes)?.let { " s=\"" + it + "\"" }.orEmpty()
                 "<shape " + common + style + " fillType=\"" + (if (fill) "color" else "none") +
-                    "\" mediaFillMode=\"fill\">" + transform + shapes.joinToString("") { shapeXml(it) } + "</shape>"
+                    "\" mediaFillMode=\"fill\">" + transform + shapes.joinToString("") { shapeXml(it, ip, op) } + "</shape>"
             }
             5 -> {
                 val style = layer.obj("t")?.obj("d")?.arr("k")?.items?.firstOrNull().let { it as? JsonObj }?.obj("s")
@@ -156,13 +156,9 @@ internal object AlightMotionXmlExporter {
         else -> null
     }
 
-    private fun shapeXml(item: JsonObj): String = when (item.string("ty")) {
-        "gr" -> item.arr("it")?.items?.filterIsInstance<JsonObj>()?.filter { it.string("ty") != "tr" }?.joinToString("") { shapeXml(it) } ?: ""
-        "sh" -> {
-            val path = item.obj("ks")?.get("k") as? JsonObj
-            val d = path?.let { pathData(it) } ?: ""
-            if (d.isBlank()) "" else "<path d=\"" + esc(d) + "\"/>"
-        }
+    private fun shapeXml(item: JsonObj, ip: Double, op: Double): String = when (item.string("ty")) {
+        "gr" -> item.arr("it")?.items?.filterIsInstance<JsonObj>()?.filter { it.string("ty") != "tr" }?.joinToString("") { shapeXml(it, ip, op) } ?: ""
+        "sh" -> pathShapeXml(item, ip, op)
         "fl" -> "<fillColor value=\"" + colorHex(item.obj("c")?.get("k")) + "\"/>"
         "gf" -> {
             val values = item.obj("g")?.obj("k")?.obj("k")?.arr("unused")?.toDoubles().orEmpty()
@@ -198,6 +194,77 @@ internal object AlightMotionXmlExporter {
         else -> ""
     }
 
+    /**
+     * Lottie path vertices and tangents are arrays of [x, y] pairs. Serialize them as
+     * editable Alight Motion contours, including animated path keyframes.
+     */
+    private fun pathShapeXml(item: JsonObj, ip: Double, op: Double): String {
+        val property = item.obj("ks") ?: return ""
+        val value = property["k"]
+        val staticPath = value as? JsonObj
+        if (staticPath != null) {
+            val d = pathData(staticPath)
+            return if (d.isBlank()) "" else "<path d=\"" + esc(d) + "\"/>"
+        }
+
+        val frames = (value as? JsonArr)?.items?.filterIsInstance<JsonObj>().orEmpty()
+        val pathFrames = frames.mapNotNull { frame ->
+            val path = when (val start = frame["s"]) {
+                is JsonObj -> start
+                is JsonArr -> start.items.firstOrNull() as? JsonObj
+                else -> null
+            }
+            path?.let { frame to it }
+        }
+        if (pathFrames.isEmpty()) return ""
+        if (pathFrames.size == 1) {
+            val d = pathData(pathFrames.first().second)
+            return if (d.isBlank()) "" else "<path d=\"" + esc(d) + "\"/>"
+        }
+
+        fun pairs(path: JsonObj, key: String): List<Pair<Double, Double>> {
+            val values = path.arr(key)?.toDoubles().orEmpty()
+            require(values.size % 2 == 0) { "Lottie path coordinates must be x/y pairs." }
+            return values.chunked(2).map { it[0] to it[1] }
+        }
+
+        val vertexCount = pairs(pathFrames.first().second, "v").size
+        require(vertexCount >= 2) { "Animated Lottie path must contain at least two vertices." }
+        pathFrames.forEach { (_, path) ->
+            require(pairs(path, "v").size == vertexCount) {
+                "Animated Lottie path changes vertex count; this topology change cannot be represented as an editable contour."
+            }
+        }
+
+        val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
+        fun frameTime(frame: JsonObj): String =
+            fmt((((frame.double("t") ?: ip) - ip) / span).coerceIn(0.0, 1.0))
+        fun easing(frameIndex: Int): String {
+            val outgoing = pathFrames[frameIndex].first.obj("o") ?: return ""
+            val incoming = pathFrames.getOrNull(frameIndex + 1)?.first?.obj("i") ?: return ""
+            val x1 = outgoing.double("x") ?: return ""
+            val y1 = outgoing.double("y") ?: return ""
+            val x2 = incoming.double("x") ?: return ""
+            val y2 = incoming.double("y") ?: return ""
+            return " e=\"cubicBezier $x1 $y1 $x2 $y2\""
+        }
+        fun propertyXml(tag: String, knotIndex: Int, key: String): String {
+            val framesXml = pathFrames.mapIndexed { frameIndex, (frame, path) ->
+                val point = pairs(path, key).getOrNull(knotIndex)
+                    ?: throw IllegalArgumentException("Animated Lottie path is missing tangent data for a vertex.")
+                "<kf t=\"" + frameTime(frame) + "\" v=\"" + fmt(point.first) + "," +
+                    fmt(point.second) + "\"" + easing(frameIndex) + "/>"
+            }.joinToString("")
+            return "<" + tag + ">" + framesXml + "</" + tag + ">"
+        }
+
+        val closed = pathFrames.first().second.bool("c") ?: false
+        val knots = (0 until vertexCount).joinToString("") { index ->
+            "<knot>" + propertyXml("p", index, "v") +
+                propertyXml("in", index, "i") + propertyXml("out", index, "o") + "</knot>"
+        }
+        return "<contour closed=\"" + closed + "\">" + knots + "</contour>"
+    }
     private fun hasKind(item: JsonObj, kind: String): Boolean =
         item.string("ty") == kind || item.arr("it")?.items?.filterIsInstance<JsonObj>()?.any { hasKind(it, kind) } == true
 
@@ -259,7 +326,13 @@ internal object AlightMotionXmlExporter {
         return String.format(Locale.US, "#%02X%02X%02X%02X", a, r, g, b)
     }
 
-    private fun JsonArr.toDoubles(): List<Double> = items.mapNotNull { (it as? JsonNum)?.value?.toDouble() }
+    private fun JsonArr.toDoubles(): List<Double> = items.flatMap { value ->
+        when (value) {
+            is JsonNum -> listOf(value.value.toDouble())
+            is JsonArr -> value.toDoubles()
+            else -> emptyList()
+        }
+    }
     private fun fmt(v: Double): String = String.format(Locale.US, "%.6f", v)
     private fun esc(s: String): String = s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "&apos;")
 }
