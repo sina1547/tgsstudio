@@ -317,7 +317,7 @@ internal object AlightMotionXmlExporter {
             "<knot>" + propertyXml("p", index, "v") +
                 propertyXml("in", index, "i") + propertyXml("out", index, "o") + "</knot>"
         }
-        return "<contour closed=\"" + closed + "\">" + knots + "</contour>"
+        return "<path><contour closed=\"" + closed + "\">" + knots + "</contour></path>"
     }
     private fun hasKind(item: JsonObj, kind: String): Boolean =
         item.string("ty") == kind || item.arr("it")?.items?.filterIsInstance<JsonObj>()?.any { hasKind(it, kind) } == true
