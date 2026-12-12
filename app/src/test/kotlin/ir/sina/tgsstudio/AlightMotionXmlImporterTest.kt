@@ -871,8 +871,10 @@ class AlightMotionXmlImporterTest {
         val gradientData = gradient.obj("g")!!
         assertEquals(3, gradientData.int("p"))
         val encoded = gradientData.obj("k")!!.arr("k")!!
-        assertEquals(12, encoded.items.size)
+        assertEquals(18, encoded.items.size)
         assertEquals(0.5, (encoded.items[4] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+        assertEquals(0.5, (encoded.items[14] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+        assertEquals(1.0, (encoded.items[15] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
     }
 
 }
