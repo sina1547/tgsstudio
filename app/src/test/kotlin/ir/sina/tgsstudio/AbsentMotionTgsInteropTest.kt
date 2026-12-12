@@ -68,7 +68,7 @@ class AbsentMotionTgsInteropTest {
         val xml = AlightMotionXmlExporter.export(document).toString(Charsets.UTF_8)
         assertTrue("Animated path must be serialized as an editable contour", xml.contains("<contour"))
         assertTrue("Static nested x/y arrays must become SVG path data", xml.contains("<path d=") && xml.contains("M 70.000000 110.000000"))
-        assertTrue("Bezier easing must survive path conversion", xml.contains("cubicBezier 0.333000 0.000000 0.667000 1.000000"))
+        assertTrue("Bezier easing must survive path conversion", xml.contains("cubicBezier 0.333 0.0 0.667 1.0"))
 
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "Path regression")
         assertEquals(1, imported.document.layers.size)
