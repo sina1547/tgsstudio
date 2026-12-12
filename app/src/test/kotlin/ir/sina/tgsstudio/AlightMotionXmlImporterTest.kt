@@ -833,4 +833,22 @@ class AlightMotionXmlImporterTest {
         assertEquals(180.0, roundTrip.document.outPoint, 0.001)
     }
 
+
+    @Test
+    fun exportsPrimitiveLocalPositionAndNestedGroupTransformAsPathGeometry() {
+        val root = ir.sina.tgsstudio.document.json.JsonParser.parse(
+            """{"v":"5.0.0","fr":60,"ip":0,"op":180,"w":512,"h":512,"layers":[{"ddd":0,"ind":1,"ty":4,"nm":"Primitive","ip":0,"op":180,"st":0,"ks":{},"shapes":[{"ty":"gr","nm":"Group","it":[{"ty":"rc","p":{"a":0,"k":[20,30]},"s":{"a":0,"k":[40,20]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100}},{"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[100,100]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}]}]}]}""",
+        ) as JsonObj
+        val document = ir.sina.tgsstudio.document.LottieDocument(root)
+        val xml = String(AlightMotionXmlExporter.export(document), Charsets.UTF_8)
+
+        // Local rectangle center (20,30), size (40,20), plus group offset (100,100).
+        assertTrue(xml.contains("""d="M 100.000000 120.000000"""))
+        assertTrue(xml.contains("""L 140.000000 120.000000"""))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "geometry")
+        assertEquals(1, imported.importedLayers)
+        assertTrue(imported.document.layers.single().shapes.any { it.kind == ir.sina.tgsstudio.document.ShapeKind.GROUP })
+    }
+
 }
