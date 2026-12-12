@@ -15,8 +15,8 @@ internal object AlightMotionXmlExporter {
         attrs["height"] = document.height.toString()
         attrs["exportWidth"] = document.width.toString()
         attrs["exportHeight"] = document.height.toString()
-        attrs["fps"] = fmt(document.frameRate)
-        attrs["totalTime"] = fmt(document.durationSeconds * 1000.0)
+        attrs["fps"] = integerValue(document.frameRate)
+        attrs["totalTime"] = integerValue(document.durationSeconds * 1000.0)
         if (attrs["bgcolor"].isNullOrBlank()) attrs["bgcolor"] = "#00000000"
         val header = attrs.entries.joinToString(" ") { it.key + "=\"" + esc(it.value) + "\"" }
         val assets = root.arr("assets")
@@ -39,8 +39,8 @@ internal object AlightMotionXmlExporter {
         val parentAttribute = layer.int("parent")?.let { " parent=\"" + it + "\"" }.orEmpty()
         val hiddenAttribute = if (layer.bool("hd") == true) " hidden=\"true\"" else ""
         val common = "id=\"" + id + "\" label=\"" + esc(name) + "\" startTime=\"" +
-            fmt(ip * 1000.0 / fps.coerceAtLeast(1.0)) + "\" endTime=\"" +
-            fmt(op * 1000.0 / fps.coerceAtLeast(1.0)) + "\"" + parentAttribute + hiddenAttribute + blendAttribute
+            integerValue(ip * 1000.0 / fps.coerceAtLeast(1.0)) + "\" endTime=\"" +
+            integerValue(op * 1000.0 / fps.coerceAtLeast(1.0)) + "\"" + parentAttribute + hiddenAttribute + blendAttribute
         val transform = transformXml(layer.obj("ks"), ip, op)
         return when (type) {
             4 -> {
@@ -81,7 +81,7 @@ internal object AlightMotionXmlExporter {
             layerXml(it, fps, assets)
         }.orEmpty()
         return "<scene title=\"" + esc(asset.string("nm") ?: "") + "\" width=\"" + w +
-            "\" height=\"" + h + "\" fps=\"" + fmt(fps) + "\" totalTime=\"3000\">" + layers + "</scene>"
+            "\" height=\"" + h + "\" fps=\"" + integerValue(fps) + "\" totalTime=\"3000\">" + layers + "</scene>"
     }
 
     private fun blendName(mode: Int): String? = when (mode) {
@@ -392,6 +392,7 @@ internal object AlightMotionXmlExporter {
             else -> emptyList()
         }
     }
+    private fun integerValue(v: Double): String = if (v.isFinite()) kotlin.math.roundToLong(v).toString() else "0"
     private fun fmt(v: Double): String = String.format(Locale.US, "%.6f", v)
     private fun esc(s: String): String = s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "&apos;")
 }
