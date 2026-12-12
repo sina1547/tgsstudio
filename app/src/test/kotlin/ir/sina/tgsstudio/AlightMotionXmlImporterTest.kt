@@ -851,4 +851,28 @@ class AlightMotionXmlImporterTest {
         assertTrue(imported.document.layers.single().shapes.any { it.kind == ir.sina.tgsstudio.document.ShapeKind.GROUP })
     }
 
+
+    @Test
+    fun importsAndRetainsAllGradientColorStops() {
+        val xml = """
+            <scene title="Gradient stops" width="512" height="512" fps="60" totalTime="3000">
+              <shape id="gradient" label="Three stop gradient" s=".rect" fillType="color" startTime="0" endTime="3000">
+                <transform><location value="256,256,0"/></transform>
+                <property name="size" type="vec2" value="100,100"/>
+                <gradient type="linear" startColor="#FFFF0000" endColor="#FF0000FF"
+                  stops="0.000000:#FFFF0000;0.500000:#FF00FF00;1.000000:#FF0000FF" start="0,0" end="1,0"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+        val imported = AlightMotionXmlImporter.parse(xml, "gradient")
+        val layer = imported.document.layers.single()
+        val group = layer.raw.arr("shapes")!!.items.filterIsInstance<JsonObj>().single()
+        val gradient = group.arr("it")!!.items.filterIsInstance<JsonObj>().single { it.string("ty") == "gf" }
+        val gradientData = gradient.obj("g")!!
+        assertEquals(3, gradientData.int("p"))
+        val encoded = gradientData.obj("k")!!.arr("k")!!
+        assertEquals(12, encoded.items.size)
+        assertEquals(0.5, (encoded.items[4] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+    }
+
 }
