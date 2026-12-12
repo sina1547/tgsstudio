@@ -1,5 +1,6 @@
 package ir.sina.tgsstudio
 
+import ir.sina.tgsstudio.parser.TgsCodec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -89,9 +90,9 @@ class AbsentMotionTgsInteropTest {
             }
         """.trimIndent()
         val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
-        assertTrue("Parent index must be written to the source XML", xml.contains("parent=\\"10\\""))
-        assertTrue("Hidden state must be written to the source XML", xml.contains("hidden=\\"true\\""))
-        assertTrue("XML siblings must be serialized bottom-to-top", xml.indexOf("id=\\"10\\"") < xml.indexOf("id=\\"20\\""))
+        assertTrue("Parent index must be written to the source XML", xml.contains("parent=\"10\""))
+        assertTrue("Hidden state must be written to the source XML", xml.contains("hidden=\"true\""))
+        assertTrue("XML siblings must be serialized bottom-to-top", xml.indexOf("id=\"10\"") < xml.indexOf("id=\"20\""))
 
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "Hierarchy regression").document
         assertEquals(2, imported.layers.size)
