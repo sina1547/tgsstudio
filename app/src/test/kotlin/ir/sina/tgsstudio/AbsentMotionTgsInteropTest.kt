@@ -56,7 +56,7 @@ class AbsentMotionTgsInteropTest {
                     ]}},
                     {"ty":"sh","nm":"Static path","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"v":[[30,30],[40,30],[40,40]],"c":true}}},
                     {"ty":"fl","c":{"a":0,"k":[1,0,0,1]}},
-                    {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                    {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[100,50]},"s":{"a":0,"k":[200,100]},"r":{"a":0,"k":90},"o":{"a":0,"k":100}}
                   ]
                 }]
               }]
@@ -66,7 +66,7 @@ class AbsentMotionTgsInteropTest {
         val document = TgsCodec.fromJson(json)
         val xml = AlightMotionXmlExporter.export(document).toString(Charsets.UTF_8)
         assertTrue("Animated path must be serialized as an editable contour", xml.contains("<contour"))
-        assertTrue("Static nested x/y arrays must become SVG path data", xml.contains("<path d=") && xml.contains("M 30.000000 30.000000"))
+        assertTrue("Static nested x/y arrays must become SVG path data", xml.contains("<path d=") && xml.contains("M 70.000000 110.000000"))
         assertTrue("Bezier easing must survive path conversion", xml.contains("cubicBezier 0.333000 0.000000 0.667000 1.000000"))
 
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "Path regression")
