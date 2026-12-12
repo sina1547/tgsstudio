@@ -42,9 +42,11 @@ object Creator {
                 1.0 to Rgba(0.55, 0.25, 0.95, 1.0),
             )
         }
-        val values = safe.flatMap { (position, color) ->
+        val rgbStops = safe.flatMap { (position, color) ->
             listOf(position, color.r, color.g, color.b)
-        }.toDoubleArray()
+        }
+        val alphaStops = safe.flatMap { (position, color) -> listOf(position, color.a) }
+        val values = (rgbStops + alphaStops).toDoubleArray()
         return obj(
             "ty" to str("gf"), "nm" to str("Gradient Fill"),
             "o" to staticProp(100.0), "r" to int(1), "bm" to int(0), "t" to int(1),
