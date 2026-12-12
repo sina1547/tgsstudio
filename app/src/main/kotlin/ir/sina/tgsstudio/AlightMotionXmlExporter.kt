@@ -176,22 +176,6 @@ internal object AlightMotionXmlExporter {
         "rc" -> primitivePathXml(item, parentMatrix, "rect")
         "el" -> primitivePathXml(item, parentMatrix, "ellipse")
         "sr" -> primitivePathXml(item, parentMatrix, "star")
-        "sr" -> {
-            val star = (item.int("sy") ?: 1) == 1
-            val properties = if (star) listOf(
-                "pointCount" to item.obj("pt")?.get("k"),
-                "outerRadius" to item.obj("or")?.get("k"),
-                "innerRadius" to item.obj("ir")?.get("k"),
-                "offsetAngle" to item.obj("r")?.get("k"),
-            ) else listOf(
-                "sideCount" to item.obj("pt")?.get("k"),
-                "radius" to item.obj("or")?.get("k"),
-                "offsetAngle" to item.obj("r")?.get("k"),
-            )
-            properties.filter { it.second != null }.joinToString("") { (name, value) ->
-                "<property name=\"" + name + "\" type=\"float\" value=\"" + esc(valueString(value)) + "\"/>"
-            }
-        }
         else -> ""
     }
 
@@ -214,7 +198,6 @@ internal object AlightMotionXmlExporter {
             ))
         }.sortedBy { it.position }
         if (colors.size < 2) {
-            val fallback = listOf(Stop(0.0, listOf(0.12, 0.48, 1.0)), Stop(1.0, listOf(0.55, 0.25, 0.95)))
             return "<gradient type=\"linear\" startColor=\"#FF1F7AFF\" endColor=\"#FF8C40F0\" stops=\"0.000000:#FF1F7AFF;1.000000:#FF8C40F0\" start=\"0,0\" end=\"1,0\"/>"
         }
         val alphaStops = numbers.drop(colorCount * 4).chunked(2).filter { it.size == 2 }
