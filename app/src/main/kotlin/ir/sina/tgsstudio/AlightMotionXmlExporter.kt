@@ -48,7 +48,7 @@ internal object AlightMotionXmlExporter {
                 val fill = shapes.any { hasKind(it, "fl") || hasKind(it, "gf") }
                 val style = shapeStyle(shapes)?.let { " s=\"" + it + "\"" }.orEmpty()
                 "<shape " + common + style + " fillType=\"" + (if (fill) "color" else "none") +
-                    "\" mediaFillMode=\"fill\">" + transform + shapes.joinToString("") { shapeXml(it, ip, op) } + "</shape>"
+                    "\" mediaFillMode=\"fill\">" + transform + shapes.joinToString("") { shapeXml(it, ip, op, ShapeMatrix.Identity) } + "</shape>"
             }
             5 -> {
                 val style = layer.obj("t")?.obj("d")?.arr("k")?.items?.firstOrNull().let { it as? JsonObj }?.obj("s")
@@ -158,9 +158,14 @@ internal object AlightMotionXmlExporter {
         else -> null
     }
 
-    private fun shapeXml(item: JsonObj, ip: Double, op: Double): String = when (item.string("ty")) {
-        "gr" -> item.arr("it")?.items?.filterIsInstance<JsonObj>()?.filter { it.string("ty") != "tr" }?.joinToString("") { shapeXml(it, ip, op) } ?: ""
-        "sh" -> pathShapeXml(item, ip, op)
+    private fun shapeXml(item: JsonObj, ip: Double, op: Double, parentMatrix: ShapeMatrix): String = when (item.string("ty")) {
+        "gr" -> {
+            val children = item.arr("it")?.items?.filterIsInstance<JsonObj>().orEmpty()
+            val transform = children.firstOrNull { it.string("ty") == "tr" }
+            val matrix = transform?.let { parentMatrix * groupMatrix(it) } ?: parentMatrix
+            children.filter { it.string("ty") != "tr" }.joinToString("") { shapeXml(it, ip, op, matrix) }
+        }
+        "sh" -> pathShapeXml(item, ip, op, parentMatrix)
         "fl" -> "<fillColor value=\"" + colorHex(item.obj("c")?.get("k")) + "\"/>"
         "gf" -> {
             val values = item.obj("g")?.obj("k")?.obj("k")?.arr("unused")?.toDoubles().orEmpty()
@@ -196,16 +201,61 @@ internal object AlightMotionXmlExporter {
         else -> ""
     }
 
+    private data class ShapeMatrix(
+        val a: Double, val b: Double, val c: Double, val d: Double, val tx: Double, val ty: Double,
+    ) {
+        fun point(x: Double, y: Double): Pair<Double, Double> = (a * x + c * y + tx) to (b * x + d * y + ty)
+        fun vector(x: Double, y: Double): Pair<Double, Double> = (a * x + c * y) to (b * x + d * y)
+        operator fun times(other: ShapeMatrix) = ShapeMatrix(
+            a * other.a + c * other.b, b * other.a + d * other.b,
+            a * other.c + c * other.d, b * other.c + d * other.d,
+            a * other.tx + c * other.ty + tx, b * other.tx + d * other.ty + ty,
+        )
+        companion object { val Identity = ShapeMatrix(1.0, 0.0, 0.0, 1.0, 0.0, 0.0) }
+    }
+
+    /** Resolve the base transform for each nested shape group. */
+    private fun groupMatrix(transform: JsonObj): ShapeMatrix {
+        fun values(name: String, fallback: List<Double>): List<Double> {
+            val property = transform.obj(name) ?: return fallback
+            val raw = property["k"]
+            val sample = if (raw is JsonArr && raw.items.firstOrNull() is JsonObj) (raw.items.first() as JsonObj)["s"] else raw
+            val numbers = when (sample) {
+                is JsonArr -> sample.toDoubles()
+                is JsonNum -> listOf(sample.value.toDouble())
+                else -> emptyList()
+            }
+            return if (numbers.isEmpty()) fallback else numbers
+        }
+        val anchor = values("a", listOf(0.0, 0.0))
+        val position = values("p", listOf(0.0, 0.0))
+        val scale = values("s", listOf(100.0, 100.0))
+        val angle = Math.toRadians(values("r", listOf(0.0)).first())
+        val sx = scale.getOrElse(0) { 100.0 } / 100.0
+        val sy = scale.getOrElse(1) { 100.0 } / 100.0
+        val cos = kotlin.math.cos(angle)
+        val sin = kotlin.math.sin(angle)
+        val a = cos * sx
+        val b = sin * sx
+        val c = -sin * sy
+        val d = cos * sy
+        val ax = anchor.getOrElse(0) { 0.0 }
+        val ay = anchor.getOrElse(1) { 0.0 }
+        return ShapeMatrix(a, b, c, d,
+            position.getOrElse(0) { 0.0 } - a * ax - c * ay,
+            position.getOrElse(1) { 0.0 } - b * ax - d * ay)
+    }
+
     /**
      * Lottie path vertices and tangents are arrays of [x, y] pairs. Serialize them as
      * editable Alight Motion contours, including animated path keyframes.
      */
-    private fun pathShapeXml(item: JsonObj, ip: Double, op: Double): String {
+    private fun pathShapeXml(item: JsonObj, ip: Double, op: Double, matrix: ShapeMatrix): String {
         val property = item.obj("ks") ?: return ""
         val value = property["k"]
         val staticPath = value as? JsonObj
         if (staticPath != null) {
-            val d = pathData(staticPath)
+            val d = pathData(staticPath, matrix)
             return if (d.isBlank()) "" else "<path d=\"" + esc(d) + "\"/>"
         }
 
@@ -220,7 +270,7 @@ internal object AlightMotionXmlExporter {
         }
         if (pathFrames.isEmpty()) return ""
         if (pathFrames.size == 1) {
-            val d = pathData(pathFrames.first().second)
+            val d = pathData(pathFrames.first().second, matrix)
             return if (d.isBlank()) "" else "<path d=\"" + esc(d) + "\"/>"
         }
 
