@@ -20,7 +20,7 @@ internal object AlightMotionXmlExporter {
         if (attrs["bgcolor"].isNullOrBlank()) attrs["bgcolor"] = "#00000000"
         val header = attrs.entries.joinToString(" ") { it.key + "=\"" + esc(it.value) + "\"" }
         val assets = root.arr("assets")
-        val body = root.arr("layers")?.items?.filterIsInstance<JsonObj>()?.joinToString("\n") {
+        val body = root.arr("layers")?.items?.filterIsInstance<JsonObj>()?.asReversed()?.joinToString("\n") {
             layerXml(it, document.frameRate, assets)
         }.orEmpty()
         return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<scene " + header + ">\n" + body + "\n</scene>")
@@ -36,9 +36,11 @@ internal object AlightMotionXmlExporter {
         val ip = layer.double("ip") ?: 0.0
         val op = layer.double("op") ?: fps * 3.0
         val blendAttribute = blendName(layer.int("sinaBlend") ?: layer.int("bm") ?: 0)?.let { " blending=\"" + it + "\"" }.orEmpty()
+        val parentAttribute = layer.int("parent")?.let { " parent=\"" + it + "\"" }.orEmpty()
+        val hiddenAttribute = if (layer.bool("hd") == true) " hidden=\"true\"" else ""
         val common = "id=\"" + id + "\" label=\"" + esc(name) + "\" startTime=\"" +
             fmt(ip * 1000.0 / fps.coerceAtLeast(1.0)) + "\" endTime=\"" +
-            fmt(op * 1000.0 / fps.coerceAtLeast(1.0)) + "\"" + blendAttribute
+            fmt(op * 1000.0 / fps.coerceAtLeast(1.0)) + "\"" + parentAttribute + hiddenAttribute + blendAttribute
         val transform = transformXml(layer.obj("ks"), ip, op)
         return when (type) {
             4 -> {
@@ -75,7 +77,7 @@ internal object AlightMotionXmlExporter {
     private fun sceneAssetXml(asset: JsonObj, fps: Double, assets: JsonArr?): String {
         val w = asset.int("w") ?: 512
         val h = asset.int("h") ?: 512
-        val layers = asset.arr("layers")?.items?.filterIsInstance<JsonObj>()?.joinToString("\n") {
+        val layers = asset.arr("layers")?.items?.filterIsInstance<JsonObj>()?.asReversed()?.joinToString("\n") {
             layerXml(it, fps, assets)
         }.orEmpty()
         return "<scene title=\"" + esc(asset.string("nm") ?: "") + "\" width=\"" + w +
