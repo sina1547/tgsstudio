@@ -178,10 +178,9 @@ internal object AlightMotionXmlExporter {
         "st" -> "<path-stroke direction=\"centered\" join=\"round\"><color value=\"" +
             colorHex(item.obj("c")?.get("k")) + "\"/><size value=\"" +
             esc(valueString(item.obj("w")?.get("k"))) + "\"/></path-stroke>"
-        "rc" -> "<property name=\"size\" type=\"vec2\" value=\"" +
-            esc(valueString(item.obj("s")?.get("k"))) + "\"/><property name=\"cornerRadius\" type=\"float\" value=\"" +
-            esc(valueString(item.obj("r")?.get("k"))) + "\"/>"
-        "el" -> "<property name=\"size\" type=\"vec2\" value=\"" + esc(valueString(item.obj("s")?.get("k"))) + "\"/>"
+        "rc" -> primitivePathXml(item, parentMatrix, "rect")
+        "el" -> primitivePathXml(item, parentMatrix, "ellipse")
+        "sr" -> primitivePathXml(item, parentMatrix, "star")
         "sr" -> {
             val star = (item.int("sy") ?: 1) == 1
             val properties = if (star) listOf(
@@ -244,6 +243,92 @@ internal object AlightMotionXmlExporter {
         return ShapeMatrix(a, b, c, d,
             position.getOrElse(0) { 0.0 } - a * ax - c * ay,
             position.getOrElse(1) { 0.0 } - b * ax - d * ay)
+    }
+
+    /**
+     * Lottie primitives have their own local position and are nested inside independently
+     * transformed groups. Convert their geometry to editable paths after applying both,
+     * rather than dropping the primitive position/group matrix during XML export.
+     */
+    private fun primitivePathXml(item: JsonObj, matrix: ShapeMatrix, kind: String): String {
+        fun values(name: String, fallback: List<Double>): List<Double> {
+            val raw = item.obj(name)?.get("k") ?: return fallback
+            val sample = if (raw is JsonArr && raw.items.firstOrNull() is JsonObj)
+                (raw.items.first() as JsonObj)["s"] else raw
+            val result = when (sample) {
+                is JsonArr -> sample.toDoubles()
+                is JsonNum -> listOf(sample.value.toDouble())
+                else -> emptyList()
+            }
+            return if (result.isEmpty()) fallback else result
+        }
+        val center = values("p", listOf(0.0, 0.0))
+        val size = values("s", listOf(100.0, 100.0))
+        val cx = center.getOrElse(0) { 0.0 }
+        val cy = center.getOrElse(1) { 0.0 }
+        val width = size.getOrElse(0) { 100.0 }.coerceAtLeast(0.0)
+        val height = size.getOrElse(1) { width }.coerceAtLeast(0.0)
+        fun point(x: Double, y: Double): String {
+            val (tx, ty) = matrix.point(x, y)
+            return fmt(tx) + " " + fmt(ty)
+        }
+        val path = when (kind) {
+            "rect" -> {
+                val x0 = cx - width / 2.0
+                val x1 = cx + width / 2.0
+                val y0 = cy - height / 2.0
+                val y1 = cy + height / 2.0
+                val radius = values("r", listOf(0.0)).first().coerceIn(0.0, minOf(width, height) / 2.0)
+                if (radius <= 0.000001) {
+                    "M " + point(x0, y0) + " L " + point(x1, y0) + " L " +
+                        point(x1, y1) + " L " + point(x0, y1) + " Z"
+                } else {
+                    val k = 0.5522847498307936
+                    "M " + point(x0 + radius, y0) +
+                        " L " + point(x1 - radius, y0) +
+                        " C " + point(x1 - radius + k * radius, y0) + " " +
+                        point(x1, y0 + radius - k * radius) + " " + point(x1, y0 + radius) +
+                        " L " + point(x1, y1 - radius) +
+                        " C " + point(x1, y1 - radius + k * radius) + " " +
+                        point(x1 - radius + k * radius, y1) + " " + point(x1 - radius, y1) +
+                        " L " + point(x0 + radius, y1) +
+                        " C " + point(x0 + radius - k * radius, y1) + " " +
+                        point(x0, y1 - radius + k * radius) + " " + point(x0, y1 - radius) +
+                        " L " + point(x0, y0 + radius) +
+                        " C " + point(x0, y0 + radius - k * radius) + " " +
+                        point(x0 + radius - k * radius, y0) + " " + point(x0 + radius, y0) + " Z"
+                }
+            }
+            "ellipse" -> {
+                val rx = width / 2.0
+                val ry = height / 2.0
+                val kx = rx * 0.5522847498307936
+                val ky = ry * 0.5522847498307936
+                "M " + point(cx + rx, cy) +
+                    " C " + point(cx + rx, cy + ky) + " " + point(cx + kx, cy + ry) + " " + point(cx, cy + ry) +
+                    " C " + point(cx - kx, cy + ry) + " " + point(cx - rx, cy + ky) + " " + point(cx - rx, cy) +
+                    " C " + point(cx - rx, cy - ky) + " " + point(cx - kx, cy - ry) + " " + point(cx, cy - ry) +
+                    " C " + point(cx + kx, cy - ry) + " " + point(cx + rx, cy - ky) + " " + point(cx + rx, cy) + " Z"
+            }
+            else -> {
+                val star = (item.int("sy") ?: 1) == 1
+                val count = values("pt", listOf(5.0)).first().toInt().coerceIn(3, 64)
+                val outer = values("or", listOf(minOf(width, height) / 2.0)).first().coerceAtLeast(0.0)
+                val inner = values("ir", listOf(outer / 2.0)).first().coerceIn(0.0, outer)
+                val rotation = Math.toRadians(values("r", listOf(0.0)).first())
+                val vertices = if (star) count * 2 else count
+                buildString {
+                    repeat(vertices) { index ->
+                        val radius = if (star && index % 2 == 1) inner else outer
+                        val angle = rotation + 2.0 * Math.PI * index / vertices
+                        append(if (index == 0) "M " else " L ")
+                        append(point(cx + kotlin.math.cos(angle) * radius, cy + kotlin.math.sin(angle) * radius))
+                    }
+                    append(" Z")
+                }
+            }
+        }
+        return if (path.isBlank()) "" else "<path d=\"" + esc(path) + "\"/>"
     }
 
     /**
