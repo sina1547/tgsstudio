@@ -20,7 +20,7 @@ internal object AlightMotionXmlExporter {
         if (attrs["bgcolor"].isNullOrBlank()) attrs["bgcolor"] = "#00000000"
         val header = attrs.entries.joinToString(" ") { it.key + "=\"" + esc(it.value) + "\"" }
         val assets = root.arr("assets")
-        val body = root.arr("layers")?.items?.filterIsInstance<JsonObj>()?.joinToString("\n") {
+        val body = root.arr("layers")?.items?.filterIsInstance<JsonObj>()?.asReversed()?.joinToString("\n") {
             layerXml(it, document.frameRate, assets)
         }.orEmpty()
         return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<scene " + header + ">\n" + body + "\n</scene>")
@@ -36,16 +36,19 @@ internal object AlightMotionXmlExporter {
         val ip = layer.double("ip") ?: 0.0
         val op = layer.double("op") ?: fps * 3.0
         val blendAttribute = blendName(layer.int("sinaBlend") ?: layer.int("bm") ?: 0)?.let { " blending=\"" + it + "\"" }.orEmpty()
+        val parentAttribute = layer.int("parent")?.let { " parent=\"" + it + "\"" }.orEmpty()
+        val hiddenAttribute = if (layer.bool("hd") == true) " hidden=\"true\"" else ""
         val common = "id=\"" + id + "\" label=\"" + esc(name) + "\" startTime=\"" +
             fmt(ip * 1000.0 / fps.coerceAtLeast(1.0)) + "\" endTime=\"" +
-            fmt(op * 1000.0 / fps.coerceAtLeast(1.0)) + "\"" + blendAttribute
+            fmt(op * 1000.0 / fps.coerceAtLeast(1.0)) + "\"" + parentAttribute + hiddenAttribute + blendAttribute
         val transform = transformXml(layer.obj("ks"), ip, op)
         return when (type) {
             4 -> {
                 val shapes = layer.arr("shapes")?.items?.filterIsInstance<JsonObj>().orEmpty()
                 val fill = shapes.any { hasKind(it, "fl") || hasKind(it, "gf") }
-                "<shape " + common + " fillType=\"" + (if (fill) "color" else "none") +
-                    "\" mediaFillMode=\"fill\">" + transform + shapes.joinToString("") { shapeXml(it) } + "</shape>"
+                val style = shapeStyle(shapes)?.let { " s=\"" + it + "\"" }.orEmpty()
+                "<shape " + common + style + " fillType=\"" + (if (fill) "color" else "none") +
+                    "\" mediaFillMode=\"fill\">" + transform + shapes.joinToString("") { shapeXml(it, ip, op, ShapeMatrix.Identity) } + "</shape>"
             }
             5 -> {
                 val style = layer.obj("t")?.obj("d")?.arr("k")?.items?.firstOrNull().let { it as? JsonObj }?.obj("s")
@@ -74,7 +77,7 @@ internal object AlightMotionXmlExporter {
     private fun sceneAssetXml(asset: JsonObj, fps: Double, assets: JsonArr?): String {
         val w = asset.int("w") ?: 512
         val h = asset.int("h") ?: 512
-        val layers = asset.arr("layers")?.items?.filterIsInstance<JsonObj>()?.joinToString("\n") {
+        val layers = asset.arr("layers")?.items?.filterIsInstance<JsonObj>()?.asReversed()?.joinToString("\n") {
             layerXml(it, fps, assets)
         }.orEmpty()
         return "<scene title=\"" + esc(asset.string("nm") ?: "") + "\" width=\"" + w +
@@ -129,13 +132,40 @@ internal object AlightMotionXmlExporter {
         return "<" + tag + " value=\"" + esc(valueString(value, factor)) + "\"/>"
     }
 
-    private fun shapeXml(item: JsonObj): String = when (item.string("ty")) {
-        "gr" -> item.arr("it")?.items?.filterIsInstance<JsonObj>()?.filter { it.string("ty") != "tr" }?.joinToString("") { shapeXml(it) } ?: ""
-        "sh" -> {
-            val path = item.obj("ks")?.get("k") as? JsonObj
-            val d = path?.let { pathData(it) } ?: ""
-            if (d.isBlank()) "" else "<path d=\"" + esc(d) + "\"/>"
+    private fun shapeStyle(items: List<JsonObj>): String? {
+        val geometry = ArrayList<JsonObj>()
+        fun collect(item: JsonObj) {
+            when (item.string("ty")) {
+                "rc", "el", "sr" -> geometry += item
+                "gr" -> item.arr("it")?.items?.filterIsInstance<JsonObj>()?.forEach(::collect)
+            }
         }
+        items.forEach(::collect)
+        if (geometry.size != 1) return null
+        val item = geometry.single()
+        return when (item.string("ty")) {
+            "rc" -> if ((numberValue(item.obj("r")?.get("k")) ?: 0.0) > 0.0) ".roundrect" else ".rect"
+            "el" -> ".circle"
+            "sr" -> if ((item.int("sy") ?: 1) == 1) ".star" else ".poly"
+            else -> null
+        }
+    }
+
+    private fun numberValue(value: JsonValue?): Double? = when (value) {
+        is JsonNum -> value.value.toDouble()
+        is JsonArr -> value.items.firstNotNullOfOrNull(::numberValue)
+        is JsonObj -> numberValue(value["k"] ?: value["s"])
+        else -> null
+    }
+
+    private fun shapeXml(item: JsonObj, ip: Double, op: Double, parentMatrix: ShapeMatrix): String = when (item.string("ty")) {
+        "gr" -> {
+            val children = item.arr("it")?.items?.filterIsInstance<JsonObj>().orEmpty()
+            val transform = children.firstOrNull { it.string("ty") == "tr" }
+            val matrix = transform?.let { parentMatrix * groupMatrix(it) } ?: parentMatrix
+            children.filter { it.string("ty") != "tr" }.joinToString("") { shapeXml(it, ip, op, matrix) }
+        }
+        "sh" -> pathShapeXml(item, ip, op, parentMatrix)
         "fl" -> "<fillColor value=\"" + colorHex(item.obj("c")?.get("k")) + "\"/>"
         "gf" -> {
             val values = item.obj("g")?.obj("k")?.obj("k")?.arr("unused")?.toDoubles().orEmpty()
@@ -152,28 +182,167 @@ internal object AlightMotionXmlExporter {
             esc(valueString(item.obj("s")?.get("k"))) + "\"/><property name=\"cornerRadius\" type=\"float\" value=\"" +
             esc(valueString(item.obj("r")?.get("k"))) + "\"/>"
         "el" -> "<property name=\"size\" type=\"vec2\" value=\"" + esc(valueString(item.obj("s")?.get("k"))) + "\"/>"
+        "sr" -> {
+            val star = (item.int("sy") ?: 1) == 1
+            val properties = if (star) listOf(
+                "pointCount" to item.obj("pt")?.get("k"),
+                "outerRadius" to item.obj("or")?.get("k"),
+                "innerRadius" to item.obj("ir")?.get("k"),
+                "offsetAngle" to item.obj("r")?.get("k"),
+            ) else listOf(
+                "sideCount" to item.obj("pt")?.get("k"),
+                "radius" to item.obj("or")?.get("k"),
+                "offsetAngle" to item.obj("r")?.get("k"),
+            )
+            properties.filter { it.second != null }.joinToString("") { (name, value) ->
+                "<property name=\"" + name + "\" type=\"float\" value=\"" + esc(valueString(value)) + "\"/>"
+            }
+        }
         else -> ""
     }
 
+    private data class ShapeMatrix(
+        val a: Double, val b: Double, val c: Double, val d: Double, val tx: Double, val ty: Double,
+    ) {
+        fun point(x: Double, y: Double): Pair<Double, Double> = (a * x + c * y + tx) to (b * x + d * y + ty)
+        fun vector(x: Double, y: Double): Pair<Double, Double> = (a * x + c * y) to (b * x + d * y)
+        operator fun times(other: ShapeMatrix) = ShapeMatrix(
+            a * other.a + c * other.b, b * other.a + d * other.b,
+            a * other.c + c * other.d, b * other.c + d * other.d,
+            a * other.tx + c * other.ty + tx, b * other.tx + d * other.ty + ty,
+        )
+        companion object { val Identity = ShapeMatrix(1.0, 0.0, 0.0, 1.0, 0.0, 0.0) }
+    }
+
+    /** Resolve the base transform for each nested shape group. */
+    private fun groupMatrix(transform: JsonObj): ShapeMatrix {
+        fun values(name: String, fallback: List<Double>): List<Double> {
+            val property = transform.obj(name) ?: return fallback
+            val raw = property["k"]
+            val sample = if (raw is JsonArr && raw.items.firstOrNull() is JsonObj) (raw.items.first() as JsonObj)["s"] else raw
+            val numbers = when (sample) {
+                is JsonArr -> sample.toDoubles()
+                is JsonNum -> listOf(sample.value.toDouble())
+                else -> emptyList()
+            }
+            return if (numbers.isEmpty()) fallback else numbers
+        }
+        val anchor = values("a", listOf(0.0, 0.0))
+        val position = values("p", listOf(0.0, 0.0))
+        val scale = values("s", listOf(100.0, 100.0))
+        val angle = Math.toRadians(values("r", listOf(0.0)).first())
+        val sx = scale.getOrElse(0) { 100.0 } / 100.0
+        val sy = scale.getOrElse(1) { 100.0 } / 100.0
+        val cos = kotlin.math.cos(angle)
+        val sin = kotlin.math.sin(angle)
+        val a = cos * sx
+        val b = sin * sx
+        val c = -sin * sy
+        val d = cos * sy
+        val ax = anchor.getOrElse(0) { 0.0 }
+        val ay = anchor.getOrElse(1) { 0.0 }
+        return ShapeMatrix(a, b, c, d,
+            position.getOrElse(0) { 0.0 } - a * ax - c * ay,
+            position.getOrElse(1) { 0.0 } - b * ax - d * ay)
+    }
+
+    /**
+     * Lottie path vertices and tangents are arrays of [x, y] pairs. Serialize them as
+     * editable Alight Motion contours, including animated path keyframes.
+     */
+    private fun pathShapeXml(item: JsonObj, ip: Double, op: Double, matrix: ShapeMatrix): String {
+        val property = item.obj("ks") ?: return ""
+        val value = property["k"]
+        val staticPath = value as? JsonObj
+        if (staticPath != null) {
+            val d = pathData(staticPath, matrix)
+            return if (d.isBlank()) "" else "<path d=\"" + esc(d) + "\"/>"
+        }
+
+        val frames = (value as? JsonArr)?.items?.filterIsInstance<JsonObj>().orEmpty()
+        val pathFrames = frames.mapNotNull { frame ->
+            val path = when (val start = frame["s"]) {
+                is JsonObj -> start
+                is JsonArr -> start.items.firstOrNull() as? JsonObj
+                else -> null
+            }
+            path?.let { frame to it }
+        }
+        if (pathFrames.isEmpty()) return ""
+        if (pathFrames.size == 1) {
+            val d = pathData(pathFrames.first().second, matrix)
+            return if (d.isBlank()) "" else "<path d=\"" + esc(d) + "\"/>"
+        }
+
+        fun pairs(path: JsonObj, key: String): List<Pair<Double, Double>> {
+            val values = path.arr(key)?.toDoubles().orEmpty()
+            require(values.size % 2 == 0) { "Lottie path coordinates must be x/y pairs." }
+            return values.chunked(2).map {
+                if (key == "v") matrix.point(it[0], it[1]) else matrix.vector(it[0], it[1])
+            }
+        }
+
+        val vertexCount = pairs(pathFrames.first().second, "v").size
+        require(vertexCount >= 2) { "Animated Lottie path must contain at least two vertices." }
+        pathFrames.forEach { (_, path) ->
+            require(pairs(path, "v").size == vertexCount) {
+                "Animated Lottie path changes vertex count; this topology change cannot be represented as an editable contour."
+            }
+        }
+
+        val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
+        fun frameTime(frame: JsonObj): String =
+            fmt((((frame.double("t") ?: ip) - ip) / span).coerceIn(0.0, 1.0))
+        fun easing(frameIndex: Int): String {
+            val outgoing = pathFrames[frameIndex].first.obj("o") ?: return ""
+            val incoming = pathFrames.getOrNull(frameIndex + 1)?.first?.obj("i") ?: return ""
+            val x1 = outgoing.double("x") ?: return ""
+            val y1 = outgoing.double("y") ?: return ""
+            val x2 = incoming.double("x") ?: return ""
+            val y2 = incoming.double("y") ?: return ""
+            return " e=\"cubicBezier $x1 $y1 $x2 $y2\""
+        }
+        fun propertyXml(tag: String, knotIndex: Int, key: String): String {
+            val framesXml = pathFrames.mapIndexed { frameIndex, (frame, path) ->
+                val point = pairs(path, key).getOrNull(knotIndex)
+                    ?: throw IllegalArgumentException("Animated Lottie path is missing tangent data for a vertex.")
+                "<kf t=\"" + frameTime(frame) + "\" v=\"" + fmt(point.first) + "," +
+                    fmt(point.second) + "\"" + easing(frameIndex) + "/>"
+            }.joinToString("")
+            return "<" + tag + ">" + framesXml + "</" + tag + ">"
+        }
+
+        val closed = pathFrames.first().second.bool("c") ?: false
+        val knots = (0 until vertexCount).joinToString("") { index ->
+            "<knot>" + propertyXml("p", index, "v") +
+                propertyXml("in", index, "i") + propertyXml("out", index, "o") + "</knot>"
+        }
+        return "<path><contour closed=\"" + closed + "\">" + knots + "</contour></path>"
+    }
     private fun hasKind(item: JsonObj, kind: String): Boolean =
         item.string("ty") == kind || item.arr("it")?.items?.filterIsInstance<JsonObj>()?.any { hasKind(it, kind) } == true
 
-    private fun pathData(path: JsonObj): String {
+    private fun pathData(path: JsonObj, matrix: ShapeMatrix): String {
         val v = path.arr("v")?.toDoubles() ?: return ""
         val i = path.arr("i")?.toDoubles() ?: return ""
         val o = path.arr("o")?.toDoubles() ?: return ""
         val n = v.size / 2
         if (n == 0) return ""
         val closed = path.bool("c") ?: false
-        val b = StringBuilder("M " + fmt(v[0]) + " " + fmt(v[1]))
+        val first = matrix.point(v[0], v[1])
+        val b = StringBuilder("M " + fmt(first.first) + " " + fmt(first.second))
         val segments = if (closed) n else n - 1
         for (k in 0 until segments) {
             val j = (k + 1) % n
-            b.append(" C ").append(fmt(v[2*k] + o.getOrElse(2*k) { 0.0 })).append(" ")
-                .append(fmt(v[2*k+1] + o.getOrElse(2*k+1) { 0.0 })).append(" ")
-                .append(fmt(v[2*j] + i.getOrElse(2*j) { 0.0 })).append(" ")
-                .append(fmt(v[2*j+1] + i.getOrElse(2*j+1) { 0.0 })).append(" ")
-                .append(fmt(v[2*j])).append(" ").append(fmt(v[2*j+1]))
+            val start = matrix.point(v[2*k], v[2*k+1])
+            val end = matrix.point(v[2*j], v[2*j+1])
+            val out = matrix.vector(o.getOrElse(2*k) { 0.0 }, o.getOrElse(2*k+1) { 0.0 })
+            val incoming = matrix.vector(i.getOrElse(2*j) { 0.0 }, i.getOrElse(2*j+1) { 0.0 })
+            b.append(" C ").append(fmt(start.first + out.first)).append(" ")
+                .append(fmt(start.second + out.second)).append(" ")
+                .append(fmt(end.first + incoming.first)).append(" ")
+                .append(fmt(end.second + incoming.second)).append(" ")
+                .append(fmt(end.first)).append(" ").append(fmt(end.second))
         }
         if (closed) b.append(" Z")
         return b.toString()
@@ -216,7 +385,13 @@ internal object AlightMotionXmlExporter {
         return String.format(Locale.US, "#%02X%02X%02X%02X", a, r, g, b)
     }
 
-    private fun JsonArr.toDoubles(): List<Double> = items.mapNotNull { (it as? JsonNum)?.value?.toDouble() }
+    private fun JsonArr.toDoubles(): List<Double> = items.flatMap { value ->
+        when (value) {
+            is JsonNum -> listOf(value.value.toDouble())
+            is JsonArr -> value.toDoubles()
+            else -> emptyList()
+        }
+    }
     private fun fmt(v: Double): String = String.format(Locale.US, "%.6f", v)
     private fun esc(s: String): String = s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "&apos;")
 }
