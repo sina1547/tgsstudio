@@ -33,6 +33,7 @@ object TgsPrepare {
     fun telegramExport(doc: LottieDocument): Pair<LottieDocument, RepairReport> {
         val (copy, report) = repaired(doc)
         simplifyAnimatedPaths(copy.root)
+        compactFloatingPointPrecision(copy.root)
         stripPrivateXmlMetadata(copy.root)
         return copy to report
     }
@@ -168,6 +169,26 @@ object TgsPrepare {
             }
         }
         return values.toDoubleArray()
+    }
+
+    /**
+     * Imported XML may carry six-decimal transform values while editor-authored Lottie values use
+     * three decimals. Normalize only floating-point numbers to the editor's established 0.001
+     * precision; this is far below a visible pixel and avoids needless JSON/gzip expansion.
+     */
+    private fun compactFloatingPointPrecision(value: JsonValue) {
+        when (value) {
+            is JsonObj -> value.fields.entries.toList().forEach { (key, child) ->
+                if (child is JsonNum && (child.value is Double || child.value is Float)) value[key] = jn(child.value.toDouble())
+                else compactFloatingPointPrecision(child)
+            }
+            is JsonArr -> value.items.indices.forEach { index ->
+                val child = value.items[index]
+                if (child is JsonNum && (child.value is Double || child.value is Float)) value.items[index] = jn(child.value.toDouble())
+                else compactFloatingPointPrecision(child)
+            }
+            else -> Unit
+        }
     }
 
     /** App-only XML snapshots can be large and are not part of the Lottie/TGS interchange format. */
