@@ -16,14 +16,14 @@ import ir.sina.tgsstudio.renderer.SceneBuilder
 import ir.sina.tgsstudio.renderer.SceneLayer
 
 /**
- * Output formats. All work offline and in memory. TGS and Lottie JSON are written from a repaired copy of the
- * document (see [TgsPrepare]) so what leaves the app has the keyframe structure Telegram's players need.
+ * Output formats. All work offline and in memory. TGS and Lottie JSON are written from a repaired,
+ * Telegram-clean copy of the document (see [TgsPrepare]).
  */
 object Exporter {
     fun repairReport(doc: LottieDocument): RepairReport = TgsPrepare.repaired(doc).second
 
-    fun tgs(doc: LottieDocument): ByteArray = validatedTgs(TgsPrepare.repaired(doc).first)
-    fun lottieJson(doc: LottieDocument): String = TgsCodec.toJson(TgsPrepare.repaired(doc).first)
+    fun tgs(doc: LottieDocument): ByteArray = validatedTgs(TgsPrepare.telegramExport(doc).first)
+    fun lottieJson(doc: LottieDocument): String = TgsCodec.toJson(TgsPrepare.telegramExport(doc).first)
     fun svgFrame(doc: LottieDocument, frame: Double): String = SceneSvg.toSvg(SceneBuilder(doc).build(frame))
 
     /**
@@ -32,24 +32,26 @@ object Exporter {
      * only when required to render the selected layer correctly.
      */
     fun tgsLayer(doc: LottieDocument, layer: LayerRef): ByteArray =
-        validatedTgs(TgsPrepare.repaired(selectedDocument(doc, layer)).first)
+        validatedTgs(TgsPrepare.telegramExport(selectedDocument(doc, layer)).first)
 
     /** Never write a TGS that Telegram's published limits or the structural validator reject. */
     private fun validatedTgs(doc: LottieDocument): ByteArray {
-        val errors = Validator.validate(doc, asExported = false).filter { it.severity == Severity.ERROR }
+        // Encode once; the validator reuses this exact byte count rather than compressing the same JSON again.
+        val bytes = TgsCodec.writeTgs(doc)
+        val errors = Validator.validate(doc, asExported = false, encodedSize = bytes.size)
+            .filter { it.severity == Severity.ERROR }
         require(errors.isEmpty()) {
             "TGS export blocked: " + errors.joinToString("; ") { issue ->
                 issue.code + if (issue.detail.isBlank()) "" else " (${issue.detail})"
             }
         }
-        val bytes = TgsCodec.writeTgs(doc)
         require(TgsCodec.isGzip(bytes)) { "TGS export did not produce a gzip stream." }
         require(bytes.size <= Validator.MAX_BYTES) { "TGS file exceeds Telegram's 64 KB limit (${bytes.size} bytes)." }
         return bytes
     }
 
     fun lottieJsonLayer(doc: LottieDocument, layer: LayerRef): String =
-        TgsCodec.toJson(TgsPrepare.repaired(selectedDocument(doc, layer)).first)
+        TgsCodec.toJson(TgsPrepare.telegramExport(selectedDocument(doc, layer)).first)
 
     /** SVG is a still frame, so the selected layer is rendered at [frame]. */
     fun svgLayerFrame(doc: LottieDocument, frame: Double, layer: LayerRef): String {
@@ -194,5 +196,5 @@ object Exporter {
     }
 
     /** Compressed size in bytes, for the size meter. */
-    fun tgsSize(doc: LottieDocument): Int = TgsCodec.writeTgs(TgsPrepare.repaired(doc).first).size
+    fun tgsSize(doc: LottieDocument): Int = TgsCodec.writeTgs(TgsPrepare.telegramExport(doc).first).size
 }
