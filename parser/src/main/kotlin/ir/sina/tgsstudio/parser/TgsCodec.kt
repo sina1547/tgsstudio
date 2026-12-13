@@ -45,7 +45,22 @@ object TgsCodec {
     /** Compresses JSON as it is serialized, avoiding simultaneous full-size String and byte-array copies. */
     fun writeTgs(doc: LottieDocument): ByteArray {
         val out = ByteArrayOutputStream(8 * 1024)
-        object : GZIPOutputStream(out) { init { def.setLevel(9) } }.use { gzip ->
+        object : GZIPOutputStream(out) {
+            private var jsonBytes = 0L
+            init { def.setLevel(9) }
+
+            override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                jsonBytes += length
+                require(jsonBytes <= MAX_JSON_BYTES) { "Lottie document exceeds the TGS JSON limit" }
+                super.write(bytes, offset, length)
+            }
+
+            override fun write(value: Int) {
+                jsonBytes++
+                require(jsonBytes <= MAX_JSON_BYTES) { "Lottie document exceeds the TGS JSON limit" }
+                super.write(value)
+            }
+        }.use { gzip ->
             val writer = OutputStreamWriter(gzip, Charsets.UTF_8)
             JsonWriter.write(doc.root, writer)
             writer.flush()
