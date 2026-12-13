@@ -78,6 +78,6 @@ class TgsPrepareTest {
         }
         val property = findPath(clean.root)?.obj("ks") ?: error("Path shape missing")
         assertEquals(2, PropWrite.keyframesOf(property)?.size)
-        assertEquals(3, findPath(doc.root)?.obj("ks")?.let(PropWrite::keyframesOf)?.size, "the open project must keep every original keyframe")
+        assertEquals(3, findPath(doc.root)?.obj("ks")?.let { PropWrite.keyframesOf(it)?.size }, "the open project must keep every original keyframe")
     }
 }
