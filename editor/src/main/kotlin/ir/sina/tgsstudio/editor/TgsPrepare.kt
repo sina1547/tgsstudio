@@ -85,7 +85,9 @@ object TgsPrepare {
     private fun simplifyPathProperty(property: JsonObj) {
         val frames = PropWrite.keyframesOf(property) ?: return
         if (frames.size < 3) return
-        if (frames.indices.dropLast(1).any { KeyframeOps.easing(property, it)?.isLinear != true }) return
+        for (index in 0 until frames.lastIndex) {
+            if (KeyframeOps.easing(property, index)?.isLinear != true) return
+        }
 
         val times = frames.map { it.double("t") ?: return }
         if (times.zipWithNext().any { (a, b) -> b <= a }) return
