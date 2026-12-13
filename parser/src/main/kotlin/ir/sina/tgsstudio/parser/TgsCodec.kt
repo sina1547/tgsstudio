@@ -45,8 +45,7 @@ object TgsCodec {
     /** Compresses JSON as it is serialized, avoiding simultaneous full-size String and byte-array copies. */
     fun writeTgs(doc: LottieDocument): ByteArray {
         val out = ByteArrayOutputStream(8 * 1024)
-        GZIPOutputStream(out).use { gzip ->
-            gzip.def.setLevel(9)
+        object : GZIPOutputStream(out) { init { def.setLevel(9) } }.use { gzip ->
             val writer = OutputStreamWriter(gzip, Charsets.UTF_8)
             JsonWriter.write(doc.root, writer)
             writer.flush()
