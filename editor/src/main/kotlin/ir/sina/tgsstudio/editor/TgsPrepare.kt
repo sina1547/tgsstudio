@@ -2,10 +2,12 @@ package ir.sina.tgsstudio.editor
 
 import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.document.json.JsonArr
+import ir.sina.tgsstudio.document.json.JsonNum
 import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.document.json.JsonValue
 import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.renderer.PropEval
+import kotlin.math.hypot
 
 /** What [TgsPrepare.repair] changed. */
 data class RepairReport(val keyframeListsRepaired: Int, val starsConverted: Int) {
@@ -18,9 +20,21 @@ data class RepairReport(val keyframeListsRepaired: Int, val starsConverted: Int)
  * open project is never modified by exporting.
  */
 object TgsPrepare {
+    /** General repair used by editor tools that need to retain app round-trip metadata. */
     fun repaired(doc: LottieDocument): Pair<LottieDocument, RepairReport> {
         val copy = LottieDocument(doc.root.deepCopy() as JsonObj)
         return copy to repair(copy)
+    }
+
+    /**
+     * Produces the actual Telegram payload. Removes private XML round-trip snapshots and reduces only
+     * redundant linear path samples; the source project and its editable metadata remain untouched.
+     */
+    fun telegramExport(doc: LottieDocument): Pair<LottieDocument, RepairReport> {
+        val (copy, report) = repaired(doc)
+        simplifyAnimatedPaths(copy.root)
+        stripPrivateXmlMetadata(copy.root)
+        return copy to report
     }
 
     fun repair(doc: LottieDocument): RepairReport {
@@ -32,6 +46,7 @@ object TgsPrepare {
     }
 
     private val STAR_PROPS = listOf("p", "pt", "or", "ir", "r", "os", "is")
+    private const val PATH_TOLERANCE_PX = 0.25
 
     /** Only stars that are fully static and have no rounding are converted; the rest stay and are reported by the validator. */
     private fun convertStaticStars(v: JsonValue, frame: Double): Int {
@@ -48,6 +63,116 @@ object TgsPrepare {
             else -> Unit
         }
         return n
+    }
+
+    private fun simplifyAnimatedPaths(value: JsonValue) {
+        when (value) {
+            is JsonObj -> {
+                if (value.string("ty") == "sh") value.obj("ks")?.let(::simplifyPathProperty)
+                value.fields.values.toList().forEach(::simplifyAnimatedPaths)
+            }
+            is JsonArr -> value.items.forEach(::simplifyAnimatedPaths)
+            else -> Unit
+        }
+    }
+
+    /**
+     * Path morph keyframes produced from Alight Motion's sampled cubic easing are linear between samples.
+     * Ramer-Douglas-Peucker reduction keeps the same endpoints and removes a sample only when every vertex
+     * and tangent stays within 0.25 px of the linear interpolation between the retained neighbours.
+     * Existing non-linear Lottie path easing, topology changes and hold segments are left untouched.
+     */
+    private fun simplifyPathProperty(property: JsonObj) {
+        val frames = PropWrite.keyframesOf(property) ?: return
+        if (frames.size < 3) return
+        if (frames.indices.dropLast(1).any { KeyframeOps.easing(property, it)?.isLinear != true }) return
+
+        val times = frames.map { it.double("t") ?: return }
+        if (times.zipWithNext().any { (a, b) -> b <= a }) return
+        val coordinates = frames.map { pathCoordinates(it) ?: return }
+        val coordinateCount = coordinates.first().size
+        if (coordinateCount == 0 || coordinateCount % 2 != 0 || coordinates.any { it.size != coordinateCount }) return
+
+        val keep = BooleanArray(frames.size)
+        keep[0] = true
+        keep[frames.lastIndex] = true
+
+        fun reduce(first: Int, last: Int) {
+            if (last - first < 2) return
+            val span = times[last] - times[first]
+            if (span <= 0.0) return
+            var worstIndex = -1
+            var worstError = PATH_TOLERANCE_PX
+            for (index in first + 1 until last) {
+                val fraction = ((times[index] - times[first]) / span).coerceIn(0.0, 1.0)
+                val a = coordinates[first]
+                val b = coordinates[last]
+                val actual = coordinates[index]
+                var error = 0.0
+                var offset = 0
+                while (offset < coordinateCount) {
+                    val dx = actual[offset] - (a[offset] + (b[offset] - a[offset]) * fraction)
+                    val dy = actual[offset + 1] - (a[offset + 1] + (b[offset + 1] - a[offset + 1]) * fraction)
+                    error = maxOf(error, hypot(dx, dy))
+                    if (error > worstError) break
+                    offset += 2
+                }
+                if (error > worstError) {
+                    worstError = error
+                    worstIndex = index
+                }
+            }
+            if (worstIndex >= 0) {
+                keep[worstIndex] = true
+                reduce(first, worstIndex)
+                reduce(worstIndex, last)
+            }
+        }
+
+        reduce(0, frames.lastIndex)
+        if (keep.count { it } == frames.size) return
+
+        val original = frames.toList()
+        val retained = frames.indices.filter { keep[it] }
+        frames.clear()
+        retained.forEachIndexed { position, originalIndex ->
+            val frame = original[originalIndex]
+            val next = retained.getOrNull(position + 1)?.let { original[it]["s"] }
+            if (next == null) frame.remove("e") else frame["e"] = next.deepCopy()
+            frames += frame
+        }
+        PropWrite.normalize(frames)
+    }
+
+    private fun pathCoordinates(frame: JsonObj): DoubleArray? {
+        val path = (frame["s"] as? JsonArr)?.items?.firstOrNull() as? JsonObj ?: return null
+        if (path.bool("c") == null) return null
+        val values = ArrayList<Double>()
+        for (name in listOf("v", "i", "o")) {
+            val pairs = path.arr(name) ?: return null
+            for (pairValue in pairs.items) {
+                val pair = pairValue as? JsonArr ?: return null
+                if (pair.items.size < 2) return null
+                val x = (pair.items[0] as? JsonNum)?.value?.toDouble() ?: return null
+                val y = (pair.items[1] as? JsonNum)?.value?.toDouble() ?: return null
+                if (!x.isFinite() || !y.isFinite()) return null
+                values += x
+                values += y
+            }
+        }
+        return values.toDoubleArray()
+    }
+
+    /** App-only XML snapshots can be large and are not part of the Lottie/TGS interchange format. */
+    private fun stripPrivateXmlMetadata(value: JsonValue) {
+        when (value) {
+            is JsonObj -> {
+                value.fields.keys.filter { it.startsWith("_am") }.forEach(value::remove)
+                value.fields.values.toList().forEach(::stripPrivateXmlMetadata)
+            }
+            is JsonArr -> value.items.forEach(::stripPrivateXmlMetadata)
+            else -> Unit
+        }
     }
 
     private fun isStatic(star: JsonObj) = STAR_PROPS.none { k -> star.obj(k)?.let { PropWrite.isAnimated(it) } == true }
