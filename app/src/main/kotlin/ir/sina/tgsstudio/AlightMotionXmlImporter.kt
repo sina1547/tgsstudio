@@ -510,7 +510,7 @@ internal object AlightMotionXmlImporter {
                     track[index].second.getAttribute("e") == referenceTrack[index].second.getAttribute("e")
             }
         }
-        val easingPattern = Regex("""cubicBezier\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)""")
+        val easingPattern = Regex("""cubicBezier\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)""")
         fun addSharedEasing(frame: JsonObj, time: Double) {
             if (!sharedEasing) return
             val index = referenceTrack!!.indexOfFirst { kotlin.math.abs(it.first - time) < 1e-8 }
