@@ -2,6 +2,9 @@ package ir.sina.tgsstudio.editor
 
 import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.document.ShapeRef
+import ir.sina.tgsstudio.document.json.JsonArr
+import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonValue
 import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.renderer.SceneBuilder
 import kotlin.test.*
@@ -40,5 +43,41 @@ class TgsPrepareTest {
         assertEquals(1, TgsPrepare.repaired(bad).second.keyframeListsRepaired)
         val s = EditorSession(Creator.blankDocument("t")); s.addRect(256.0, 256.0, 50.0, 50.0)
         assertFalse(TgsPrepare.repaired(s.doc).second.any)
+    }
+
+    @Test fun telegramExportDropsPrivateXmlSnapshotsWithoutMutatingTheProject() {
+        val doc = Creator.blankDocument("metadata")
+        val layer = doc.root.arr("layers")!!.items.first() as JsonObj
+        layer.putString("_amXml", "<shape>".repeat(1000))
+        layer.putString("_amSnapshot", "{\"cached\":true}")
+        doc.root.putString("_amXmlRootAttrs", "cached root metadata")
+        val original = doc.root.deepCopy()
+
+        val (clean, _) = TgsPrepare.telegramExport(doc)
+        val cleanLayer = clean.root.arr("layers")!!.items.first() as JsonObj
+
+        assertEquals(original, doc.root, "TGS preparation must not mutate the editable project")
+        assertNull(cleanLayer["_amXml"])
+        assertNull(cleanLayer["_amSnapshot"])
+        assertNull(clean.root["_amXmlRootAttrs"])
+    }
+
+    @Test fun telegramExportRemovesRedundantLinearPathMorphSamples() {
+        val path = """{"ty":"sh","nm":"Path","ks":{"a":1,"k":[
+            {"t":0,"s":[{"c":false,"v":[[0,0],[10,0]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}]},
+            {"t":30,"s":[{"c":false,"v":[[5,0],[15,0]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}]},
+            {"t":60,"s":[{"c":false,"v":[[10,0],[20,0]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}]}
+        ]}}"""
+        val doc = docOf("[${layerJson(1, "L", ks(), groupJson(path, fillJson, trJson))}]")
+        val (clean, _) = TgsPrepare.telegramExport(doc)
+
+        fun findPath(value: JsonValue): JsonObj? = when (value) {
+            is JsonObj -> if (value.string("ty") == "sh") value else value.fields.values.firstNotNullOfOrNull(::findPath)
+            is JsonArr -> value.items.firstNotNullOfOrNull(::findPath)
+            else -> null
+        }
+        val property = findPath(clean.root)?.obj("ks") ?: error("Path shape missing")
+        assertEquals(2, PropWrite.keyframesOf(property)?.size)
+        assertEquals(3, findPath(doc.root)?.obj("ks")?.let(PropWrite::keyframesOf)?.size, "the open project must keep every original keyframe")
     }
 }
