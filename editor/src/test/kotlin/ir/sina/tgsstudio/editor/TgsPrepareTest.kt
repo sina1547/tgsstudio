@@ -47,6 +47,7 @@ class TgsPrepareTest {
 
     @Test fun telegramExportDropsPrivateXmlSnapshotsWithoutMutatingTheProject() {
         val doc = Creator.blankDocument("metadata")
+        EditorSession(doc).addRect(256.0, 256.0, 80.0, 80.0)
         val layer = doc.root.arr("layers")!!.items.first() as JsonObj
         layer.putString("_amXml", "<shape>".repeat(1000))
         layer.putString("_amSnapshot", "{\"cached\":true}")
