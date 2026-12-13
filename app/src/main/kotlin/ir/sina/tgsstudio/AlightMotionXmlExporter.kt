@@ -36,7 +36,7 @@ internal object AlightMotionXmlExporter {
         val ip = layer.double("ip") ?: 0.0
         val op = layer.double("op") ?: fps * 3.0
         val blendAttribute = blendName(layer.int("sinaBlend") ?: layer.int("bm") ?: 0)?.let { " blending=\"" + it + "\"" }.orEmpty()
-        val parentAttribute = layer.int("parent")?.let { " parent=\"" + it + "\"" }.orEmpty()
+        val parentAttribute = layer.int("parent")?.let { " parent=\"" + it + "\" lottieParentTransform=\"true\"" }.orEmpty()
         val hiddenAttribute = if (layer.bool("hd") == true) " hidden=\"true\"" else ""
         val common = "id=\"" + id + "\" label=\"" + esc(name) + "\" startTime=\"" +
             integerValue(ip * 1000.0 / fps.coerceAtLeast(1.0)) + "\" endTime=\"" +
