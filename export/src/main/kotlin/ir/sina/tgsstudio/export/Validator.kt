@@ -27,11 +27,11 @@ object Validator {
 
     /**
      * Checks [source] against Telegram's published sticker rules plus the keyframe structure rlottie needs.
-     * With [asExported] (the default) the document is first repaired exactly as [Exporter] would, so the result
-     * describes the file that will actually be written; pass false to inspect a document as it is.
+     * With [asExported] (the default) the document is prepared exactly as [Exporter] writes it.
+     * Pass [encodedSize] when the caller already has the final compressed bytes to avoid compressing twice.
      */
-    fun validate(source: LottieDocument, asExported: Boolean = true): List<Issue> {
-        val doc = if (asExported) TgsPrepare.repaired(source).first else source
+    fun validate(source: LottieDocument, asExported: Boolean = true, encodedSize: Int? = null): List<Issue> {
+        val doc = if (asExported) TgsPrepare.telegramExport(source).first else source
         val out = ArrayList<Issue>()
         fun error(code: String, detail: String = "") { out += Issue(Severity.ERROR, code, detail) }
         fun warn(code: String, detail: String = "") { out += Issue(Severity.WARNING, code, detail) }
@@ -67,8 +67,8 @@ object Validator {
         for (f in scene.build(doc.inPoint).unsupported) if (f !in OFFICIAL_RENDERER_NAMES) warn("unsupported", f)
         // Track mattes, merge paths and gradient strokes are preserved in TGS output; do not emit false rejection warnings.
 
-        // compressed size last (it is the slowest check)
-        val bytes = TgsCodec.writeTgs(doc).size
+        // compressed size last (it is the slowest check); reuse the final size when already encoded.
+        val bytes = encodedSize ?: TgsCodec.writeTgs(doc).size
         if (bytes > MAX_BYTES) error("file_size", "%.1f KB".format(java.util.Locale.ROOT, bytes / 1024.0))
         return out.sortedBy { it.severity }
     }
