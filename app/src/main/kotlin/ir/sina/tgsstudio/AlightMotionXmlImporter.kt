@@ -492,23 +492,52 @@ internal object AlightMotionXmlImporter {
                 .orEmpty()
 
         val knotProperties = knots.flatMap { knot -> listOf("p", "in", "out").mapNotNull { name -> knot.child(name) } }
+        fun keyframes(property: Element): List<Pair<Double, Element>> =
+            property.elements().filter { it.localTag() == "kf" }
+                .mapNotNull { frame ->
+                    frame.getAttribute("t").toDoubleOrNull()?.takeIf(Double::isFinite)?.let { it to frame }
+                }.sortedBy { it.first }
+
+        // Every knot coordinate exported from a Lottie path carries the same segment easing.
+        // When all animated p/in/out tracks share that timeline, Lottie can represent the
+        // exact cubic easing on the path keyframe itself; sampling it 7 extra times per
+        // segment only bloats TGS and needlessly increases export memory.
+        val animatedTracks = knotProperties.map(::keyframes).filter { it.size > 1 }
+        val referenceTrack = animatedTracks.firstOrNull()
+        val sharedEasing = referenceTrack != null && animatedTracks.all { track ->
+            track.size == referenceTrack.size && track.indices.all { index ->
+                kotlin.math.abs(track[index].first - referenceTrack[index].first) < 1e-8 &&
+                    track[index].second.getAttribute("e") == referenceTrack[index].second.getAttribute("e")
+            }
+        }
+        val easingPattern = Regex("""cubicBezier\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)""")
+        fun addSharedEasing(frame: JsonObj, time: Double) {
+            if (!sharedEasing) return
+            val index = referenceTrack!!.indexOfFirst { kotlin.math.abs(it.first - time) < 1e-8 }
+            if (index < 0) return
+            val values = easingPattern.find(referenceTrack[index].second.getAttribute("e"))
+                ?.groupValues?.drop(1)?.mapNotNull { it.toDoubleOrNull() }
+                ?.takeIf { it.size == 4 && it.all(Double::isFinite) } ?: return
+            frame["o"] = obj("x" to arr(values[0]), "y" to arr(values[1]))
+            frame["i"] = obj("x" to arr(values[2]), "y" to arr(values[3]))
+        }
+
         val times = knotProperties.flatMap(::propertyTimes).toMutableSet().apply {
             // Evaluate the full local window, even when endpoint keys are omitted.
             add(0.0)
             add(1.0)
-            // Path morphing has no native cubic-easing channel in Lottie's shape
-            // keyframes. Subsample eased AM intervals so the resulting path track
-            // approximates the original cubic curve instead of becoming linear.
-            knotProperties.forEach { property ->
-                val frames = property.elements().filter { it.localTag() == "kf" }
-                    .mapNotNull { frame ->
-                        frame.getAttribute("t").toDoubleOrNull()?.takeIf(Double::isFinite)?.let { it to frame }
-                    }.sortedBy { it.first }
-                frames.zipWithNext().forEach { (start, end) ->
-                    if (!start.second.getAttribute("e").contains("cubicBezier")) return@forEach
-                    val span = end.first - start.first
-                    if (span <= 0.0) return@forEach
-                    for (step in 1 until 8) add(start.first + span * step / 8.0)
+            // If individual knot coordinates use different timing curves, retain the
+            // conservative sampling path. A single Lottie path easing cannot represent
+            // independently eased vertices and tangents.
+            if (!sharedEasing) {
+                knotProperties.forEach { property ->
+                    val frames = keyframes(property)
+                    frames.zipWithNext().forEach { (start, end) ->
+                        if (!start.second.getAttribute("e").contains("cubicBezier")) return@forEach
+                        val span = end.first - start.first
+                        if (span <= 0.0) return@forEach
+                        for (step in 1 until 8) add(start.first + span * step / 8.0)
+                    }
                 }
             }
         }.sorted()
@@ -583,6 +612,7 @@ internal object AlightMotionXmlImporter {
                     "t" to num(inPoint + normalizedTime.coerceIn(0.0, 1.0) * (outPoint - inPoint)),
                     "s" to JsonArr(mutableListOf(bezierJson(path))),
                 )
+                addSharedEasing(frame, normalizedTime)
                 samples.getOrNull(index + 1)?.second?.let { next ->
                     frame["e"] = JsonArr(mutableListOf(bezierJson(next)))
                 }
