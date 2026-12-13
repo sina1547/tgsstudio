@@ -407,8 +407,12 @@ internal object AlightMotionXmlExporter {
         fun frameTime(frame: JsonObj): String =
             fmt((((frame.double("t") ?: ip) - ip) / span).coerceIn(0.0, 1.0))
         fun easing(frameIndex: Int): String {
-            val outgoing = pathFrames[frameIndex].first.obj("o") ?: return ""
-            val incoming = pathFrames.getOrNull(frameIndex + 1)?.first?.obj("i") ?: return ""
+            // Lottie stores both cubic handles on the outgoing keyframe itself.
+            // Reading the next keyframe's incoming handle mixes two separate segments
+            // and loses the final segment after the terminal keyframe is normalized.
+            val keyframe = pathFrames[frameIndex].first
+            val outgoing = keyframe.obj("o") ?: return ""
+            val incoming = keyframe.obj("i") ?: return ""
             val x1 = outgoing.double("x") ?: return ""
             val y1 = outgoing.double("y") ?: return ""
             val x2 = incoming.double("x") ?: return ""
