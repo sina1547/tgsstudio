@@ -6,6 +6,33 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AlightMotionXmlExporterTest {
+
+    @Test
+    fun marksParentedLottieLayersForAnchorAwareNativeParentTransforms() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,
+              "layers":[
+                {
+                  "ty":3,"ind":1,"nm":"Parent","ip":0,"op":60,
+                  "ks":{"a":{"a":0,"k":[50,60,0]},"p":{"a":0,"k":[200,200,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                },
+                {
+                  "ty":4,"ind":2,"parent":1,"nm":"Child","ip":0,"op":60,
+                  "ks":{"a":{"a":0,"k":[5,7,0]},"p":{"a":0,"k":[80,90,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                  "shapes":[{"ty":"gr","it":[
+                    {"ty":"sh","ks":{"a":0,"k":{"i":[],"o":[],"v":[[-10,-10],[10,-10],[10,10],[-10,10]],"c":true}}},
+                    {"ty":"fl","c":{"a":0,"k":[1,0,0,1]}},
+                    {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                  ]}]
+                }
+              ]
+            }
+        """.trimIndent()
+        val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
+        assertTrue("Parented TGS layers must opt into Lottie anchor semantics", xml.contains("parent=\"1\" lottieParentTransform=\"true\""))
+    }
+
     @Test
     fun exportsLottieRectangleEllipseAndRoundedRectangleAsRenderableNativeShapes() {
         val json = """
