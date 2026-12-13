@@ -47,11 +47,13 @@ class TgsPrepareTest {
 
     @Test fun telegramExportCompactsImportedFloatingPointPrecisionWithoutChangingTheProject() {
         val doc = Creator.blankDocument("precision")
+        doc.root.putDouble("precisionProbe", 1.234567)
         doc.root.putDouble("fr", 60.123456)
         val (clean, _) = TgsPrepare.telegramExport(doc)
 
-        assertEquals(60.123, clean.root.double("fr")!!, 0.000001)
-        assertEquals(60.123456, doc.root.double("fr")!!, 0.000001)
+        assertEquals(1.235, clean.root.double("precisionProbe")!!, 0.000001)
+        assertEquals(1.234567, doc.root.double("precisionProbe")!!, 0.000001)
+        assertEquals("Frame rate must not be rounded into a Telegram-compliant value", 60.123456, clean.root.double("fr")!!, 0.000001)
     }
 
     @Test fun telegramExportDropsPrivateXmlSnapshotsWithoutMutatingTheProject() {
