@@ -2,7 +2,9 @@ package ir.sina.tgsstudio
 
 import ir.sina.tgsstudio.document.DocIndex
 import ir.sina.tgsstudio.document.LayerRef
+import ir.sina.tgsstudio.document.json.JsonArr
 import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonValue
 import ir.sina.tgsstudio.editor.AnimatedProps
 import ir.sina.tgsstudio.editor.LayerTarget
 import ir.sina.tgsstudio.document.json.JsonWriter
@@ -152,6 +154,17 @@ class AlightMotionXmlImporterTest {
             </scene>
         """.trimIndent().toByteArray()
         val imported = AlightMotionXmlImporter.parse(xml, "knot easing")
+        fun findPath(value: JsonValue): JsonObj? = when (value) {
+            is JsonObj -> if (value.string("ty") == "sh") value else value.fields.values.firstNotNullOfOrNull(::findPath)
+            is JsonArr -> value.items.firstNotNullOfOrNull(::findPath)
+            else -> null
+        }
+        val pathProperty = findPath(imported.document.root)?.obj("ks") ?: error("Imported contour path missing")
+        val pathFrames = pathProperty.arr("k")!!
+        assertEquals("Shared cubic easing must stay on the original path keyframes, not expand to 8 samples per segment", 2, pathFrames.items.size)
+        assertNotNull((pathFrames.items.first() as JsonObj).obj("o"))
+        assertNotNull((pathFrames.items.first() as JsonObj).obj("i"))
+
         val layer = SceneBuilder(imported.document).build(15.0).layers.single()
         val firstX = layer.items.flatMap { it.contours }.first().segments.first().x0
         // cubic-bezier(0.42, 0, 1, 1) at x=.5 evaluates to about .315, not .5.
