@@ -45,6 +45,15 @@ class TgsPrepareTest {
         assertFalse(TgsPrepare.repaired(s.doc).second.any)
     }
 
+    @Test fun telegramExportCompactsImportedFloatingPointPrecisionWithoutChangingTheProject() {
+        val doc = Creator.blankDocument("precision")
+        doc.root.putDouble("fr", 60.123456)
+        val (clean, _) = TgsPrepare.telegramExport(doc)
+
+        assertEquals(60.123, clean.root.double("fr")!!, 0.000001)
+        assertEquals(60.123456, doc.root.double("fr")!!, 0.000001)
+    }
+
     @Test fun telegramExportDropsPrivateXmlSnapshotsWithoutMutatingTheProject() {
         val doc = Creator.blankDocument("metadata")
         EditorSession(doc).addRect(256.0, 256.0, 80.0, 80.0)
