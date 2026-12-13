@@ -48,6 +48,7 @@ object TgsPrepare {
 
     private val STAR_PROPS = listOf("p", "pt", "or", "ir", "r", "os", "is")
     private const val PATH_TOLERANCE_PX = 0.25
+    private val EXACT_NUMERIC_KEYS = setOf("fr", "ip", "op", "w", "h", "t", "st", "sr")
 
     /** Only stars that are fully static and have no rounding are converted; the rest stay and are reported by the validator. */
     private fun convertStaticStars(v: JsonValue, frame: Double): Int {
@@ -179,7 +180,7 @@ object TgsPrepare {
     private fun compactFloatingPointPrecision(value: JsonValue) {
         when (value) {
             is JsonObj -> value.fields.entries.toList().forEach { (key, child) ->
-                if (child is JsonNum && (child.value is Double || child.value is Float)) value[key] = jn(child.value.toDouble())
+                if (key !in EXACT_NUMERIC_KEYS && child is JsonNum && (child.value is Double || child.value is Float)) value[key] = jn(child.value.toDouble())
                 else compactFloatingPointPrecision(child)
             }
             is JsonArr -> value.items.indices.forEach { index ->
