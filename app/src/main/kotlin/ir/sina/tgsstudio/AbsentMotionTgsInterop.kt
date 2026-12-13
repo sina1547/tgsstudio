@@ -76,14 +76,15 @@ object AbsentMotionTgsInterop {
         require(converted.skippedLayers == 0 && converted.skippedEffects == 0 && converted.skippedMedia == 0) {
             "TGS export would omit unsupported content (layers: ${converted.skippedLayers}, effects: ${converted.skippedEffects}, media: ${converted.skippedMedia})."
         }
-        val (prepared, _) = TgsPrepare.repaired(converted.document)
-        val issues = Validator.validate(prepared, asExported = false)
+        val (prepared, _) = TgsPrepare.telegramExport(converted.document)
+        // Encode once, then validate the exact bytes that will be returned to the host app.
+        val tgs = TgsCodec.writeTgs(prepared)
+        val issues = Validator.validate(prepared, asExported = false, encodedSize = tgs.size)
         val errors = issues.filter { it.severity == Severity.ERROR }
         require(errors.isEmpty()) {
             "This project does not meet Telegram TGS requirements: " +
                 errors.joinToString { issue -> issue.code + issue.detail.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty() }
         }
-        val tgs = TgsCodec.writeTgs(prepared)
         require(tgs.isNotEmpty() && tgs.size <= MAX_TGS_BYTES) { "Generated TGS exceeds the 64 MB export limit." }
         return ExportResult(
             tgsBytes = tgs,
