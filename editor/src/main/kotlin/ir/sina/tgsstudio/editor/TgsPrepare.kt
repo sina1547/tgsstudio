@@ -89,7 +89,10 @@ object TgsPrepare {
 
         val times = frames.map { it.double("t") ?: return }
         if (times.zipWithNext().any { (a, b) -> b <= a }) return
-        val coordinates = frames.map { pathCoordinates(it) ?: return }
+        val pathShapes = frames.map { pathShape(it) ?: return }
+        val closed = pathShapes.first().bool("c")
+        if (pathShapes.any { it.bool("c") != closed }) return
+        val coordinates = pathShapes.map { pathCoordinates(it) ?: return }
         val coordinateCount = coordinates.first().size
         if (coordinateCount == 0 || coordinateCount % 2 != 0 || coordinates.any { it.size != coordinateCount }) return
 
@@ -144,8 +147,10 @@ object TgsPrepare {
         PropWrite.normalize(frames)
     }
 
-    private fun pathCoordinates(frame: JsonObj): DoubleArray? {
-        val path = (frame["s"] as? JsonArr)?.items?.firstOrNull() as? JsonObj ?: return null
+    private fun pathShape(frame: JsonObj): JsonObj? =
+        (frame["s"] as? JsonArr)?.items?.firstOrNull() as? JsonObj
+
+    private fun pathCoordinates(path: JsonObj): DoubleArray? {
         if (path.bool("c") == null) return null
         val values = ArrayList<Double>()
         for (name in listOf("v", "i", "o")) {
@@ -167,7 +172,7 @@ object TgsPrepare {
     private fun stripPrivateXmlMetadata(value: JsonValue) {
         when (value) {
             is JsonObj -> {
-                value.fields.keys.filter { it.startsWith("_am") }.forEach(value::remove)
+                value.fields.keys.filter { it.startsWith("_am") }.forEach { key -> value.remove(key) }
                 value.fields.values.toList().forEach(::stripPrivateXmlMetadata)
             }
             is JsonArr -> value.items.forEach(::stripPrivateXmlMetadata)
