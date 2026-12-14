@@ -113,6 +113,7 @@ class AlightMotionXmlExporterTest {
         val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
 
         assertTrue("A multi-group Lottie shape layer must become a nested native scene", xml.contains("<embedScene"))
+        assertTrue("Nested group origins must be centered before applying local Lottie transforms", xml.contains("location value=\"256.000000,256.000000,0\""))
         assertEquals("Each Lottie fill and stroke gradient must be retained", 3, Regex("<gradient ").findAll(xml).count())
         assertEquals("Each independent style must become its own editable shape", 3, Regex("<shape ").findAll(xml).count())
         assertTrue("The first three-stop gradient must remain intact", xml.contains("0.500000:#FF00FF00"))
