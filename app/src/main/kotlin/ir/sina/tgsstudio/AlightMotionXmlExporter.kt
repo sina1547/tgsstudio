@@ -114,7 +114,7 @@ internal object AlightMotionXmlExporter {
                 style.string("ty") in setOf("gf", "gs") &&
                     (style.obj("s")?.int("a") == 1 || style.obj("e")?.int("a") == 1)
             }
-            if (directStyles > 1 || children.any { it.string("ty") in setOf("tm", "gs") } ||
+            if (directStyles > 1 || children.any { it.string("ty") in setOf("gf", "gs", "tm") } ||
                 children.any { it.string("ty") == "gr" } || animatedGradientPoints ||
                 children.firstOrNull { it.string("ty") == "tr" }?.let(::hasAnimatedGroupTransform) == true
             ) complex = true
