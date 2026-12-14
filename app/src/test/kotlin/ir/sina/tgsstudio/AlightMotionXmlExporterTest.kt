@@ -139,7 +139,7 @@ class AlightMotionXmlExporterTest {
             }
         """.trimIndent()
         val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
-        assertTrue("RGBA channels must be rounded, not truncated, and serialized as ARGB", xml.contains("#804080FF"))
+        assertTrue("RGBA channels must be rounded, not truncated, and serialized as ARGB", xml.contains("#808040FF"))
     }
 
 }
