@@ -491,6 +491,7 @@ internal object AlightMotionXmlExporter {
 
     /** Resolve the base transform for each nested shape group. */
     private fun gradientPointXml(tag: String, property: JsonObj?, bounds: ShapeBounds?, ip: Double, op: Double): String {
+        if (bounds == null) return ""
         val frames = property?.get("k") as? JsonArr ?: return ""
         if (frames.items.firstOrNull() !is JsonObj || !(frames.items.first() as JsonObj).has("t")) return ""
         val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
