@@ -2,6 +2,7 @@ package ir.sina.tgsstudio
 
 import ir.sina.tgsstudio.parser.TgsCodec
 import ir.sina.tgsstudio.renderer.SceneBuilder
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -83,4 +84,36 @@ class AlightMotionXmlExporterTest {
             assertTrue("$name must have renderable contour geometry", layer.items.any { item -> item.contours.isNotEmpty() })
         }
     }
+
+    @Test
+    fun keepsIndependentGradientFillsInsideNestedShapeGroups() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,"nm":"Nested gradient groups",
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Multi gradient layer","ip":0,"op":60,
+                "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                "shapes":[
+                  {"ty":"gr","nm":"Warm group","it":[
+                    {"ty":"sh","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"v":[[-20,-20],[20,-20],[0,20]],"c":true}}},
+                    {"ty":"gf","g":{"p":3,"k":{"a":0,"k":[0,1,0,0,0.5,0,1,0,1,0,0,1]}},"s":{"a":0,"k":[-20,-20]},"e":{"a":0,"k":[20,20]},"t":1},
+                    {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                  ]},
+                  {"ty":"gr","nm":"Cool group","it":[
+                    {"ty":"sh","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"v":[[-10,-10],[10,-10],[0,10]],"c":true}}},
+                    {"ty":"gf","g":{"p":2,"k":{"a":0,"k":[0,0,0,1,1,1,0,1]}},"s":{"a":0,"k":[-10,0]},"e":{"a":0,"k":[10,0]},"t":1},
+                    {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                  ]}
+                ]
+              }]
+            }
+        """.trimIndent()
+        val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
+
+        assertTrue("A multi-group Lottie shape layer must become a nested native scene", xml.contains("<embedScene"))
+        assertEquals("Each Lottie group must retain its own gradient", 2, Regex("<gradient ").findAll(xml).count())
+        assertEquals("Each gradient group must become its own editable shape", 2, Regex("<shape ").findAll(xml).count())
+        assertTrue("The first three-stop gradient must remain intact", xml.contains("0.500000:#FF00FF00"))
+    }
+
 }
