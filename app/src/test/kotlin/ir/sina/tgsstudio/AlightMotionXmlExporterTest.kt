@@ -117,7 +117,7 @@ class AlightMotionXmlExporterTest {
         assertEquals("Each independent style must become its own editable shape", 3, Regex("<shape ").findAll(xml).count())
         assertTrue("The first three-stop gradient must remain intact", xml.contains("0.500000:#FF00FF00"))
         assertTrue("Animated gradient endpoints must retain their keyframes", xml.contains("<start><kf") && xml.contains("</start>"))
-        assertTrue("Gradient strokes must retain their gradient paint", xml.contains("<path-stroke") && xml.contains("<path-stroke") && xml.contains("<gradient"))
+        assertTrue("Gradient strokes must retain their gradient paint", xml.contains("<path-stroke") && xml.contains("<gradient"))
         assertTrue("Animated trim paths must be exported", xml.contains("<trimPath mode=\"1\">"))
     }
 
