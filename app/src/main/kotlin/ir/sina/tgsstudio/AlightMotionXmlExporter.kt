@@ -110,8 +110,12 @@ internal object AlightMotionXmlExporter {
             val children = item.arr("it")?.items?.filterIsInstance<JsonObj>().orEmpty()
             val directStyles = children.count { it.string("ty") in setOf("fl", "gf", "st", "gs") }
             styles += directStyles
+            val animatedGradientPoints = children.any { style ->
+                style.string("ty") in setOf("gf", "gs") &&
+                    (style.obj("s")?.int("a") == 1 || style.obj("e")?.int("a") == 1)
+            }
             if (directStyles > 1 || children.any { it.string("ty") in setOf("tm", "gs") } ||
-                children.any { it.string("ty") == "gr" } ||
+                children.any { it.string("ty") == "gr" } || animatedGradientPoints ||
                 children.firstOrNull { it.string("ty") == "tr" }?.let(::hasAnimatedGroupTransform) == true
             ) complex = true
             children.filter { it.string("ty") == "gr" }.forEach(::visit)
