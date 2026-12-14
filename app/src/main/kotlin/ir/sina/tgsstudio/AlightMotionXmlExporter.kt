@@ -164,8 +164,9 @@ internal object AlightMotionXmlExporter {
         val groupId = ids.next()
         val groupName = group.string("nm") ?: "Group " + groupId
         val common = "id=\"" + groupId + "\" label=\"" + esc(groupName) + "\" startTime=\"0\" endTime=\"" + durationMs + "\""
-        val groupTransform = transform?.let { transformXml(it, ip, op) }
-            ?: "<transform><location value=\"0,0,0\"/></transform>"
+        val center = width / 2.0 to height / 2.0
+        val groupTransform = transform?.let { transformXml(it, ip, op, center) }
+            ?: "<transform><location value=\"" + fmt(center.first) + "," + fmt(center.second) + ",0\"/></transform>"
         val nestedIds = ShapeLayerIds()
         val nested = nestedGroups.asReversed().joinToString("") {
             shapeGroupXml(it, fps, ip, op, width, height, durationMs, nestedIds)
@@ -347,11 +348,16 @@ internal object AlightMotionXmlExporter {
         else -> null
     }
 
-    private fun transformXml(ks: JsonObj?, ip: Double, op: Double): String {
+    private fun transformXml(
+        ks: JsonObj?,
+        ip: Double,
+        op: Double,
+        locationOffset: Pair<Double, Double>? = null,
+    ): String {
         if (ks == null) return "<transform><location value=\"0,0,0\"/></transform>"
         val out = StringBuilder("<transform>")
         out.append(propXml("pivot", ks.obj("a"), ip, op))
-        out.append(propXml("location", ks.obj("p"), ip, op))
+        out.append(propXml("location", ks.obj("p"), ip, op, offset = locationOffset))
         out.append(propXml("scale", ks.obj("s"), ip, op, 0.01))
         out.append(propXml("rotation", ks.obj("r"), ip, op))
         out.append(propXml("opacity", ks.obj("o"), ip, op, 0.01))
@@ -359,19 +365,38 @@ internal object AlightMotionXmlExporter {
         return out.toString()
     }
 
-    private fun propXml(tag: String, prop: JsonObj?, ip: Double, op: Double, factor: Double = 1.0): String {
+    private fun propXml(
+        tag: String,
+        prop: JsonObj?,
+        ip: Double,
+        op: Double,
+        factor: Double = 1.0,
+        offset: Pair<Double, Double>? = null,
+    ): String {
         if (prop == null) return ""
+        fun encode(value: JsonValue?): String {
+            if (offset == null) return valueString(value, factor)
+            val values = when (value) {
+                is JsonArr -> value.toDoubles()
+                else -> emptyList()
+            }
+            if (values.size < 2) return valueString(value, factor)
+            val adjusted = values.toMutableList()
+            adjusted[0] += offset.first
+            adjusted[1] += offset.second
+            return adjusted.joinToString(",") { fmt(it * factor) }
+        }
         val value = prop["k"]
         val frames = value as? JsonArr
         if (frames != null && frames.items.firstOrNull() is JsonObj && (frames.items.first() as JsonObj).has("t")) {
             val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
             val body = frames.items.filterIsInstance<JsonObj>().joinToString("") { frame ->
                 val t = ((frame.double("t") ?: ip) - ip) / span
-                "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" + esc(valueString(frame["s"], factor)) + "\"/>"
+                "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" + esc(encode(frame["s"])) + "\"/>"
             }
             return "<" + tag + ">" + body + "</" + tag + ">"
         }
-        return "<" + tag + " value=\"" + esc(valueString(value, factor)) + "\"/>"
+        return "<" + tag + " value=\"" + esc(encode(value)) + "\"/>"
     }
 
     private fun shapeStyle(items: List<JsonObj>): String? {
