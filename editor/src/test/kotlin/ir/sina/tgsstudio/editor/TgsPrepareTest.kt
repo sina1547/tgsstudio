@@ -53,7 +53,7 @@ class TgsPrepareTest {
 
         assertEquals(1.235, clean.root.double("precisionProbe")!!, 0.000001)
         assertEquals(1.234567, doc.root.double("precisionProbe")!!, 0.000001)
-        assertEquals(60.123456, clean.root.double("fr")!!, "Frame rate must not be rounded into a Telegram-compliant value", 0.000001)
+        assertEquals(60.123456, clean.root.double("fr")!!, 0.000001, "Frame rate must not be rounded into a Telegram-compliant value")
     }
 
     @Test fun telegramExportDropsPrivateXmlSnapshotsWithoutMutatingTheProject() {
