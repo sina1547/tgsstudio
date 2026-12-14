@@ -214,13 +214,13 @@ internal object AlightMotionXmlExporter {
         }
         val styleXml = when (type) {
             "fl" -> "<fillColor value=\"" + colorHex(style.obj("c")?.get("k")) + "\"/>"
-            "gf" -> gradientXml(style, bounds)
+            "gf" -> gradientXml(style, bounds, ip, op)
             "st" -> "<path-stroke direction=\"centered\" join=\"" + lineJoin(style.int("lj")) +
                 "\" cap=\"" + lineCap(style.int("lc")) + "\"><color value=\"" +
                 colorHex(style.obj("c")?.get("k")) + "\"/><size value=\"" +
                 esc(valueString(style.obj("w")?.get("k"))) + "\"/></path-stroke>"
             "gs" -> {
-                val gradient = gradientXml(style, bounds)
+                val gradient = gradientXml(style, bounds, ip, op)
                 val first = Regex("startColor=\"([^\"]+)\"").find(gradient)?.groupValues?.getOrNull(1) ?: "#FFFFFFFF"
                 "<path-stroke direction=\"centered\" join=\"" + lineJoin(style.int("lj")) +
                     "\" cap=\"" + lineCap(style.int("lc")) + "\"><color value=\"" + first +
@@ -423,7 +423,7 @@ internal object AlightMotionXmlExporter {
     }
 
     /** Convert Lottie's RGB and optional alpha stop arrays into the native editable stop list. */
-    private fun gradientXml(item: JsonObj, bounds: ShapeBounds? = null): String {
+    private fun gradientXml(item: JsonObj, bounds: ShapeBounds? = null, ip: Double = 0.0, op: Double = 1.0): String {
         val gradient = item.obj("g")
         val encoded = gradient?.obj("k")?.get("k")
         val sample = if (encoded is JsonArr && encoded.items.firstOrNull() is JsonObj)
@@ -469,9 +469,11 @@ internal object AlightMotionXmlExporter {
         val type = if ((item.int("t") ?: 1) == 2) "radial" else "linear"
         val start = gradientPoint(item.obj("s"), bounds, listOf(0.0, 0.0))
         val end = gradientPoint(item.obj("e"), bounds, listOf(1.0, 0.0))
+        val animatedPoints = gradientPointXml("start", item.obj("s"), bounds, ip, op) +
+            gradientPointXml("end", item.obj("e"), bounds, ip, op)
         return "<gradient type=\"" + type + "\" startColor=\"" + first + "\" endColor=\"" + last +
             "\" stops=\"" + esc(stopsAttribute) + "\" start=\"" + fmt(start.first) + "," + fmt(start.second) +
-            "\" end=\"" + fmt(end.first) + "," + fmt(end.second) + "\"/>"
+            "\" end=\"" + fmt(end.first) + "," + fmt(end.second) + "\">" + animatedPoints + "</gradient>"
     }
 
     private data class ShapeMatrix(
@@ -488,6 +490,27 @@ internal object AlightMotionXmlExporter {
     }
 
     /** Resolve the base transform for each nested shape group. */
+    private fun gradientPointXml(tag: String, property: JsonObj?, bounds: ShapeBounds?, ip: Double, op: Double): String {
+        val frames = property?.get("k") as? JsonArr ?: return ""
+        if (frames.items.firstOrNull() !is JsonObj || !(frames.items.first() as JsonObj).has("t")) return ""
+        val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
+        val body = frames.items.filterIsInstance<JsonObj>().joinToString("") { frame ->
+            val raw = frame["s"]
+            val values = when (raw) {
+                is JsonArr -> raw.toDoubles()
+                is JsonObj -> raw.arr("k")?.toDoubles().orEmpty()
+                else -> emptyList()
+            }
+            val x = values.getOrElse(0) { 0.0 }
+            val y = values.getOrElse(1) { 0.0 }
+            val point = if (bounds == null) x to y else
+                ((x - bounds.left) / bounds.width) to ((y - bounds.top) / bounds.height)
+            val t = (((frame.double("t") ?: ip) - ip) / span).coerceIn(0.0, 1.0)
+            "<kf t=\"" + fmt(t) + "\" v=\"" + fmt(point.first) + "," + fmt(point.second) + "\"/>"
+        }
+        return if (body.isEmpty()) "" else "<" + tag + ">" + body + "</" + tag + ">"
+    }
+
     private fun gradientPoint(property: JsonObj?, bounds: ShapeBounds?, fallback: List<Double>): Pair<Double, Double> {
         val raw = property?.get("k")
         val sample = if (raw is JsonArr && raw.items.firstOrNull() is JsonObj)
