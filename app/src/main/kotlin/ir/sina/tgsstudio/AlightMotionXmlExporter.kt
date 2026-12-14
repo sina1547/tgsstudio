@@ -3,6 +3,7 @@ package ir.sina.tgsstudio
 import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.document.json.*
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** Loss-aware Alight Motion XML export. Unchanged imported layers retain their source XML subtree. */
 internal object AlightMotionXmlExporter {
@@ -796,10 +797,10 @@ internal object AlightMotionXmlExporter {
             else -> emptyList()
         }
         if (values.size < 3) return "#FFFFFFFF"
-        val r = (values[0] * 255).toInt().coerceIn(0,255)
-        val g = (values[1] * 255).toInt().coerceIn(0,255)
-        val b = (values[2] * 255).toInt().coerceIn(0,255)
-        val a = (values.getOrElse(3) { 1.0 } * 255).toInt().coerceIn(0,255)
+        val r = (values[0] * 255).roundToInt().coerceIn(0,255)
+        val g = (values[1] * 255).roundToInt().coerceIn(0,255)
+        val b = (values[2] * 255).roundToInt().coerceIn(0,255)
+        val a = (values.getOrElse(3) { 1.0 } * 255).roundToInt().coerceIn(0,255)
         return String.format(Locale.US, "#%02X%02X%02X%02X", a, r, g, b)
     }
 
