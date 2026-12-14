@@ -121,6 +121,7 @@ internal object AlightMotionXmlExporter {
             children.filter { it.string("ty") == "gr" }.forEach(::visit)
         }
         items.forEach(::visit)
+        if (items.any { hasKind(it, "gf") || hasKind(it, "gs") || hasKind(it, "tm") }) complex = true
         return complex || groups > 1 || styles > 1
     }
 
