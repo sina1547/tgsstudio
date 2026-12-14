@@ -219,16 +219,14 @@ internal object AlightMotionXmlExporter {
             }
         }
         val styleXml = when (type) {
-            "fl" -> "<fillColor value=\"" + colorHex(style.obj("c")?.get("k")) + "\"/>"
+            "fl" -> propXml("fillColor", style.obj("c"), ip, op)
             "gf" -> gradientXml(style, bounds, ip, op)
             "st" -> "<path-stroke direction=\"centered\" join=\"" + lineJoin(style.int("lj")) +
-                "\" cap=\"" + lineCap(style.int("lc")) + "\"><color value=\"" +
-                colorHex(style.obj("c")?.get("k")) + "\"/><size value=\"" +
-                esc(valueString(style.obj("w")?.get("k"))) + "\"/></path-stroke>"
+                "\" cap=\"" + lineCap(style.int("lc")) + "\">" +
+                propXml("color", style.obj("c"), ip, op) + propXml("size", style.obj("w"), ip, op) + "</path-stroke>"
             "gs" -> "<path-stroke direction=\"centered\" join=\"" + lineJoin(style.int("lj")) +
                 "\" cap=\"" + lineCap(style.int("lc")) + "\">" +
-                gradientXml(style, bounds, ip, op) + "<size value=\"" +
-                esc(valueString(style.obj("w")?.get("k"))) + "\"/></path-stroke>"
+                gradientXml(style, bounds, ip, op) + propXml("size", style.obj("w"), ip, op) + "</path-stroke>"
             else -> ""
         }
         val opacity = propXml("opacity", style.obj("o"), ip, op, 0.01)
