@@ -122,4 +122,24 @@ class AlightMotionXmlExporterTest {
         assertTrue("Animated trim paths must be exported", xml.contains("<trimPath mode=\"1\">"))
     }
 
+    @Test
+    fun roundsLottieColorChannelsToNearestEightBitValueWithoutShiftingAlpha() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Color precision","ip":0,"op":60,
+                "ks":{"a":0,"k":{"a":[0,0],"p":[256,256],"s":[100,100],"r":0,"o":100}},
+                "shapes":[{"ty":"gr","it":[
+                  {"ty":"rc","s":{"a":0,"k":[80,80]},"p":{"a":0,"k":[0,0]},"r":{"a":0,"k":0}},
+                  {"ty":"fl","c":{"a":0,"k":[0.5,0.25,1.0,0.5]}},
+                  {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                ]}]
+              }]
+            }
+        """.trimIndent()
+        val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
+        assertTrue("RGBA channels must be rounded, not truncated, and serialized as ARGB", xml.contains("#804080FF"))
+    }
+
 }
