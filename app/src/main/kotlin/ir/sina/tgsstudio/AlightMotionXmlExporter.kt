@@ -522,7 +522,7 @@ internal object AlightMotionXmlExporter {
         }
         val x = values.getOrElse(0) { fallback[0] }
         val y = values.getOrElse(1) { fallback[1] }
-        if (bounds == null) return x to y
+        if (bounds == null) return fallback[0] to fallback[1]
         return ((x - bounds.left) / bounds.width) to ((y - bounds.top) / bounds.height)
     }
 
