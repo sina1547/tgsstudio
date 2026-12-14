@@ -805,10 +805,10 @@ internal object AlightMotionXmlExporter {
     }
 
     private fun colorHex(values: List<Double>): String {
-        val a = (values.getOrElse(3) { 1.0 } * 255).toInt().coerceIn(0,255)
-        val r = (values.getOrElse(0) { 1.0 } * 255).toInt().coerceIn(0,255)
-        val g = (values.getOrElse(1) { 1.0 } * 255).toInt().coerceIn(0,255)
-        val b = (values.getOrElse(2) { 1.0 } * 255).toInt().coerceIn(0,255)
+        val a = (values.getOrElse(3) { 1.0 } * 255).roundToInt().coerceIn(0,255)
+        val r = (values.getOrElse(0) { 1.0 } * 255).roundToInt().coerceIn(0,255)
+        val g = (values.getOrElse(1) { 1.0 } * 255).roundToInt().coerceIn(0,255)
+        val b = (values.getOrElse(2) { 1.0 } * 255).roundToInt().coerceIn(0,255)
         return String.format(Locale.US, "#%02X%02X%02X%02X", a, r, g, b)
     }
 
