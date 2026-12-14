@@ -183,7 +183,7 @@ class AlightMotionXmlExporterTest {
             }
         """.trimIndent()
         val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
-        val stops = Regex("stops=\\"([^\\"]+)\\"").find(xml)?.groupValues?.get(1)
+        val stops = Regex("stops=\\\"([^\\\"]+)\\\"").find(xml)?.groupValues?.get(1)
         assertEquals("All ten Lottie stops must survive XML conversion", 10, stops?.split(";")?.size)
         assertTrue("The intermediate stop at 4/9 must not be discarded", stops.orEmpty().contains("0.444444:"))
     }
