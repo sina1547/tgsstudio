@@ -20,14 +20,22 @@ internal object AlightMotionXmlExporter {
         if (attrs["bgcolor"].isNullOrBlank()) attrs["bgcolor"] = "#00000000"
         val header = attrs.entries.joinToString(" ") { it.key + "=\"" + esc(it.value) + "\"" }
         val assets = root.arr("assets")
+        val totalTimeMs = integerValue(document.durationSeconds * 1000.0)
         val body = root.arr("layers")?.items?.filterIsInstance<JsonObj>()?.asReversed()?.joinToString("\n") {
-            layerXml(it, document.frameRate, assets)
+            layerXml(it, document.frameRate, assets, document.width, document.height, totalTimeMs)
         }.orEmpty()
         return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<scene " + header + ">\n" + body + "\n</scene>")
             .toByteArray(Charsets.UTF_8)
     }
 
-    private fun layerXml(layer: JsonObj, fps: Double, assets: JsonArr?): String {
+    private fun layerXml(
+        layer: JsonObj,
+        fps: Double,
+        assets: JsonArr?,
+        sceneWidth: Int = 512,
+        sceneHeight: Int = 512,
+        sceneTotalTimeMs: String = "3000",
+    ): String {
         val raw = layer.string("_amXml")
         if (!raw.isNullOrBlank() && snapshot(layer) == layer.string("_amSnapshot")) return raw
         val type = layer.int("ty") ?: -1
@@ -45,12 +53,18 @@ internal object AlightMotionXmlExporter {
         return when (type) {
             4 -> {
                 val shapes = layer.arr("shapes")?.items?.filterIsInstance<JsonObj>().orEmpty()
-                val gradient = shapes.any { hasKind(it, "gf") }
-                val fill = shapes.any { hasKind(it, "fl") } || gradient
-                val fillType = if (gradient) "gradient" else if (fill) "color" else "none"
-                val style = shapeStyle(shapes)?.let { " s=\"" + it + "\"" }.orEmpty()
-                "<shape " + common + style + " fillType=\"" + fillType +
-                    "\" mediaFillMode=\"fill\">" + transform + shapes.joinToString("") { shapeXml(it, ip, op, ShapeMatrix.Identity) } + "</shape>"
+                if (requiresNestedShapeScene(shapes)) {
+                    val duration = integerValue((op - ip).coerceAtLeast(0.0) * 1000.0 / fps.coerceAtLeast(1.0))
+                    "<embedScene " + common + " fillType=\"intrinsic\">" + transform +
+                        shapeSceneXml(shapes, fps, ip, op, sceneWidth, sceneHeight, duration) + "</embedScene>"
+                } else {
+                    val gradient = shapes.any { hasKind(it, "gf") }
+                    val fill = shapes.any { hasKind(it, "fl") } || gradient
+                    val fillType = if (gradient) "gradient" else if (fill) "color" else "none"
+                    val style = shapeStyle(shapes)?.let { " s=\"" + it + "\"" }.orEmpty()
+                    "<shape " + common + style + " fillType=\"" + fillType +
+                        "\" mediaFillMode=\"fill\">" + transform + shapes.joinToString("") { shapeXml(it, ip, op, ShapeMatrix.Identity) } + "</shape>"
+                }
             }
             5 -> {
                 val style = layer.obj("t")?.obj("d")?.arr("k")?.items?.firstOrNull().let { it as? JsonObj }?.obj("s")
@@ -76,11 +90,237 @@ internal object AlightMotionXmlExporter {
         }
     }
 
+    private data class ShapeBounds(val left: Double, val top: Double, val right: Double, val bottom: Double) {
+        val width: Double get() = (right - left).coerceAtLeast(1.0e-6)
+        val height: Double get() = (bottom - top).coerceAtLeast(1.0e-6)
+    }
+
+    private class ShapeLayerIds {
+        private var value = 1
+        fun next(): Int = value++
+    }
+
+    private fun requiresNestedShapeScene(items: List<JsonObj>): Boolean {
+        var groups = 0
+        var styles = 0
+        var complex = false
+        fun visit(item: JsonObj) {
+            if (item.string("ty") != "gr") return
+            groups++
+            val children = item.arr("it")?.items?.filterIsInstance<JsonObj>().orEmpty()
+            val directStyles = children.count { it.string("ty") in setOf("fl", "gf", "st", "gs") }
+            styles += directStyles
+            if (directStyles > 1 || children.any { it.string("ty") in setOf("tm", "gs") } ||
+                children.any { it.string("ty") == "gr" } ||
+                children.firstOrNull { it.string("ty") == "tr" }?.let(::hasAnimatedGroupTransform) == true
+            ) complex = true
+            children.filter { it.string("ty") == "gr" }.forEach(::visit)
+        }
+        items.forEach(::visit)
+        return complex || groups > 1 || styles > 1
+    }
+
+    private fun hasAnimatedGroupTransform(transform: JsonObj): Boolean =
+        listOf("a", "p", "s", "r", "o").any { key -> transform.obj(key)?.int("a") == 1 }
+
+    private fun shapeSceneXml(
+        items: List<JsonObj>,
+        fps: Double,
+        ip: Double,
+        op: Double,
+        width: Int,
+        height: Int,
+        durationMs: String,
+    ): String {
+        val ids = ShapeLayerIds()
+        val layers = items.asReversed().joinToString("") { item ->
+            shapeGroupXml(item, fps, ip, op, width, height, durationMs, ids)
+        }
+        return "<scene width=\"" + width + "\" height=\"" + height + "\" fps=\"" +
+            integerValue(fps) + "\" totalTime=\"" + durationMs + "\" bgcolor=\"#00000000\">" + layers + "</scene>"
+    }
+
+    private fun shapeGroupXml(
+        group: JsonObj,
+        fps: Double,
+        ip: Double,
+        op: Double,
+        width: Int,
+        height: Int,
+        durationMs: String,
+        ids: ShapeLayerIds,
+    ): String {
+        if (group.string("ty") != "gr") return ""
+        val children = group.arr("it")?.items?.filterIsInstance<JsonObj>().orEmpty()
+        val transform = children.firstOrNull { it.string("ty") == "tr" }
+        val nestedGroups = children.filter { it.string("ty") == "gr" }
+        val geometry = children.filter { it.string("ty") in setOf("sh", "rc", "el", "sr") }
+        val styles = children.filter { it.string("ty") in setOf("fl", "gf", "st", "gs") }
+        val trim = children.firstOrNull { it.string("ty") == "tm" }
+        val groupId = ids.next()
+        val groupName = group.string("nm") ?: "Group " + groupId
+        val common = "id=\"" + groupId + "\" label=\"" + esc(groupName) + "\" startTime=\"0\" endTime=\"" + durationMs + "\""
+        val groupTransform = transform?.let { transformXml(it, ip, op) }
+            ?: "<transform><location value=\"0,0,0\"/></transform>"
+        val nestedIds = ShapeLayerIds()
+        val nested = nestedGroups.asReversed().joinToString("") {
+            shapeGroupXml(it, fps, ip, op, width, height, durationMs, nestedIds)
+        }
+        val parts = if (geometry.isNotEmpty() && styles.isNotEmpty()) {
+            styles.mapIndexed { index, style ->
+                shapeStyleLayerXml(style, geometry, trim, ip, op, width, height, durationMs, groupName, index + 1, nestedIds)
+            }.joinToString("")
+        } else ""
+        if (nested.isEmpty() && parts.isEmpty()) return ""
+        return "<embedScene " + common + " fillType=\"intrinsic\">" + groupTransform +
+            "<scene width=\"" + width + "\" height=\"" + height + "\" fps=\"" + integerValue(fps) +
+            "\" totalTime=\"" + durationMs + "\" bgcolor=\"#00000000\">" + nested + parts + "</scene></embedScene>"
+    }
+
+    private fun shapeStyleLayerXml(
+        style: JsonObj,
+        geometry: List<JsonObj>,
+        trim: JsonObj?,
+        ip: Double,
+        op: Double,
+        width: Int,
+        height: Int,
+        durationMs: String,
+        groupName: String,
+        styleIndex: Int,
+        ids: ShapeLayerIds,
+    ): String {
+        val id = ids.next()
+        val type = style.string("ty") ?: "fill"
+        val label = groupName + " " + type.uppercase(Locale.US) + " " + styleIndex
+        val blend = blendName(style.int("bm") ?: 0)?.let { " blending=\"" + it + "\"" }.orEmpty()
+        val hidden = if (style.bool("hd") == true) " hidden=\"true\"" else ""
+        val common = "id=\"" + id + "\" label=\"" + esc(label) + "\" startTime=\"0\" endTime=\"" +
+            durationMs + "\"" + blend + hidden
+        val fillType = when (type) {
+            "fl" -> "color"
+            "gf" -> "gradient"
+            else -> "none"
+        }
+        val bounds = geometryBounds(geometry)
+        val geometryXml = geometry.joinToString("") { item ->
+            when (item.string("ty")) {
+                "sh" -> pathShapeXml(item, ip, op, ShapeMatrix.Identity)
+                "rc" -> primitivePathXml(item, ShapeMatrix.Identity, "rect")
+                "el" -> primitivePathXml(item, ShapeMatrix.Identity, "ellipse")
+                "sr" -> primitivePathXml(item, ShapeMatrix.Identity, "star")
+                else -> ""
+            }
+        }
+        val styleXml = when (type) {
+            "fl" -> "<fillColor value=\"" + colorHex(style.obj("c")?.get("k")) + "\"/>"
+            "gf" -> gradientXml(style, bounds)
+            "st" -> "<path-stroke direction=\"centered\" join=\"" + lineJoin(style.int("lj")) +
+                "\" cap=\"" + lineCap(style.int("lc")) + "\"><color value=\"" +
+                colorHex(style.obj("c")?.get("k")) + "\"/><size value=\"" +
+                esc(valueString(style.obj("w")?.get("k"))) + "\"/></path-stroke>"
+            "gs" -> {
+                val gradient = gradientXml(style, bounds)
+                val first = Regex("startColor=\"([^\"]+)\"").find(gradient)?.groupValues?.getOrNull(1) ?: "#FFFFFFFF"
+                "<path-stroke direction=\"centered\" join=\"" + lineJoin(style.int("lj")) +
+                    "\" cap=\"" + lineCap(style.int("lc")) + "\"><color value=\"" + first +
+                    "\"/><size value=\"" + esc(valueString(style.obj("w")?.get("k"))) +
+                    "\"/></path-stroke>"
+            }
+            else -> ""
+        }
+        val opacity = propXml("opacity", style.obj("o"), ip, op, 0.01)
+        val transformXml = "<transform><location value=\"" + fmt(width / 2.0) + "," +
+            fmt(height / 2.0) + ",0\"/>" + opacity + "</transform>"
+        val trimXml = trim?.let { trimPathXml(it, ip, op) }.orEmpty()
+        return "<shape " + common + " fillType=\"" + fillType + "\" mediaFillMode=\"fill\">" +
+            transformXml + geometryXml + styleXml + trimXml + "</shape>"
+    }
+
+    private fun lineCap(value: Int?): String = when (value) {
+        1 -> "butt"
+        3 -> "square"
+        else -> "round"
+    }
+
+    private fun lineJoin(value: Int?): String = when (value) {
+        1 -> "miter"
+        3 -> "bevel"
+        else -> "round"
+    }
+
+    private fun trimPathXml(item: JsonObj, ip: Double, op: Double): String =
+        "<trimPath mode=\"" + (item.int("m") ?: 1) + "\">" +
+            propXml("start", item.obj("s"), ip, op) +
+            propXml("end", item.obj("e"), ip, op) +
+            propXml("offset", item.obj("o"), ip, op) +
+            "</trimPath>"
+
+    private fun geometryBounds(items: List<JsonObj>): ShapeBounds {
+        val points = ArrayList<Pair<Double, Double>>()
+        fun add(x: Double, y: Double) { if (x.isFinite() && y.isFinite()) points += x to y }
+        fun numbers(property: JsonObj?, fallback: List<Double>): List<Double> {
+            val raw = property?.get("k") ?: return fallback
+            val sample = if (raw is JsonArr && raw.items.firstOrNull() is JsonObj)
+                (raw.items.first() as JsonObj)["s"] else raw
+            val values = when (sample) {
+                is JsonArr -> sample.toDoubles()
+                is JsonNum -> listOf(sample.value.toDouble())
+                else -> emptyList()
+            }
+            return values.ifEmpty { fallback }
+        }
+        for (item in items) {
+            when (item.string("ty")) {
+                "sh" -> {
+                    val raw = item.obj("ks")?.get("k")
+                    val path = when (raw) {
+                        is JsonObj -> raw
+                        is JsonArr -> {
+                            val frame = raw.items.firstOrNull() as? JsonObj
+                            when (val start = frame?.get("s")) {
+                                is JsonObj -> start
+                                is JsonArr -> start.items.firstOrNull() as? JsonObj
+                                else -> null
+                            }
+                        }
+                        else -> null
+                    }
+                    val vertices = path?.arr("v")?.toDoubles().orEmpty().chunked(2)
+                    val incoming = path?.arr("i")?.toDoubles().orEmpty().chunked(2)
+                    val outgoing = path?.arr("o")?.toDoubles().orEmpty().chunked(2)
+                    vertices.forEachIndexed { index, vertex ->
+                        if (vertex.size == 2) {
+                            add(vertex[0], vertex[1])
+                            incoming.getOrNull(index)?.takeIf { it.size == 2 }?.let { add(vertex[0] + it[0], vertex[1] + it[1]) }
+                            outgoing.getOrNull(index)?.takeIf { it.size == 2 }?.let { add(vertex[0] + it[0], vertex[1] + it[1]) }
+                        }
+                    }
+                }
+                "rc", "el" -> {
+                    val center = numbers(item.obj("p"), listOf(0.0, 0.0))
+                    val size = numbers(item.obj("s"), listOf(100.0, 100.0))
+                    val cx = center.getOrElse(0) { 0.0 }; val cy = center.getOrElse(1) { 0.0 }
+                    val rx = size.getOrElse(0) { 100.0 } / 2.0; val ry = size.getOrElse(1) { size.getOrElse(0) { 100.0 } } / 2.0
+                    add(cx - rx, cy - ry); add(cx + rx, cy + ry)
+                }
+                "sr" -> {
+                    val center = numbers(item.obj("p"), listOf(0.0, 0.0))
+                    val radius = numbers(item.obj("or"), listOf(50.0)).firstOrNull() ?: 50.0
+                    val cx = center.getOrElse(0) { 0.0 }; val cy = center.getOrElse(1) { 0.0 }
+                    add(cx - radius, cy - radius); add(cx + radius, cy + radius)
+                }
+            }
+        }
+        if (points.isEmpty()) return ShapeBounds(-1.0, -1.0, 1.0, 1.0)
+        return ShapeBounds(points.minOf { it.first }, points.minOf { it.second }, points.maxOf { it.first }, points.maxOf { it.second })
+    }
+
     private fun sceneAssetXml(asset: JsonObj, fps: Double, assets: JsonArr?): String {
         val w = asset.int("w") ?: 512
         val h = asset.int("h") ?: 512
         val layers = asset.arr("layers")?.items?.filterIsInstance<JsonObj>()?.asReversed()?.joinToString("\n") {
-            layerXml(it, fps, assets)
+            layerXml(it, fps, assets, w, h, "3000")
         }.orEmpty()
         return "<scene title=\"" + esc(asset.string("nm") ?: "") + "\" width=\"" + w +
             "\" height=\"" + h + "\" fps=\"" + integerValue(fps) + "\" totalTime=\"3000\">" + layers + "</scene>"
@@ -170,6 +410,9 @@ internal object AlightMotionXmlExporter {
         "sh" -> pathShapeXml(item, ip, op, parentMatrix)
         "fl" -> "<fillColor value=\"" + colorHex(item.obj("c")?.get("k")) + "\"/>"
         "gf" -> gradientXml(item)
+        "gs" -> "<path-stroke direction=\"centered\" join=\"round\"><color value=\"" +
+            colorHex(item.obj("g")?.obj("k")?.get("k")) + "\"/><size value=\"" +
+            esc(valueString(item.obj("w")?.get("k"))) + "\"/></path-stroke>"
         "st" -> "<path-stroke direction=\"centered\" join=\"round\"><color value=\"" +
             colorHex(item.obj("c")?.get("k")) + "\"/><size value=\"" +
             esc(valueString(item.obj("w")?.get("k"))) + "\"/></path-stroke>"
@@ -180,7 +423,7 @@ internal object AlightMotionXmlExporter {
     }
 
     /** Convert Lottie's RGB and optional alpha stop arrays into the native editable stop list. */
-    private fun gradientXml(item: JsonObj): String {
+    private fun gradientXml(item: JsonObj, bounds: ShapeBounds? = null): String {
         val gradient = item.obj("g")
         val encoded = gradient?.obj("k")?.get("k")
         val sample = if (encoded is JsonArr && encoded.items.firstOrNull() is JsonObj)
@@ -224,8 +467,11 @@ internal object AlightMotionXmlExporter {
         val last = resolved.last().second
         val stopsAttribute = resolved.joinToString(";") { (position, color) -> fmt(position) + ":" + color }
         val type = if ((item.int("t") ?: 1) == 2) "radial" else "linear"
+        val start = gradientPoint(item.obj("s"), bounds, listOf(0.0, 0.0))
+        val end = gradientPoint(item.obj("e"), bounds, listOf(1.0, 0.0))
         return "<gradient type=\"" + type + "\" startColor=\"" + first + "\" endColor=\"" + last +
-            "\" stops=\"" + esc(stopsAttribute) + "\" start=\"0,0\" end=\"1,0\"/>"
+            "\" stops=\"" + esc(stopsAttribute) + "\" start=\"" + fmt(start.first) + "," + fmt(start.second) +
+            "\" end=\"" + fmt(end.first) + "," + fmt(end.second) + "\"/>"
     }
 
     private data class ShapeMatrix(
@@ -242,6 +488,21 @@ internal object AlightMotionXmlExporter {
     }
 
     /** Resolve the base transform for each nested shape group. */
+    private fun gradientPoint(property: JsonObj?, bounds: ShapeBounds?, fallback: List<Double>): Pair<Double, Double> {
+        val raw = property?.get("k")
+        val sample = if (raw is JsonArr && raw.items.firstOrNull() is JsonObj)
+            (raw.items.first() as JsonObj)["s"] else raw
+        val values = when (sample) {
+            is JsonArr -> sample.toDoubles()
+            is JsonNum -> listOf(sample.value.toDouble())
+            else -> emptyList()
+        }
+        val x = values.getOrElse(0) { fallback[0] }
+        val y = values.getOrElse(1) { fallback[1] }
+        if (bounds == null) return x to y
+        return ((x - bounds.left) / bounds.width) to ((y - bounds.top) / bounds.height)
+    }
+
     private fun groupMatrix(transform: JsonObj): ShapeMatrix {
         fun values(name: String, fallback: List<Double>): List<Double> {
             val property = transform.obj(name) ?: return fallback
