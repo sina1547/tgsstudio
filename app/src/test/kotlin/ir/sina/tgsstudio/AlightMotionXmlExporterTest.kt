@@ -96,7 +96,7 @@ class AlightMotionXmlExporterTest {
                 "shapes":[
                   {"ty":"gr","nm":"Warm group","it":[
                     {"ty":"sh","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"v":[[-20,-20],[20,-20],[0,20]],"c":true}}},
-                    {"ty":"gf","g":{"p":3,"k":{"a":0,"k":[0,1,0,0,0.5,0,1,0,1,0,0,1]}},"s":{"a":0,"k":[-20,-20]},"e":{"a":0,"k":[20,20]},"t":1},
+                    {"ty":"gf","g":{"p":3,"k":{"a":0,"k":[0,1,0,0,0.5,0,1,0,1,0,0,1]}},"s":{"a":1,"k":[{"t":0,"s":[-20,-20]},{"t":60,"s":[20,-20]}]},"e":{"a":0,"k":[20,20]},"t":1},
                     {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
                   ]},
                   {"ty":"gr","nm":"Cool group","it":[
@@ -114,6 +114,7 @@ class AlightMotionXmlExporterTest {
         assertEquals("Each Lottie group must retain its own gradient", 2, Regex("<gradient ").findAll(xml).count())
         assertEquals("Each gradient group must become its own editable shape", 2, Regex("<shape ").findAll(xml).count())
         assertTrue("The first three-stop gradient must remain intact", xml.contains("0.500000:#FF00FF00"))
+        assertTrue("Animated gradient endpoints must retain their keyframes", xml.contains("<start><kf") && xml.contains("</start>"))
     }
 
 }
