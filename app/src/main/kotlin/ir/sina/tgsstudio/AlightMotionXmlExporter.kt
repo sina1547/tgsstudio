@@ -381,10 +381,10 @@ internal object AlightMotionXmlExporter {
     private fun colorPropXml(tag: String, prop: JsonObj?, ip: Double, op: Double): String {
         if (prop == null) return ""
         val value = prop["k"]
-        val frames = value as? JsonArr
-        if (frames != null && frames.items.firstOrNull() is JsonObj && (frames.items.first() as JsonObj).has("t")) {
+        val frames = AnimationKeyframeWindow.forLayer(prop, ip, op)
+        if (frames.isNotEmpty()) {
             val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
-            val body = frames.items.filterIsInstance<JsonObj>().joinToString("") { frame ->
+            val body = frames.joinToString("") { frame ->
                 val t = ((frame.double("t") ?: ip) - ip) / span
                 "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" +
                     esc(colorHex(frame["s"])) + "\"" + easingAttribute(frame) + "/>"
@@ -416,10 +416,10 @@ internal object AlightMotionXmlExporter {
             return adjusted.joinToString(",") { fmt(it * factor) }
         }
         val value = prop["k"]
-        val frames = value as? JsonArr
-        if (frames != null && frames.items.firstOrNull() is JsonObj && (frames.items.first() as JsonObj).has("t")) {
+        val frames = AnimationKeyframeWindow.forLayer(prop, ip, op, preserveSpatial = tag == "location")
+        if (frames.isNotEmpty()) {
             val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
-            val body = frames.items.filterIsInstance<JsonObj>().joinToString("") { frame ->
+            val body = frames.joinToString("") { frame ->
                 val t = ((frame.double("t") ?: ip) - ip) / span
                 "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" + esc(encode(frame["s"])) + "\"" + easingAttribute(frame) + spatialAttributes(frame, factor) + "/>"
             }
