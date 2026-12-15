@@ -77,6 +77,37 @@ class AlightMotionXmlExporterTest {
     }
 
     @Test
+    fun reanchorsOpacityAtTheVisibleLayerInPoint() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":90,"w":512,"h":512,
+              "layers":[{
+                "ty":3,"ind":1,"nm":"Delayed fade","ip":30,"op":60,"st":0,"sr":1,
+                "ks":{
+                  "a":{"a":0,"k":[0,0]},
+                  "p":{"a":0,"k":[256,256]},
+                  "s":{"a":0,"k":[100,100]},
+                  "r":{"a":0,"k":0},
+                  "o":{"a":1,"k":[
+                    {"t":0,"s":[0]},
+                    {"t":60,"s":[100]}
+                  ]}
+                }
+              }]
+            }
+        """.trimIndent()
+        val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
+        assertTrue("opacity must be sampled at the layer in-point, not clamped from the earlier key",
+            xml.contains("<opacity><kf t=\"0.000000\" v=\"50.000000\"/><kf t=\"1.000000\" v=\"100.000000\"/></opacity>"))
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "delayed").document
+        val frames = imported.layers.single().raw.obj("ks")!!.obj("o")!!.arr("k")!!.items
+            .filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
+        assertEquals(2, frames.size)
+        assertEquals(50.0, (frames.first().arr("s")!!.items.first() as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.000001)
+        assertEquals(30.0, imported.layers.single().inPoint, 0.000001)
+    }
+
+    @Test
     fun marksParentedLottieLayersForAnchorAwareNativeParentTransforms() {
         val json = """
             {
