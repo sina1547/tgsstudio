@@ -203,6 +203,7 @@ internal object AlightMotionXmlImporter {
                             assets.items += obj(
                                 "id" to str(assetId), "nm" to str(label), "w" to num(nestedWidth), "h" to num(nestedHeight),
                                 "layers" to nestedLayers,
+                                "_amDurationMs" to num(nestedEnd),
                             )
                             baseLayer(index + 1, 0, label, start, end, transform).also {
                                 it.putString("refId", assetId)
@@ -719,9 +720,7 @@ internal object AlightMotionXmlImporter {
                 val frame = obj("t" to num(ip + kf.doubleAttr("t", 0.0).coerceIn(0.0, 1.0) * (op - ip)), "s" to arr(*values))
                 val next = keyframes.getOrNull(i + 1)?.getAttribute("v")?.numbers()?.map { it * multiplier }?.toDoubleArray()
                 if (next != null) frame["e"] = arr(*next)
-                val easing = kf.getAttribute("e").trim()
-                if (easing.equals("hold", ignoreCase = true)) frame["h"] = num(1)
-                val match = Regex("""cubicBezier\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)""").find(easing)
+                val match = Regex("""cubicBezier\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)""").find(kf.getAttribute("e"))
                 if (match != null) {
                     val v = match.groupValues.drop(1).mapNotNull { it.toDoubleOrNull() }
                     if (v.size == 4) {
