@@ -911,7 +911,7 @@ class AlightMotionXmlImporterTest {
 
         val imported = AlightMotionXmlImporter.parse(xml, "gradient stops")
         val layer = imported.document.layers.single { it.name == "12-stop fill" }
-        val group = layer.node.arr("shapes")!!.items.filterIsInstance<JsonObj>().single()
+        val group = layer.raw.arr("shapes")!!.items.filterIsInstance<JsonObj>().single()
         val gradient = group.arr("it")!!.items.filterIsInstance<JsonObj>().single { it.string("ty") == "gf" }
         assertEquals(12, gradient.obj("g")!!.int("p"))
     }
@@ -935,7 +935,7 @@ class AlightMotionXmlImporterTest {
 
         val imported = AlightMotionXmlImporter.parse(xml, "gradient stroke")
         val layer = imported.document.layers.single { it.name == "Gradient stroke" }
-        val group = layer.node.arr("shapes")!!.items.filterIsInstance<JsonObj>().single()
+        val group = layer.raw.arr("shapes")!!.items.filterIsInstance<JsonObj>().single()
         val gradientStroke = group.arr("it")!!.items.filterIsInstance<JsonObj>().single { it.string("ty") == "gs" }
         assertEquals(3, gradientStroke.obj("g")!!.int("p"))
         assertEquals(7.0, gradientStroke.obj("w")!!.double("k")!!, 0.001)
