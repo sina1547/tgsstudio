@@ -531,24 +531,24 @@ internal object AlightMotionXmlExporter {
      * Alight Motion's XML format supports this through contour@exclude.
      */
     private fun countPathElements(xml: String): Int =
-        Regex("""<path(?:\\s+[^>]*)?(?:/>|>)""").findAll(xml).count()
+        Regex("""<path(?:\s+[^>]*)?(?:/>|>)""").findAll(xml).count()
 
     private fun mergeCompoundPathXml(xml: String): String {
         val contours = ArrayList<String>()
-        val pathWithData = Regex("""<path\\s+d="([^"]*)"\\s*/>""")
+        val pathWithData = Regex("""<path\s+d="([^"]*)"\s*/>""")
         val pathWithContours = Regex("""<path>(.*?)</path>""", RegexOption.DOT_MATCHES_ALL)
-        val contourPattern = Regex("""<contour\\b[^>]*/>|<contour\\b[^>]*>.*?</contour>""", RegexOption.DOT_MATCHES_ALL)
+        val contourPattern = Regex("""<contour\b[^>]*/>|<contour\b[^>]*>.*?</contour>""", RegexOption.DOT_MATCHES_ALL)
 
         var remainder = pathWithData.replace(xml) { match ->
-            val exclude = if (contours.isEmpty()) "" else " exclude=\\"true\\""
-            contours += "<contour d=\\"\${match.groupValues[1]}\\"$exclude/>"
+            val exclude = if (contours.isEmpty()) "" else " exclude=\"true\""
+            contours += "<contour d=\"\${match.groupValues[1]}\"$exclude/>"
             ""
         }
         remainder = pathWithContours.replace(remainder) { match ->
             contourPattern.findAll(match.groupValues[1]).forEach { contour ->
                 val raw = contour.value
-                val normalized = if (contours.isNotEmpty() && !Regex("""\\bexclude=""").containsMatchIn(raw)) {
-                    raw.replaceFirst("<contour", "<contour exclude=\\"true\\"")
+                val normalized = if (contours.isNotEmpty() && !Regex("""\bexclude=""").containsMatchIn(raw)) {
+                    raw.replaceFirst("<contour", "<contour exclude=\"true\"")
                 } else raw
                 contours += normalized
             }
