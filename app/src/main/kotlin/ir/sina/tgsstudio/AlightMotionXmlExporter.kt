@@ -117,6 +117,7 @@ internal object AlightMotionXmlExporter {
             }
             if (directStyles > 1 || children.any { it.string("ty") in setOf("gf", "gs", "tm") } ||
                 children.any { it.string("ty") == "gr" } || animatedGradientPoints ||
+                children.any { it.string("ty") in setOf("fl", "gf", "st", "gs") && hasNonDefaultStyleOpacity(it) } ||
                 children.firstOrNull { it.string("ty") == "tr" }?.let(::hasAnimatedGroupTransform) == true
             ) complex = true
             children.filter { it.string("ty") == "gr" }.forEach(::visit)
@@ -128,6 +129,13 @@ internal object AlightMotionXmlExporter {
 
     private fun hasAnimatedGroupTransform(transform: JsonObj): Boolean =
         listOf("a", "p", "s", "r", "o").any { key -> transform.obj(key)?.int("a") == 1 }
+
+    private fun hasNonDefaultStyleOpacity(style: JsonObj): Boolean {
+        val opacity = style.obj("o") ?: return false
+        if (opacity.int("a") == 1) return true
+        val value = numberValue(opacity["k"]) ?: return false
+        return kotlin.math.abs(value - 100.0) > 0.000001
+    }
 
     private fun shapeSceneXml(
         items: List<JsonObj>,
