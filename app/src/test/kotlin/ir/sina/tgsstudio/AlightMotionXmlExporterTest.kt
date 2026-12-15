@@ -10,6 +10,40 @@ import org.junit.Test
 class AlightMotionXmlExporterTest {
 
     @Test
+    fun preservesExcludeMergePathsAsCompoundEvenOddContours() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Compound glyph","ip":0,"op":60,
+                "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},
+                  "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                "shapes":[{"ty":"gr","it":[
+                  {"ty":"sh","nm":"Outer","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]],"v":[[-80,-80],[80,-80],[80,80],[-80,80]],"c":true}}},
+                  {"ty":"sh","nm":"Counter","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]],"v":[[-30,-30],[30,-30],[30,30],[-30,30]],"c":true}}},
+                  {"ty":"mm","mm":5,"nm":"Exclude intersections"},
+                  {"ty":"fl","c":{"a":0,"k":[1,0,0,1]}},
+                  {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                ]}]
+              }]
+            }
+        """.trimIndent()
+        val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
+
+        assertTrue("The secondary contour must be explicitly excluded in native XML",
+            xml.contains("<contour d=") && xml.contains("exclude=\\"true\\""))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "compound glyph").document
+        fun findEvenOdd(value: JsonObj): JsonObj? {
+            if (value.string("ty") in setOf("fl", "gf") && value.int("r") == 2) return value
+            return value.arr("it")?.items?.filterIsInstance<JsonObj>()?.firstNotNullOfOrNull(::findEvenOdd)
+        }
+        val fill = imported.layers.single().shapes.firstNotNullOfOrNull { findEvenOdd(it.raw) }
+        assertTrue("Even-odd fill must survive XML re-import", fill != null)
+        assertEquals(2, fill!!.int("r"))
+    }
+
+    @Test
     fun preservesTransformKeyframeEasingAndHoldSegmentsAcrossXmlRoundTrip() {
         val json = """
             {
