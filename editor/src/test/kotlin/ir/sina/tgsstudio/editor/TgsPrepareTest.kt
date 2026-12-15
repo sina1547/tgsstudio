@@ -50,6 +50,7 @@ class TgsPrepareTest {
         EditorSession(doc).addRect(540.0, 540.0, 120.0, 120.0)
         doc.root.putDouble("w", 1080.0)
         doc.root.putDouble("h", 1080.0)
+        doc.root.putDouble("ip", 60.0)
         doc.root.putDouble("op", 240.0)
         val originalLayerCount = doc.layers.size
 
@@ -59,15 +60,21 @@ class TgsPrepareTest {
 
         assertEquals(512, clean.width)
         assertEquals(512, clean.height)
+        assertEquals(60.0, clean.inPoint, 0.000001)
+        assertEquals(240.0, clean.outPoint, 0.000001)
         assertEquals(3.0, clean.durationSeconds, 0.000001)
+        assertEquals(60.0, rootLayer.inPoint, 0.000001)
+        assertEquals(240.0, rootLayer.outPoint, 0.000001)
+        assertEquals(0.0, rootLayer.startTime, 0.000001)
         assertEquals(ir.sina.tgsstudio.document.LayerType.PRECOMP, rootLayer.type)
         assertEquals("tgs_export_source", rootLayer.refId)
         assertEquals(1080, source.raw.int("w"))
         assertEquals(1080, source.raw.int("h"))
+        assertEquals(60.0, source.raw.double("ip")!!, 0.000001)
         assertEquals(240.0, source.raw.double("op")!!, 0.000001)
         assertEquals(originalLayerCount, source.layers.size)
         assertEquals(1080.0, doc.width.toDouble(), 0.000001, "export must not mutate the editable source project")
-        assertEquals(4.0, doc.durationSeconds, 0.000001)
+        assertEquals(3.0, doc.durationSeconds, 0.000001)
     }
 
     @Test fun telegramExportCompactsImportedFloatingPointPrecisionWithoutChangingTheProject() {
