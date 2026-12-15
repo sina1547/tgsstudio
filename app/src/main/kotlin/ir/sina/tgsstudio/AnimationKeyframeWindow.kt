@@ -103,7 +103,7 @@ internal object AnimationKeyframeWindow {
                 boundary["ti"] = jsonArray(ti)
             }
         }
-        boundary["e"] = next["s"]?.deepCopy()
+        next["s"]?.let { boundary["e"] = it.deepCopy() }
     }
 
     private fun applyPrefix(
