@@ -133,7 +133,7 @@ internal object AlightMotionXmlImporter {
             }
         }
 
-        fun buildSceneLayers(container: Element, canvasWidth: Int, canvasHeight: Int, endMs: Double): JsonArr {
+        fun buildSceneLayers(container: Element, canvasWidth: Int, canvasHeight: Int, endMs: Double, countAsImported: Boolean = true): JsonArr {
             val result = JsonArr()
             fun collectLayerElements(parent: Element): List<Element> = parent.elements().flatMap { child ->
                 val tag = child.localTag()
@@ -199,7 +199,7 @@ internal object AlightMotionXmlImporter {
                         } else {
                             val nestedEnd = nestedScene.doubleAttr("totalTime", endTimeMs).takeIf { it > 0.0 } ?: endTimeMs
                             val assetId = uniqueAssetId(element.getAttribute("id"))
-                            val nestedLayers = buildSceneLayers(nestedScene, nestedWidth, nestedHeight, nestedEnd)
+                            val nestedLayers = buildSceneLayers(nestedScene, nestedWidth, nestedHeight, nestedEnd, countAsImported = false)
                             assets.items += obj(
                                 "id" to str(assetId), "nm" to str(label), "w" to num(nestedWidth), "h" to num(nestedHeight),
                                 "layers" to nestedLayers,
@@ -271,7 +271,7 @@ internal object AlightMotionXmlImporter {
                     layer.putString("_amSnapshot", JsonObj(snapshotFields).toString())
                     effects += countOwnEffects(element)
                     result.items += layer
-                    imported++
+                    if (countAsImported) imported++
                 }
             }
             return result
