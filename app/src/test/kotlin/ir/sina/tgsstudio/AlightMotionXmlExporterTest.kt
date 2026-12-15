@@ -2,6 +2,7 @@ package ir.sina.tgsstudio
 
 import ir.sina.tgsstudio.parser.TgsCodec
 import ir.sina.tgsstudio.renderer.SceneBuilder
+import ir.sina.tgsstudio.renderer.PropEval
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -105,6 +106,44 @@ class AlightMotionXmlExporterTest {
         assertEquals(2, frames.size)
         assertEquals(50.0, (frames.first().arr("s")!!.items.first() as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.000001)
         assertEquals(30.0, imported.layers.single().inPoint, 0.000001)
+    }
+
+    @Test
+    fun clipsSpatialPositionAtLayerInPointWithoutChangingItsTrajectory() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":131,"w":512,"h":512,
+              "layers":[{
+                "ty":3,"ind":1,"nm":"Spatially clipped","ip":0,"op":131,
+                "ks":{
+                  "a":{"a":0,"k":[0,0]},
+                  "p":{"a":1,"k":[
+                    {"t":-10,"s":[188,68.8,0],"to":[6.1,-156.6,0],"ti":[84.3,24.3,0],
+                     "o":{"x":[0.333],"y":[0]},"i":{"x":[0],"y":[1]}},
+                    {"t":8,"s":[54.3,-194.1,0],"to":[-66,-13.9,0],"ti":[0,0,0],
+                     "o":{"x":[0.855],"y":[0]},"i":{"x":[0.667],"y":[1]}},
+                    {"t":19,"s":[3.1,-36.3,0]}
+                  ]},
+                  "s":{"a":0,"k":[100,100]},
+                  "r":{"a":0,"k":0},
+                  "o":{"a":0,"k":100}
+                }
+              }]
+            }
+        """.trimIndent()
+        val source = TgsCodec.fromJson(json)
+        val sourcePosition = source.layers.single().raw.obj("ks")!!.obj("p")!!
+        val expected = listOf(0.0, 4.0, 8.0).map { PropEval.values(sourcePosition, it)!! }
+
+        val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "spatial").document
+        val importedPosition = imported.layers.single().raw.obj("ks")!!.obj("p")!!
+
+        listOf(0.0, 4.0, 8.0).forEachIndexed { index, frame ->
+            val actual = PropEval.values(importedPosition, frame)!!
+            assertEquals(expected[index][0], actual[0], 0.02)
+            assertEquals(expected[index][1], actual[1], 0.02)
+        }
     }
 
     @Test
