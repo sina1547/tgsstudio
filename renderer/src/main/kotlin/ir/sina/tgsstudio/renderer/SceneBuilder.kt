@@ -267,6 +267,7 @@ class SceneBuilder(private val doc: LottieDocument) {
         val groupOpacity = parentOpacity * (tr?.let { PropEval.number(it.raw.obj("o"), frame, 100.0) / 100.0 } ?: 1.0)
 
         var paths: List<Contour> = emptyList()
+        var excludeIntersections = false
         val topToBottom = ArrayList<List<PaintItem>>()
 
         for ((idx, item) in items.withIndex()) {
@@ -322,7 +323,11 @@ class SceneBuilder(private val doc: LottieDocument) {
                 ShapeKind.FILL, ShapeKind.GRADIENT_FILL -> {
                     val paint = paintOf(raw, item.kind == ShapeKind.GRADIENT_FILL, frame, groupOpacity)
                     if (paint != null && paths.isNotEmpty()) {
-                        topToBottom += listOf(PaintItem(paths, m, paint, null, (raw.int("r") ?: 1) == 2, prefix + idx))
+                        topToBottom += listOf(PaintItem(
+                            paths, m, paint, null,
+                            (raw.int("r") ?: 1) == 2 || excludeIntersections,
+                            prefix + idx,
+                        ))
                     }
                 }
                 ShapeKind.STROKE, ShapeKind.GRADIENT_STROKE -> {
@@ -342,7 +347,11 @@ class SceneBuilder(private val doc: LottieDocument) {
                     // so this mode is natively representable. Boolean modes still require a
                     // geometric Path.op implementation and must stay on the Lottie renderer.
                     val mode = raw.int("mm") ?: 1
-                    if (mode != 1) unsupported += "merge paths mode $mode"
+                    when (mode) {
+                        1 -> Unit
+                        5 -> excludeIntersections = true
+                        else -> unsupported += "merge paths mode $mode"
+                    }
                 }
                 ShapeKind.UNKNOWN -> unsupported += "shape type \"${item.typeCode}\""
             }
