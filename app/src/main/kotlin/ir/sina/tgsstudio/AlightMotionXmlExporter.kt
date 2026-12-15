@@ -168,10 +168,10 @@ internal object AlightMotionXmlExporter {
             children.filter { it.string("ty") != "tr" }.joinToString("") { shapeXml(it, ip, op, matrix) }
         }
         "sh" -> pathShapeXml(item, ip, op, parentMatrix)
-        "fl" -> "<fillColor value=\"" + colorHex(item.obj("c")?.get("k")) + "\"/>"
+        "fl" -> "<fillColor value=\"" + colorHexWithOpacity(item.obj("c")?.get("k"), item.obj("o")?.get("k")) + "\"/>"
         "gf" -> gradientXml(item)
         "st" -> "<path-stroke direction=\"centered\" join=\"round\"><color value=\"" +
-            colorHex(item.obj("c")?.get("k")) + "\"/><size value=\"" +
+            colorHexWithOpacity(item.obj("c")?.get("k"), item.obj("o")?.get("k")) + "\"/><size value=\"" +
             esc(valueString(item.obj("w")?.get("k"))) + "\"/></path-stroke>"
         "rc" -> primitivePathXml(item, parentMatrix, "rect")
         "el" -> primitivePathXml(item, parentMatrix, "ellipse")
@@ -189,6 +189,7 @@ internal object AlightMotionXmlExporter {
         val declaredCount = gradient?.int("p") ?: (numbers.size / 4)
         val colorCount = declaredCount.coerceIn(2, 32).coerceAtMost(numbers.size / 4)
         data class Stop(val position: Double, val channels: List<Double>)
+        val paintOpacity = styleOpacity(item.obj("o")?.get("k"))
         val colors = (0 until colorCount).map { index ->
             val offset = index * 4
             Stop(numbers[offset].coerceIn(0.0, 1.0), listOf(
@@ -198,7 +199,10 @@ internal object AlightMotionXmlExporter {
             ))
         }.sortedBy { it.position }
         if (colors.size < 2) {
-            return "<gradient type=\"linear\" startColor=\"#FF1F7AFF\" endColor=\"#FF8C40F0\" stops=\"0.000000:#FF1F7AFF;1.000000:#FF8C40F0\" start=\"0,0\" end=\"1,0\"/>"
+            val start = colorWithOpacity("#FF1F7AFF", paintOpacity)
+            val end = colorWithOpacity("#FF8C40F0", paintOpacity)
+            return "<gradient type=\"linear\" startColor=\"" + start + "\" endColor=\"" + end +
+                "\" stops=\"0.000000:" + start + ";1.000000:" + end + "\" start=\"0,0\" end=\"1,0\"/>"
         }
         val alphaStops = numbers.drop(colorCount * 4).chunked(2).filter { it.size == 2 }
             .map { Stop(it[0].coerceIn(0.0, 1.0), listOf(it[1].coerceIn(0.0, 1.0))) }
@@ -217,7 +221,7 @@ internal object AlightMotionXmlExporter {
         val positions = if (allPositions.size > 9) allPositions.take(8) + allPositions.last() else allPositions
         val resolved = positions.map { position ->
             val rgb = sample(colors, position, listOf(1.0, 1.0, 1.0))
-            val alpha = sample(alphaStops, position, listOf(1.0)).first()
+            val alpha = sample(alphaStops, position, listOf(1.0)).first() * paintOpacity
             position to colorHex(rgb + alpha)
         }
         val first = resolved.first().second
@@ -474,6 +478,18 @@ internal object AlightMotionXmlExporter {
         is JsonStr -> value.value
         is JsonBool -> if (value.value) "1" else "0"
         else -> ""
+    }
+
+    private fun colorHexWithOpacity(value: JsonValue?, opacity: JsonValue?): String =
+        colorWithOpacity(colorHex(value), styleOpacity(opacity))
+
+    private fun styleOpacity(value: JsonValue?): Double =
+        ((numberValue(value) ?: 100.0) / 100.0).coerceIn(0.0, 1.0)
+
+    private fun colorWithOpacity(color: String, opacity: Double): String {
+        val alpha = color.substring(1, 3).toIntOrNull(16) ?: 255
+        val adjusted = (alpha * opacity.coerceIn(0.0, 1.0) + 0.5).toInt().coerceIn(0, 255)
+        return "#" + adjusted.toString(16).padStart(2, '0') + color.substring(3)
     }
 
     private fun colorHex(value: JsonValue?): String {
