@@ -117,6 +117,7 @@ internal object AlightMotionXmlExporter {
             }
             if (directStyles > 1 || children.any { it.string("ty") in setOf("gf", "gs", "tm") } ||
                 children.any { it.string("ty") == "gr" } || animatedGradientPoints ||
+                children.any { it.string("ty") in setOf("fl", "gf", "st", "gs") && hasNonDefaultStyleOpacity(it) } ||
                 children.firstOrNull { it.string("ty") == "tr" }?.let(::hasAnimatedGroupTransform) == true
             ) complex = true
             children.filter { it.string("ty") == "gr" }.forEach(::visit)
@@ -128,6 +129,13 @@ internal object AlightMotionXmlExporter {
 
     private fun hasAnimatedGroupTransform(transform: JsonObj): Boolean =
         listOf("a", "p", "s", "r", "o").any { key -> transform.obj(key)?.int("a") == 1 }
+
+    private fun hasNonDefaultStyleOpacity(style: JsonObj): Boolean {
+        val opacity = style.obj("o") ?: return false
+        if (opacity.int("a") == 1) return true
+        val value = numberValue(opacity["k"]) ?: return false
+        return kotlin.math.abs(value - 100.0) > 0.000001
+    }
 
     private fun shapeSceneXml(
         items: List<JsonObj>,
@@ -220,11 +228,11 @@ internal object AlightMotionXmlExporter {
             }
         }
         val styleXml = when (type) {
-            "fl" -> propXml("fillColor", style.obj("c"), ip, op)
+            "fl" -> colorPropXml("fillColor", style.obj("c"), ip, op)
             "gf" -> gradientXml(style, bounds, ip, op)
             "st" -> "<path-stroke direction=\"centered\" join=\"" + lineJoin(style.int("lj")) +
                 "\" cap=\"" + lineCap(style.int("lc")) + "\">" +
-                propXml("color", style.obj("c"), ip, op) + propXml("size", style.obj("w"), ip, op) + "</path-stroke>"
+                colorPropXml("color", style.obj("c"), ip, op) + propXml("size", style.obj("w"), ip, op) + "</path-stroke>"
             "gs" -> "<path-stroke direction=\"centered\" join=\"" + lineJoin(style.int("lj")) +
                 "\" cap=\"" + lineCap(style.int("lc")) + "\">" +
                 gradientXml(style, bounds, ip, op) + propXml("size", style.obj("w"), ip, op) + "</path-stroke>"
@@ -363,6 +371,22 @@ internal object AlightMotionXmlExporter {
         out.append(propXml("opacity", ks.obj("o"), ip, op, 0.01))
         out.append("</transform>")
         return out.toString()
+    }
+
+    private fun colorPropXml(tag: String, prop: JsonObj?, ip: Double, op: Double): String {
+        if (prop == null) return ""
+        val value = prop["k"]
+        val frames = value as? JsonArr
+        if (frames != null && frames.items.firstOrNull() is JsonObj && (frames.items.first() as JsonObj).has("t")) {
+            val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
+            val body = frames.items.filterIsInstance<JsonObj>().joinToString("") { frame ->
+                val t = ((frame.double("t") ?: ip) - ip) / span
+                "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" +
+                    esc(colorHex(frame["s"])) + "\"/>"
+            }
+            return "<" + tag + ">" + body + "</" + tag + ">"
+        }
+        return "<" + tag + " value=\"" + esc(colorHex(value)) + "\"/>"
     }
 
     private fun propXml(
