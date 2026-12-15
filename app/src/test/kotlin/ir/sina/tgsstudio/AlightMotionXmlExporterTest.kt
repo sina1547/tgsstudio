@@ -232,6 +232,8 @@ class AlightMotionXmlExporterTest {
         assertTrue("Gradient opacity must be represented by an editable native opacity property", xml.contains("<opacity value=\"0.400000\"/>"))
         assertTrue("The fill style must remain identifiable as a color fill", xml.contains("fillType=\"color\""))
         assertTrue("The gradient style must remain identifiable as a gradient fill", xml.contains("fillType=\"gradient\""))
+        assertTrue("Fill RGB channels must be exported as ARGB, not a raw float vector", xml.contains("<fillColor value=\"#ffff0000\"/>"))
+        assertTrue("Stroke RGB channels must be exported as ARGB, not a raw float vector", xml.contains("<color value=\"#ff00ff00\"/>"))
         assertTrue("Stroke style must remain identifiable in its own editable layer", xml.contains("<path-stroke"))
     }
 
