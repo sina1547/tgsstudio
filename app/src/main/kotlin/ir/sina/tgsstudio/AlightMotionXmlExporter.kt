@@ -228,11 +228,11 @@ internal object AlightMotionXmlExporter {
             }
         }
         val styleXml = when (type) {
-            "fl" -> propXml("fillColor", style.obj("c"), ip, op)
+            "fl" -> colorPropXml("fillColor", style.obj("c"), ip, op)
             "gf" -> gradientXml(style, bounds, ip, op)
             "st" -> "<path-stroke direction=\"centered\" join=\"" + lineJoin(style.int("lj")) +
                 "\" cap=\"" + lineCap(style.int("lc")) + "\">" +
-                propXml("color", style.obj("c"), ip, op) + propXml("size", style.obj("w"), ip, op) + "</path-stroke>"
+                colorPropXml("color", style.obj("c"), ip, op) + propXml("size", style.obj("w"), ip, op) + "</path-stroke>"
             "gs" -> "<path-stroke direction=\"centered\" join=\"" + lineJoin(style.int("lj")) +
                 "\" cap=\"" + lineCap(style.int("lc")) + "\">" +
                 gradientXml(style, bounds, ip, op) + propXml("size", style.obj("w"), ip, op) + "</path-stroke>"
@@ -405,6 +405,22 @@ internal object AlightMotionXmlExporter {
             return "<" + tag + ">" + body + "</" + tag + ">"
         }
         return "<" + tag + " value=\"" + esc(encode(value)) + "\"/>"
+    }
+
+    private fun colorPropXml(tag: String, prop: JsonObj?, ip: Double, op: Double): String {
+        if (prop == null) return ""
+        val value = prop["k"]
+        val frames = value as? JsonArr
+        if (frames != null && frames.items.firstOrNull() is JsonObj && (frames.items.first() as JsonObj).has("t")) {
+            val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
+            val body = frames.items.filterIsInstance<JsonObj>().joinToString("") { frame ->
+                val t = ((frame.double("t") ?: ip) - ip) / span
+                "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" +
+                    esc(colorHex(frame["s"])) + "\"/>"
+            }
+            return "<" + tag + ">" + body + "</" + tag + ">"
+        }
+        return "<" + tag + " value=\"" + esc(colorHex(value)) + "\"/>"
     }
 
     private fun shapeStyle(items: List<JsonObj>): String? {
