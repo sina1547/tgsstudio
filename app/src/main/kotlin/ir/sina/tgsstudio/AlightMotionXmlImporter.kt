@@ -170,9 +170,14 @@ internal object AlightMotionXmlImporter {
                 pendingMatteType = null
                 pendingMatteSource = null
                 val tag = element.localTag()
-                val startMs = element.doubleAttr("startTime", element.doubleAttr("start", 0.0)).coerceAtLeast(0.0)
+                // Lottie layers may legitimately begin before the composition's visible in-point.
+                // Clamping negative start times to zero shifts their animation on XML round-trip.
+                val startMs = element.doubleAttr("startTime", element.doubleAttr("start", 0.0))
+                    .takeIf { it.isFinite() } ?: 0.0
                 val start = startMs * fps / 1000.0
-                val endTimeMs = element.doubleAttr("endTime", element.doubleAttr("end", endMs)).coerceAtLeast(startMs + 1.0)
+                val rawEndTimeMs = element.doubleAttr("endTime", element.doubleAttr("end", endMs))
+                    .takeIf { it.isFinite() } ?: endMs
+                val endTimeMs = rawEndTimeMs.coerceAtLeast(startMs + 1.0)
                 val end = endTimeMs * fps / 1000.0
                 val label = element.getAttribute("label").ifBlank {
                     element.getAttribute("name").ifBlank { "$tag ${index + 1}" }
