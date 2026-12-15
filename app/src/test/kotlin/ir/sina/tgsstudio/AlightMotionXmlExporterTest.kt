@@ -44,6 +44,8 @@ class AlightMotionXmlExporterTest {
         val fill = findEvenOdd(imported.root)
         assertTrue("Even-odd fill must survive XML re-import", fill != null)
         assertEquals(2, fill!!.int("r"))
+        assertTrue("Exclude merge paths must render natively instead of forcing an unsupported fallback",
+            SceneBuilder(imported).build(0.0).unsupported.none { it.contains("merge paths mode 5") })
     }
 
     @Test
