@@ -46,6 +46,11 @@ class AlightMotionXmlExporterTest {
         assertEquals(2, fill!!.int("r"))
         assertTrue("Exclude merge paths must render natively instead of forcing an unsupported fallback",
             SceneBuilder(imported).build(0.0).unsupported.none { it.contains("merge paths mode 5") })
+
+        imported.layers.single().raw.putString("nm", "Edited compound glyph")
+        val reexported = AlightMotionXmlExporter.export(imported).toString(Charsets.UTF_8)
+        assertTrue("Even-odd contour semantics must survive a second XML export",
+            reexported.contains("exclude=\\"true\\""))
     }
 
     @Test
