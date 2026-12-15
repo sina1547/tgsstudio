@@ -486,7 +486,29 @@ internal object AlightMotionXmlExporter {
             val children = item.arr("it")?.items?.filterIsInstance<JsonObj>().orEmpty()
             val transform = children.firstOrNull { it.string("ty") == "tr" }
             val matrix = transform?.let { parentMatrix * groupMatrix(it) } ?: parentMatrix
-            children.filter { it.string("ty") != "tr" }.joinToString("") { shapeXml(it, ip, op, matrix) }
+            val content = children.filter { it.string("ty") != "tr" }
+            val mergeIndex = content.indexOfFirst { it.string("ty") == "mm" }
+            if (mergeIndex < 0) {
+                content.joinToString("") { shapeXml(it, ip, op, matrix) }
+            } else {
+                val merge = content[mergeIndex]
+                val mode = merge.int("mm") ?: 1
+                val before = content.take(mergeIndex).joinToString("") { shapeXml(it, ip, op, matrix) }
+                val pathCount = countPathElements(before)
+                when {
+                    mode == 5 -> mergeCompoundPathXml(before) +
+                        content.drop(mergeIndex + 1).joinToString("") { shapeXml(it, ip, op, matrix) }
+                    mode == 4 && pathCount <= 1 ->
+                        before + content.drop(mergeIndex + 1).joinToString("") { shapeXml(it, ip, op, matrix) }
+                    mode == 1 ->
+                        before + content.drop(mergeIndex + 1).joinToString("") { shapeXml(it, ip, op, matrix) }
+                    pathCount <= 1 ->
+                        before + content.drop(mergeIndex + 1).joinToString("") { shapeXml(it, ip, op, matrix) }
+                    else -> throw IllegalArgumentException(
+                        "Lottie Merge Paths mode $mode requires a Boolean path operation that this XML bridge cannot represent losslessly."
+                    )
+                }
+            }
         }
         "sh" -> pathShapeXml(item, ip, op, parentMatrix)
         "fl" -> "<fillColor value=\"" + colorHex(item.obj("c")?.get("k")) + "\"/>"
@@ -501,6 +523,39 @@ internal object AlightMotionXmlExporter {
         "el" -> primitivePathXml(item, parentMatrix, "ellipse")
         "sr" -> primitivePathXml(item, parentMatrix, "star")
         else -> ""
+    }
+
+    /**
+     * Lottie Exclude Intersections (mm=5) is represented by a compound native path:
+     * the first contour is the outer contour and subsequent contours are explicit holes.
+     * Alight Motion's XML format supports this through contour@exclude.
+     */
+    private fun countPathElements(xml: String): Int =
+        Regex("""<path(?:\\s+[^>]*)?(?:/>|>)""").findAll(xml).count()
+
+    private fun mergeCompoundPathXml(xml: String): String {
+        val contours = ArrayList<String>()
+        val pathWithData = Regex("""<path\\s+d="([^"]*)"\\s*/>""")
+        val pathWithContours = Regex("""<path>(.*?)</path>""", RegexOption.DOT_MATCHES_ALL)
+        val contourPattern = Regex("""<contour\\b[^>]*/>|<contour\\b[^>]*>.*?</contour>""", RegexOption.DOT_MATCHES_ALL)
+
+        var remainder = pathWithData.replace(xml) { match ->
+            val exclude = if (contours.isEmpty()) "" else " exclude=\\"true\\""
+            contours += "<contour d=\\"\${match.groupValues[1]}\\"$exclude/>"
+            ""
+        }
+        remainder = pathWithContours.replace(remainder) { match ->
+            contourPattern.findAll(match.groupValues[1]).forEach { contour ->
+                val raw = contour.value
+                val normalized = if (contours.isNotEmpty() && !Regex("""\\bexclude=""").containsMatchIn(raw)) {
+                    raw.replaceFirst("<contour", "<contour exclude=\\"true\\"")
+                } else raw
+                contours += normalized
+            }
+            ""
+        }
+        if (contours.isEmpty()) return xml
+        return "<path>" + contours.joinToString("") + "</path>" + remainder
     }
 
     /** Convert Lottie's RGB and optional alpha stop arrays into the native editable stop list. */
