@@ -2,7 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     // Keep the standalone AGP 8.x build working; AGP 9 uses built-in Kotlin.
-    id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+    id("org.jetbrains.kotlin.android") apply false
 }
 
 val signingStoreFile = System.getenv("SIGNING_STORE_FILE")
