@@ -80,15 +80,16 @@ object TgsPrepare {
             "a" to JsonNum(0),
             "k" to JsonArr(values.mapTo(mutableListOf()) { JsonNum(it) }),
         ))
+        val telegramOutPoint = minOf(sourceOp, sourceIp + fps * 3.0)
         val wrapperLayer = JsonObj(linkedMapOf(
             "ddd" to JsonNum(0),
             "ind" to JsonNum(1),
             "ty" to JsonNum(0),
             "nm" to ir.sina.tgsstudio.document.json.JsonStr("Source composition"),
             "refId" to ir.sina.tgsstudio.document.json.JsonStr(assetId),
-            "ip" to JsonNum(0),
-            "op" to JsonNum(fps * 3.0),
-            "st" to JsonNum(sourceIp),
+            "ip" to JsonNum(sourceIp),
+            "op" to JsonNum(telegramOutPoint),
+            "st" to JsonNum(0),
             "sr" to JsonNum(1),
             "ks" to JsonObj(linkedMapOf(
                 "a" to vector(width / 2.0, height / 2.0, 0.0),
@@ -100,8 +101,8 @@ object TgsPrepare {
         ))
         root["w"] = JsonNum(512)
         root["h"] = JsonNum(512)
-        root["ip"] = JsonNum(0)
-        root["op"] = JsonNum(fps * 3.0)
+        root["ip"] = JsonNum(sourceIp)
+        root["op"] = JsonNum(telegramOutPoint)
         root["layers"] = JsonArr(mutableListOf(wrapperLayer))
     }
 
