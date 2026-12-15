@@ -84,8 +84,13 @@ internal object AlightMotionXmlExporter {
                 val ref = layer.string("refId")
                 val asset = assets?.items?.filterIsInstance<JsonObj>()?.firstOrNull { it.string("id") == ref }
                 if (asset == null) raw ?: "<nullobj " + common + " type=\"null\"/>"
-                else "<embedScene " + common + " fillType=\"intrinsic\">" + transform +
-                    sceneAssetXml(asset, fps, assets) + "</embedScene>"
+                else {
+                    val sourceStartFrame = (ip - (layer.double("st") ?: 0.0)) /
+                        (layer.double("sr")?.takeIf { it != 0.0 } ?: 1.0)
+                    val sourceTimeScale = layer.double("sr")?.takeIf { it != 0.0 } ?: 1.0
+                    "<embedScene " + common + " fillType=\"intrinsic\">" + transform +
+                        sceneAssetXml(asset, fps, assets, sourceStartFrame, sourceTimeScale) + "</embedScene>"
+                }
             }
             else -> raw ?: "<nullobj " + common + " type=\"null\"/>"
         }
@@ -325,19 +330,71 @@ internal object AlightMotionXmlExporter {
         return ShapeBounds(points.minOf { it.first }, points.minOf { it.second }, points.maxOf { it.first }, points.maxOf { it.second })
     }
 
-    private fun sceneAssetXml(asset: JsonObj, fps: Double, assets: JsonArr?): String {
+    private fun sceneAssetXml(
+        asset: JsonObj,
+        fps: Double,
+        assets: JsonArr?,
+        sourceFrameAtClipStart: Double = 0.0,
+        sourceTimeScale: Double = 1.0,
+    ): String {
+        val safeFps = fps.coerceAtLeast(1.0)
         val w = asset.int("w") ?: 512
         val h = asset.int("h") ?: 512
         val sourceLayers = asset.arr("layers")?.items?.filterIsInstance<JsonObj>().orEmpty()
-        val durationMs = (asset.double("_amDurationMs")?.takeIf { it > 0.0 }
-            ?: sourceLayers.maxOfOrNull { (it.double("op") ?: 0.0) * 1000.0 / fps.coerceAtLeast(1.0) }
-            ?: 3000.0).coerceAtLeast(1.0)
-        val duration = integerValue(durationMs)
-        val layers = sourceLayers.asReversed().joinToString("\n") {
+        val sourceDurationFrames = asset.double("_amDurationMs")?.takeIf { it > 0.0 }
+            ?.let { it * safeFps / 1000.0 }
+            ?: sourceLayers.maxOfOrNull { it.double("op") ?: 0.0 }
+            ?: safeFps * 3.0
+        val mappedDurationFrames = ((sourceDurationFrames - sourceFrameAtClipStart) * sourceTimeScale)
+            .coerceAtLeast(1.0)
+        val duration = integerValue(mappedDurationFrames * 1000.0 / safeFps)
+        val mappedLayers = sourceLayers.map {
+            remapPrecompLayerTimeline(it, sourceFrameAtClipStart, sourceTimeScale, sourceDurationFrames)
+        }
+        val layers = mappedLayers.asReversed().joinToString("\n") {
             layerXml(it, fps, assets, w, h, duration)
         }
         return "<scene title=\"" + esc(asset.string("nm") ?: "") + "\" width=\"" + w +
             "\" height=\"" + h + "\" fps=\"" + integerValue(fps) + "\" totalTime=\"" + duration + "\">" + layers + "</scene>"
+    }
+
+    /**
+     * A Lottie precomposition samples its source at (parentFrame - st) / sr.
+     * The native embedded scene starts at local frame zero, so shift and scale every
+     * child layer window and keyframe into that clip-relative time domain.
+     */
+    private fun remapPrecompLayerTimeline(
+        source: JsonObj,
+        sourceFrameAtClipStart: Double,
+        sourceTimeScale: Double,
+        sourceDurationFrames: Double,
+    ): JsonObj {
+        val layer = source.deepCopy() as JsonObj
+        val sourceIp = source.double("ip") ?: 0.0
+        val sourceOp = source.double("op") ?: sourceDurationFrames
+        val sourceSt = source.double("st") ?: 0.0
+        layer["ip"] = JsonNum((sourceIp - sourceFrameAtClipStart) * sourceTimeScale)
+        layer["op"] = JsonNum((sourceOp - sourceFrameAtClipStart) * sourceTimeScale)
+        layer["st"] = JsonNum((sourceSt - sourceFrameAtClipStart) * sourceTimeScale)
+        layer["sr"] = JsonNum((source.double("sr") ?: 1.0) * sourceTimeScale)
+        layer.fields.remove("_amXml")
+        layer.fields.remove("_amSnapshot")
+        remapKeyframeTimes(layer, sourceFrameAtClipStart, sourceTimeScale)
+        return layer
+    }
+
+    private fun remapKeyframeTimes(value: JsonValue, offset: Double, scale: Double) {
+        when (value) {
+            is JsonObj -> value.fields.toMap().forEach { (key, child) ->
+                if (key == "t" && child is JsonNum) {
+                    value[key] = JsonNum((child.value.toDouble() - offset) * scale)
+                } else {
+                    remapKeyframeTimes(child, offset, scale)
+                }
+            }
+            is JsonArr -> value.items.forEach { remapKeyframeTimes(it, offset, scale) }
+            else -> Unit
+        }
     }
 
     private fun blendName(mode: Int): String? = when (mode) {
