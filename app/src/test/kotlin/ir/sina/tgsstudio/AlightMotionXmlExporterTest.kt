@@ -9,6 +9,43 @@ import org.junit.Test
 class AlightMotionXmlExporterTest {
 
     @Test
+    fun preservesTransformKeyframeEasingAndHoldSegmentsAcrossXmlRoundTrip() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,
+              "layers":[{
+                "ty":3,"ind":1,"nm":"Temporal fidelity","ip":0,"op":60,
+                "ks":{
+                  "a":{"a":0,"k":[0,0]},
+                  "p":{"a":1,"k":[
+                    {"t":0,"s":[10,20,0],"e":[110,120,0],"o":{"x":[0.25],"y":[0.1]},"i":{"x":[0.75],"y":[0.9]}},
+                    {"t":60,"s":[110,120,0]}
+                  ]},
+                  "s":{"a":0,"k":[100,100]},
+                  "r":{"a":0,"k":0},
+                  "o":{"a":1,"k":[
+                    {"t":0,"s":[0],"h":1},
+                    {"t":30,"s":[100]},
+                    {"t":60,"s":[100]}
+                  ]}
+                }
+              }]
+            }
+        """.trimIndent()
+        val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
+        assertTrue(xml.contains("e=\"cubicBezier 0.25 0.1 0.75 0.9\""))
+        assertTrue(xml.contains("e=\"hold\""))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "temporal").document
+        val ks = imported.layers.single().raw.obj("ks")!!
+        val positionFrames = ks.obj("p")!!.arr("k")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
+        assertEquals(2, positionFrames.size)
+        assertEquals(0.25, positionFrames.first().obj("o")!!.arr("x")!!.items.first().let { (it as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble() }, 0.000001)
+        val opacityFrames = ks.obj("o")!!.arr("k")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
+        assertEquals(1, opacityFrames.first().int("h"))
+    }
+
+    @Test
     fun marksParentedLottieLayersForAnchorAwareNativeParentTransforms() {
         val json = """
             {
