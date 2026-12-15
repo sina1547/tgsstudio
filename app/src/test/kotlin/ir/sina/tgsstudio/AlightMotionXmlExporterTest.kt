@@ -152,20 +152,37 @@ class AlightMotionXmlExporterTest {
                   "r":{"a":0,"k":0},
                   "o":{"a":0,"k":100}
                 }
+              },{
+                "ty":0,"ind":2,"nm":"Stretched precomp","refId":"offset_comp",
+                "ip":0,"op":60,"st":-96,"sr":2,
+                "ks":{
+                  "a":{"a":0,"k":[0,0]},
+                  "p":{"a":0,"k":[0,0]},
+                  "s":{"a":0,"k":[100,100]},
+                  "r":{"a":0,"k":0},
+                  "o":{"a":0,"k":100}
+                }
               }]
             }
         """.trimIndent()
         val source = TgsCodec.fromJson(json)
-        val expectedX = SceneBuilder(source).build(0.0).single().children.single().matrix.mapX(0.0, 0.0)
+        val sourceScene = SceneBuilder(source).build(0.0)
+        val expectedX = sourceScene.single { it.name == "Offset precomp" }.children.single().matrix.mapX(0.0, 0.0)
+        val expectedStretchedX = sourceScene.single { it.name == "Stretched precomp" }.children.single().matrix.mapX(0.0, 0.0)
         assertEquals(96.0, expectedX, 0.001)
+        assertEquals(48.0, expectedStretchedX, 0.001)
 
         val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
-        assertTrue("The embedded source timeline must begin at the precomp's actual source frame",
-            xml.contains("startTime=\\"-1600\\"") && xml.contains("endTime=\\"1400\\""))
+        assertTrue("Embedded timelines must begin at each precomp's actual source frame",
+            xml.contains("startTime=\\"-1600\\"") && xml.contains("endTime=\\"1400\\"") &&
+                xml.contains("endTime=\\"4400\\""))
 
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "precomp offset").document
-        val actualX = SceneBuilder(imported).build(0.0).single().children.single().matrix.mapX(0.0, 0.0)
+        val importedScene = SceneBuilder(imported).build(0.0)
+        val actualX = importedScene.single { it.name == "Offset precomp" }.children.single().matrix.mapX(0.0, 0.0)
+        val actualStretchedX = importedScene.single { it.name == "Stretched precomp" }.children.single().matrix.mapX(0.0, 0.0)
         assertEquals("Precomp start offset must not reset its child animation to frame zero", expectedX, actualX, 0.001)
+        assertEquals("Precomp time stretch must remain stable through XML import", expectedStretchedX, actualStretchedX, 0.001)
     }
 
     @Test
