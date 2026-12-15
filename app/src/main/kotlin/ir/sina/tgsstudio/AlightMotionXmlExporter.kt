@@ -541,7 +541,7 @@ internal object AlightMotionXmlExporter {
 
         var remainder = pathWithData.replace(xml) { match ->
             val exclude = if (contours.isEmpty()) "" else " exclude=\"true\""
-            contours += "<contour d=\"\${match.groupValues[1]}\"$exclude/>"
+            contours += "<contour d=\"" + match.groupValues[1] + "\"$exclude/>"
             ""
         }
         remainder = pathWithContours.replace(remainder) { match ->
