@@ -32,10 +32,77 @@ object TgsPrepare {
      */
     fun telegramExport(doc: LottieDocument): Pair<LottieDocument, RepairReport> {
         val (copy, report) = repaired(doc)
+        normalizeTelegramRootComposition(copy)
         simplifyAnimatedPaths(copy.root)
         compactFloatingPointPrecision(copy.root)
         stripPrivateXmlMetadata(copy.root)
         return copy to report
+    }
+
+    /**
+     * Telegram accepts only a 512×512 root composition with a maximum three-second
+     * playback range. Keep an oversized/long source composition intact as a nested
+     * precomp and expose a standards-compliant 512×512, three-second root wrapper.
+     * This preserves source geometry and its full internal timeline instead of
+     * destructively scaling paths or truncating keyframes in-place.
+     */
+    private fun normalizeTelegramRootComposition(doc: LottieDocument) {
+        val root = doc.root
+        val width = root.int("w") ?: 512
+        val height = root.int("h") ?: 512
+        val fps = root.double("fr") ?: 60.0
+        val sourceIp = root.double("ip") ?: 0.0
+        val sourceOp = root.double("op") ?: (sourceIp + fps * 3.0)
+        val needsWrapper = width != 512 || height != 512 || sourceOp - sourceIp > fps * 3.0 + 1e-6
+        if (!needsWrapper) return
+
+        val sourceLayers = root.arr("layers") ?: return
+        val assets = root.arr("assets") ?: JsonArr().also { root["assets"] = it }
+        val usedIds = assets.items.filterIsInstance<JsonObj>().mapNotNull { it.string("id") }.toSet()
+        var suffix = 1
+        var assetId = "tgs_export_source"
+        while (assetId in usedIds) assetId = "tgs_export_source_${suffix++}"
+
+        val sourceComposition = JsonObj(linkedMapOf(
+            "id" to ir.sina.tgsstudio.document.json.JsonStr(assetId),
+            "nm" to ir.sina.tgsstudio.document.json.JsonStr("Source composition"),
+            "w" to JsonNum(width),
+            "h" to JsonNum(height),
+            "ip" to JsonNum(sourceIp),
+            "op" to JsonNum(sourceOp),
+            "fr" to JsonNum(fps),
+            "layers" to sourceLayers,
+        ))
+        assets.items += sourceComposition
+
+        val fit = minOf(512.0 / width.coerceAtLeast(1), 512.0 / height.coerceAtLeast(1))
+        fun vector(vararg values: Double) = JsonObj(linkedMapOf(
+            "a" to JsonNum(0),
+            "k" to JsonArr(values.mapTo(mutableListOf()) { JsonNum(it) }),
+        ))
+        val wrapperLayer = JsonObj(linkedMapOf(
+            "ddd" to JsonNum(0),
+            "ind" to JsonNum(1),
+            "ty" to JsonNum(0),
+            "nm" to ir.sina.tgsstudio.document.json.JsonStr("Source composition"),
+            "refId" to ir.sina.tgsstudio.document.json.JsonStr(assetId),
+            "ip" to JsonNum(0),
+            "op" to JsonNum(fps * 3.0),
+            "st" to JsonNum(sourceIp),
+            "sr" to JsonNum(1),
+            "ks" to JsonObj(linkedMapOf(
+                "a" to vector(width / 2.0, height / 2.0, 0.0),
+                "p" to vector(256.0, 256.0, 0.0),
+                "s" to vector(fit * 100.0, fit * 100.0, 100.0),
+                "r" to vector(0.0),
+                "o" to vector(100.0),
+            )),
+        ))
+        root["w"] = JsonNum(512)
+        root["h"] = JsonNum(512)
+        root["ip"] = JsonNum(0)
+        root["op"] = JsonNum(fps * 3.0)
+        root["layers"] = JsonArr(mutableListOf(wrapperLayer))
     }
 
     fun repair(doc: LottieDocument): RepairReport {
