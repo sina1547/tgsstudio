@@ -51,7 +51,7 @@ internal object AnimationKeyframeWindow {
             } else if (previous?.int("h") == 1) {
                 boundary["h"] = JsonNum(1)
             }
-            if (next != null) boundary["e"] = next["s"]?.deepCopy()
+            if (next != null) next["s"]?.let { boundary["e"] = it.deepCopy() }
             mutableListOf(boundary).apply {
                 addAll(all.filter { (it.double("t") ?: 0.0) > ip && (it.double("t") ?: 0.0) <= op }
                     .map { it.deepCopy() as JsonObj })
@@ -91,7 +91,7 @@ internal object AnimationKeyframeWindow {
     ) {
         if (previous.int("h") == 1) {
             boundary["h"] = JsonNum(1)
-            boundary["e"] = next["s"]?.deepCopy()
+            next["s"]?.let { boundary["e"] = it.deepCopy() }
             return
         }
         val cut = splitTemporal(previous, fraction)
