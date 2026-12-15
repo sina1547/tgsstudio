@@ -328,11 +328,16 @@ internal object AlightMotionXmlExporter {
     private fun sceneAssetXml(asset: JsonObj, fps: Double, assets: JsonArr?): String {
         val w = asset.int("w") ?: 512
         val h = asset.int("h") ?: 512
-        val layers = asset.arr("layers")?.items?.filterIsInstance<JsonObj>()?.asReversed()?.joinToString("\n") {
-            layerXml(it, fps, assets, w, h, "3000")
-        }.orEmpty()
+        val sourceLayers = asset.arr("layers")?.items?.filterIsInstance<JsonObj>().orEmpty()
+        val durationMs = (asset.double("_amDurationMs")?.takeIf { it > 0.0 }
+            ?: sourceLayers.maxOfOrNull { (it.double("op") ?: 0.0) * 1000.0 / fps.coerceAtLeast(1.0) }
+            ?: 3000.0).coerceAtLeast(1.0)
+        val duration = integerValue(durationMs)
+        val layers = sourceLayers.asReversed().joinToString("\n") {
+            layerXml(it, fps, assets, w, h, duration)
+        }
         return "<scene title=\"" + esc(asset.string("nm") ?: "") + "\" width=\"" + w +
-            "\" height=\"" + h + "\" fps=\"" + integerValue(fps) + "\" totalTime=\"3000\">" + layers + "</scene>"
+            "\" height=\"" + h + "\" fps=\"" + integerValue(fps) + "\" totalTime=\"" + duration + "\">" + layers + "</scene>"
     }
 
     private fun blendName(mode: Int): String? = when (mode) {
@@ -416,29 +421,11 @@ internal object AlightMotionXmlExporter {
             val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
             val body = frames.items.filterIsInstance<JsonObj>().joinToString("") { frame ->
                 val t = ((frame.double("t") ?: ip) - ip) / span
-                "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" + esc(encode(frame["s"])) + "\"" + easingAttribute(frame) + "/>"
+                "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" + esc(encode(frame["s"])) + "\"/>"
             }
             return "<" + tag + ">" + body + "</" + tag + ">"
         }
         return "<" + tag + " value=\"" + esc(encode(value)) + "\"/>"
-    }
-
-    /** Preserve Lottie's outgoing/incoming temporal interpolation when crossing the XML bridge. */
-    private fun easingAttribute(frame: JsonObj): String {
-        if (frame.int("h") == 1) return " e=\"hold\""
-        fun first(obj: JsonObj?, key: String): Double? {
-            val value = obj?.get(key)
-            return when (value) {
-                is JsonArr -> (value.items.firstOrNull() as? JsonNum)?.value?.toDouble()
-                is JsonNum -> value.value.toDouble()
-                else -> null
-            }
-        }
-        val ox = first(frame.obj("o"), "x") ?: return ""
-        val oy = first(frame.obj("o"), "y") ?: return ""
-        val ix = first(frame.obj("i"), "x") ?: return ""
-        val iy = first(frame.obj("i"), "y") ?: return ""
-        return " e=\"cubicBezier ${fmt(ox)} ${fmt(oy)} ${fmt(ix)} ${fmt(iy)}\""
     }
 
     private fun shapeStyle(items: List<JsonObj>): String? {
