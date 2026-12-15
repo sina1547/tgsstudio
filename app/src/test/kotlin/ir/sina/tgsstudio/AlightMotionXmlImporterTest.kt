@@ -19,6 +19,23 @@ import org.junit.Test
 
 class AlightMotionXmlImporterTest {
     @Test
+    fun preservesNegativeLayerInPointsInsteadOfDelayingThemToCompositionZero() {
+        val xml = """
+            <scene title="Negative timing" width="512" height="512" fps="60" totalTime="3000">
+              <nullobj id="1" label="Early layer" startTime="-500" endTime="1500">
+                <transform><location value="256,256,0"/></transform>
+              </nullobj>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "negative").document
+        val layer = imported.layers.single()
+
+        assertEquals(-30.0, layer.inPoint, 0.000001)
+        assertEquals(90.0, layer.outPoint, 0.000001)
+    }
+
+    @Test
     fun importsSceneSizeShapeTextAndAnimatedTransform() {
         val xml = """
             <scene title="XML Test" width="1080" height="1920" fps="30" totalTime="2000" bgcolor="#FF101010">
