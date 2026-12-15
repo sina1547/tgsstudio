@@ -41,9 +41,9 @@ class ExportTest {
 
         // The original composition is retained as a nested precomp, not destructively resized or clipped.
         val source = assertNotNull(decoded.precomps.singleOrNull())
-        assertEquals(800, source.width)
-        assertEquals(800, source.height)
-        assertEquals(240.0, source.outPoint - source.inPoint)
+        assertEquals(800, source.raw.int("w"))
+        assertEquals(800, source.raw.int("h"))
+        assertEquals(240.0, (source.raw.double("op") ?: 0.0) - (source.raw.double("ip") ?: 0.0))
         assertEquals("tgs_export_source", decoded.layers.single().refId)
     }
 
