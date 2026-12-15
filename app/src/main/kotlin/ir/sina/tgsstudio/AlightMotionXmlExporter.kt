@@ -826,7 +826,7 @@ internal object AlightMotionXmlExporter {
         val g = (values[1] * 255).roundToInt().coerceIn(0,255)
         val b = (values[2] * 255).roundToInt().coerceIn(0,255)
         val a = (values.getOrElse(3) { 1.0 } * 255).roundToInt().coerceIn(0,255)
-        return String.format(Locale.US, "#%02X%02X%02X%02X", a, r, g, b).lowercase(Locale.US)
+        return String.format(Locale.US, "#%02X%02X%02X%02X", a, r, g, b)
     }
 
     private fun colorHex(values: List<Double>): String {
@@ -834,7 +834,7 @@ internal object AlightMotionXmlExporter {
         val r = (values.getOrElse(0) { 1.0 } * 255).roundToInt().coerceIn(0,255)
         val g = (values.getOrElse(1) { 1.0 } * 255).roundToInt().coerceIn(0,255)
         val b = (values.getOrElse(2) { 1.0 } * 255).roundToInt().coerceIn(0,255)
-        return String.format(Locale.US, "#%02X%02X%02X%02X", a, r, g, b).lowercase(Locale.US)
+        return String.format(Locale.US, "#%02X%02X%02X%02X", a, r, g, b)
     }
 
     private fun JsonArr.toDoubles(): List<Double> = items.flatMap { value ->
