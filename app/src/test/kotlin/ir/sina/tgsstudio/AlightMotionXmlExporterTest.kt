@@ -114,7 +114,7 @@ class AlightMotionXmlExporterTest {
             {
               "v":"5.7.0","fr":60,"ip":0,"op":131,"w":512,"h":512,
               "layers":[{
-                "ty":3,"ind":1,"nm":"Spatially clipped","ip":0,"op":131,
+                "ty":3,"ind":1,"nm":"Spatially clipped","ip":0,"op":12,
                 "ks":{
                   "a":{"a":0,"k":[0,0]},
                   "p":{"a":1,"k":[
@@ -133,13 +133,13 @@ class AlightMotionXmlExporterTest {
         """.trimIndent()
         val source = TgsCodec.fromJson(json)
         val sourcePosition = source.layers.single().raw.obj("ks")!!.obj("p")!!
-        val expected = listOf(0.0, 4.0, 8.0).map { PropEval.values(sourcePosition, it)!! }
+        val expected = listOf(0.0, 4.0, 8.0, 12.0).map { PropEval.values(sourcePosition, it)!! }
 
         val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "spatial").document
         val importedPosition = imported.layers.single().raw.obj("ks")!!.obj("p")!!
 
-        listOf(0.0, 4.0, 8.0).forEachIndexed { index, frame ->
+        listOf(0.0, 4.0, 8.0, 12.0).forEachIndexed { index, frame ->
             val actual = PropEval.values(importedPosition, frame)!!
             assertEquals(expected[index][0], actual[0], 0.02)
             assertEquals(expected[index][1], actual[1], 0.02)
