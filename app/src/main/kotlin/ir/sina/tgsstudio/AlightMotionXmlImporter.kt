@@ -138,7 +138,11 @@ internal object AlightMotionXmlImporter {
             fun collectLayerElements(parent: Element): List<Element> = parent.elements().flatMap { child ->
                 val tag = child.localTag()
                 when {
-                    tag in setOf("layers", "group", "layer") -> collectLayerElements(child)
+                    // A scene-level group is a real layer with its own transform and opacity.
+                    // Keep it intact so buildSceneLayers can turn its children into a precomp;
+                    // flattening it here discards the group transform and changes child placement.
+                    tag == "group" -> listOf(child)
+                    tag in setOf("layers", "layer") -> collectLayerElements(child)
                     // A nested color node inside a generic wrapper is styling, not a full-canvas layer.
                     tag == "color" && parent.localTag() in setOf("layer", "group") -> emptyList()
                     tag in layerTags -> listOf(child)
@@ -174,18 +178,21 @@ internal object AlightMotionXmlImporter {
                     element.getAttribute("name").ifBlank { "$tag ${index + 1}" }
                 }
                 val transformElement = element.child("transform")
-                val nestedScene = if (tag == "embedscene") element.child("scene") else null
+                val nestedScene = when (tag) {
+                    "embedscene" -> element.child("scene")
+                    "group" -> element
+                    else -> null
+                }
                 val nestedWidth = nestedScene?.intAttr("width", canvasWidth)?.coerceIn(16, 4096) ?: canvasWidth
                 val nestedHeight = nestedScene?.intAttr("height", canvasHeight)?.coerceIn(16, 4096) ?: canvasHeight
                 // Alight Motion's embedScene location is already compensated for its
-                // serialized pivot. Treating that offset as a Lottie anchor applies it twice
-                // and moves nested artwork out of its intended slot. Keep the source pivot in
-                // _amXml for lossless round-tripping, but anchor the precomp at its own centre.
+                // serialized pivot. Treating that offset as a Lottie anchor applies it twice.
+                // Ordinary groups keep their own serialized pivot and transform.
                 val precompPivotCenter = if (tag == "embedscene") nestedWidth / 2.0 to nestedHeight / 2.0 else null
                 val transform = transformElement?.toTransform(start, end, canvasWidth, canvasHeight, precompPivotCenter)
                     ?: defaultTransform(canvasWidth, canvasHeight, precompPivotCenter)
                 val layer = when {
-                    tag == "embedscene" -> {
+                    tag in setOf("embedscene", "group") -> {
                         if (nestedScene == null) {
                             skipped++
                             null
@@ -220,7 +227,7 @@ internal object AlightMotionXmlImporter {
                     // If the immediate sibling cannot be imported, the source is no longer
                     // a valid track-matte source. Restore it as an ordinary visible layer.
                     sourceForThisElement?.remove("td")
-                    if (tag !in setOf("embedscene")) skipped++
+                    if (tag !in setOf("embedscene", "group")) skipped++
                 } else {
                     // The preceding AM sibling in document order is above this one. After the
                     // bottom-to-top -> top-to-bottom reversal, a mask layer is therefore the
