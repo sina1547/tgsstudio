@@ -4,6 +4,7 @@ import ir.sina.tgsstudio.document.json.*
 import ir.sina.tgsstudio.renderer.PropEval
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * Clips animated properties to the visible layer interval without clamping their values.
@@ -175,11 +176,11 @@ internal object AnimationKeyframeWindow {
         val ti = numbers(start["ti"]) ?: return null
         val dimensions = min(min(p0.size, p3.size), min(to.size, ti.size))
         if (dimensions < 2) return null
-        val u = progress.coerceIn(0.0, 1.0)
         val startPoint = DoubleArray(dimensions) { p0[it] }
         val endPoint = DoubleArray(dimensions) { p3[it] }
         val control1 = DoubleArray(dimensions) { p0[it] + to[it] }
         val control2 = DoubleArray(dimensions) { p3[it] + ti[it] }
+        val u = spatialParameter(startPoint, control1, control2, endPoint, progress)
         fun mix(a: DoubleArray, b: DoubleArray) = DoubleArray(dimensions) { a[it] + (b[it] - a[it]) * u }
         val a = mix(startPoint, control1)
         val b = mix(control1, control2)
@@ -192,6 +193,43 @@ internal object AnimationKeyframeWindow {
         } else {
             DoubleArray(dimensions) { a[it] - startPoint[it] } to DoubleArray(dimensions) { d[it] - f[it] }
         }
+    }
+
+    /** Match PropEval's arc-length reparameterization before splitting spatial Beziers. */
+    private fun spatialParameter(
+        start: DoubleArray,
+        control1: DoubleArray,
+        control2: DoubleArray,
+        end: DoubleArray,
+        progress: Double,
+    ): Double {
+        val dimensions = min(start.size, end.size)
+        fun at(u: Double) = DoubleArray(dimensions) { d ->
+            val w = 1.0 - u
+            w * w * w * start[d] + 3.0 * w * w * u * control1[d] +
+                3.0 * w * u * u * control2[d] + u * u * u * end[d]
+        }
+        val steps = 32
+        val cumulative = DoubleArray(steps + 1)
+        var previous = at(0.0)
+        for (i in 1..steps) {
+            val current = at(i.toDouble() / steps)
+            var squared = 0.0
+            for (d in 0 until dimensions) {
+                val delta = current[d] - previous[d]
+                squared += delta * delta
+            }
+            cumulative[i] = cumulative[i - 1] + sqrt(squared)
+            previous = current
+        }
+        val total = cumulative[steps]
+        if (total <= 0.0) return 0.0
+        val target = progress.coerceIn(0.0, 1.0) * total
+        var index = 1
+        while (index < steps && cumulative[index] < target) index++
+        val span = cumulative[index] - cumulative[index - 1]
+        val fraction = if (span > 0.0) (target - cumulative[index - 1]) / span else 0.0
+        return (index - 1 + fraction) / steps
     }
 
     private fun setEasing(frame: JsonObj, out: Point, incoming: Point) {
