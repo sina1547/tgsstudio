@@ -115,6 +115,53 @@ class AlightMotionXmlExporterTest {
     }
 
     @Test
+    fun preservesPrecompStartFrameOffsetAcrossNativeXmlRoundTrip() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,
+              "assets":[{
+                "id":"offset_comp","w":512,"h":512,
+                "layers":[{
+                  "ty":3,"ind":1,"nm":"Moving null","ip":0,"op":180,"st":0,
+                  "ks":{
+                    "a":{"a":0,"k":[0,0]},
+                    "p":{"a":1,"k":[
+                      {"t":0,"s":[0,0,0]},
+                      {"t":180,"s":[180,0,0]}
+                    ]},
+                    "s":{"a":0,"k":[100,100,100]},
+                    "r":{"a":0,"k":0},
+                    "o":{"a":0,"k":100}
+                  }
+                }]
+              }],
+              "layers":[{
+                "ty":0,"ind":1,"nm":"Offset precomp","refId":"offset_comp",
+                "ip":0,"op":60,"st":-96,"sr":1,
+                "ks":{
+                  "a":{"a":0,"k":[0,0]},
+                  "p":{"a":0,"k":[0,0]},
+                  "s":{"a":0,"k":[100,100]},
+                  "r":{"a":0,"k":0},
+                  "o":{"a":0,"k":100}
+                }
+              }]
+            }
+        """.trimIndent()
+        val source = TgsCodec.fromJson(json)
+        val expectedX = SceneBuilder(source).build(0.0).single().children.single().matrix.mapX(0.0, 0.0)
+        assertEquals(96.0, expectedX, 0.001)
+
+        val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
+        assertTrue("The embedded source timeline must begin at the precomp's actual source frame",
+            xml.contains("startTime=\\"-1600\\"") && xml.contains("endTime=\\"1400\\""))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "precomp offset").document
+        val actualX = SceneBuilder(imported).build(0.0).single().children.single().matrix.mapX(0.0, 0.0)
+        assertEquals("Precomp start offset must not reset its child animation to frame zero", expectedX, actualX, 0.001)
+    }
+
+    @Test
     fun reanchorsOpacityAtTheVisibleLayerInPoint() {
         val json = """
             {
