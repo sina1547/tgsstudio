@@ -252,8 +252,17 @@ class AlightMotionXmlExporterTest {
               ]
             }
         """.trimIndent()
-        val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
+        val source = TgsCodec.fromJson(json)
+        val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
         assertTrue("Parented TGS layers must opt into Lottie anchor semantics", xml.contains("parent=\"1\" lottieParentTransform=\"true\""))
+
+        val expected = SceneBuilder(source).build(0.0).single { it.name == "Child" }.matrix
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "parent transform").document
+        val actual = SceneBuilder(imported).build(0.0).single { it.name == "Child" }.matrix
+        assertEquals("Parent anchor and transform must not move child layers on XML round-trip",
+            expected.mapX(0.0, 0.0), actual.mapX(0.0, 0.0), 0.001)
+        assertEquals("Parent rotation and scale must remain applied to child layers",
+            expected.mapY(0.0, 0.0), actual.mapY(0.0, 0.0), 0.001)
     }
 
     @Test
