@@ -46,6 +46,35 @@ class AlightMotionXmlExporterTest {
     }
 
     @Test
+    fun exportsNestedPrecompositionsWithTheirActualDuration() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":180,"w":512,"h":512,
+              "assets":[{
+                "id":"long_comp","nm":"Long source","w":1080,"h":1080,"_amDurationMs":8000,
+                "layers":[{
+                  "ty":3,"ind":1,"nm":"Nested layer","ip":0,"op":480,
+                  "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[540,540]},
+                    "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                }]
+              }],
+              "layers":[{
+                "ty":0,"ind":1,"nm":"Long precomp","refId":"long_comp","ip":0,"op":180,
+                "ks":{"a":{"a":0,"k":[540,540]},"p":{"a":0,"k":[256,256]},
+                  "s":{"a":0,"k":[47.4074,47.4074]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+              }]
+            }
+        """.trimIndent()
+        val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
+        assertTrue("Nested composition dimensions must remain independent of Telegram's root canvas",
+            xml.contains("width=\"1080\" height=\"1080\""))
+        assertTrue("Nested composition duration must not be forced to three seconds",
+            xml.contains("totalTime=\"8000\""))
+        assertTrue("Nested layer out-point must use the original composition timeline",
+            xml.contains("endTime=\"8000\""))
+    }
+
+    @Test
     fun marksParentedLottieLayersForAnchorAwareNativeParentTransforms() {
         val json = """
             {
