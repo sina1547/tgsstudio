@@ -2,8 +2,8 @@ package ir.sina.tgsstudio.ui
 
 import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.document.json.JsonParser
-import kotlin.test.Test
-import kotlin.test.assertEquals
+import org.junit.Assert.assertEquals
+import org.junit.Test
 
 class LottieFrameRendererTest {
     @Test fun normalizesStableMatteSourceToImmediatelyPrecedeTarget() {
