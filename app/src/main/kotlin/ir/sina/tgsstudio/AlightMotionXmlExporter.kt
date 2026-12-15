@@ -421,11 +421,21 @@ internal object AlightMotionXmlExporter {
             val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
             val body = frames.items.filterIsInstance<JsonObj>().joinToString("") { frame ->
                 val t = ((frame.double("t") ?: ip) - ip) / span
-                "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" + esc(encode(frame["s"])) + "\"" + easingAttribute(frame) + "/>"
+                "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" + esc(encode(frame["s"])) + "\"" + easingAttribute(frame) + spatialAttributes(frame, factor) + "/>"
             }
             return "<" + tag + ">" + body + "</" + tag + ">"
         }
         return "<" + tag + " value=\"" + esc(encode(value)) + "\"/>"
+    }
+
+    /** Preserve Lottie's spatial motion tangents without applying position offsets to vectors. */
+    private fun spatialAttributes(frame: JsonObj, factor: Double): String {
+        val to = frame["to"]?.let { valueString(it, factor) }?.takeIf { it.isNotBlank() }
+        val ti = frame["ti"]?.let { valueString(it, factor) }?.takeIf { it.isNotBlank() }
+        return buildString {
+            if (to != null) append(" to=\"").append(esc(to)).append("\"")
+            if (ti != null) append(" ti=\"").append(esc(ti)).append("\"")
+        }
     }
 
     /** Preserve Lottie's outgoing/incoming temporal interpolation when crossing the XML bridge. */
