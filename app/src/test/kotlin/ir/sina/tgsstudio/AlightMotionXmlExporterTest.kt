@@ -188,4 +188,53 @@ class AlightMotionXmlExporterTest {
         assertTrue("The intermediate stop at 4/9 must not be discarded", stops.orEmpty().contains("0.444444:"))
     }
 
+
+    @Test
+    fun exportsIndependentFillStrokeAndGradientOpacityAsEditableLayerProperties() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,"nm":"Paint opacity regression",
+              "layers":[
+                {
+                  "ty":4,"ind":1,"nm":"Fill opacity","ip":0,"op":60,
+                  "ks":{"a":0,"k":{"a":[0,0],"p":[100,100],"s":[100,100],"r":0,"o":100}},
+                  "shapes":[{"ty":"gr","it":[
+                    {"ty":"sh","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"v":[[-20,-20],[20,-20],[0,20]],"c":true}}},
+                    {"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":50}},
+                    {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                  ]}]
+                },
+                {
+                  "ty":4,"ind":2,"nm":"Stroke opacity","ip":0,"op":60,
+                  "ks":{"a":0,"k":{"a":[0,0],"p":[256,256],"s":[100,100],"r":0,"o":100}},
+                  "shapes":[{"ty":"gr","it":[
+                    {"ty":"sh","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"v":[[-20,-20],[20,-20],[0,20]],"c":true}}},
+                    {"ty":"st","c":{"a":0,"k":[0,1,0,1]},"o":{"a":0,"k":25},"w":{"a":0,"k":8},"lc":2,"lj":2},
+                    {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                  ]}]
+                },
+                {
+                  "ty":4,"ind":3,"nm":"Gradient opacity","ip":0,"op":60,
+                  "ks":{"a":0,"k":{"a":[0,0],"p":[400,256],"s":[100,100],"r":0,"o":100}},
+                  "shapes":[{"ty":"gr","it":[
+                    {"ty":"sh","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"v":[[-20,-20],[20,-20],[0,20]],"c":true}}},
+                    {"ty":"gf","g":{"p":2,"k":{"a":0,"k":[0,1,0,0,1,0,0,1]}},"s":{"a":0,"k":[-20,0]},"e":{"a":0,"k":[20,0]},"t":1,"o":{"a":0,"k":40}},
+                    {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                  ]}]
+                }
+              ]
+            }
+        """.trimIndent()
+        val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
+
+        assertTrue("Fill opacity must be represented by an editable native opacity property", xml.contains("<opacity value=\"0.500000\"/>"))
+        assertTrue("Stroke opacity must be represented by an editable native opacity property", xml.contains("<opacity value=\"0.250000\"/>"))
+        assertTrue("Gradient opacity must be represented by an editable native opacity property", xml.contains("<opacity value=\"0.400000\"/>"))
+        assertTrue("The fill style must remain identifiable as a color fill", xml.contains("fillType=\"color\""))
+        assertTrue("The gradient style must remain identifiable as a gradient fill", xml.contains("fillType=\"gradient\""))
+        assertTrue("Fill RGB channels must be exported as ARGB", xml.contains("<fillColor value=\"#ffff0000\"/>"))
+        assertTrue("Stroke RGB channels must be exported as ARGB", xml.contains("<color value=\"#ff00ff00\"/>"))
+        assertTrue("Stroke style must remain identifiable in its own editable layer", xml.contains("<path-stroke"))
+    }
+
 }
