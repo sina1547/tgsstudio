@@ -552,6 +552,42 @@ class AlightMotionXmlImporterTest {
         assertEquals("Friday ", content)
     }
     @Test
+    fun preservesSceneGroupAsPrecompositionWithItsOwnTransformAndOpacity() {
+        val xml = """
+            <scene title="Group transform" width="512" height="512" fps="30" totalTime="1000">
+              <group id="group" label="Transformed group" startTime="0" endTime="1000">
+                <transform>
+                  <location value="120,140,0"/>
+                  <pivot value="0,0"/>
+                  <scale value="1,1"/>
+                  <opacity value="0.5"/>
+                </transform>
+                <layers>
+                  <shape id="child" label="Child shape" s=".rect" fillType="color">
+                    <transform><location value="30,40,0"/></transform>
+                    <fillColor value="#ffff0000"/>
+                    <property name="size" type="vec2" value="20,20"/>
+                  </shape>
+                </layers>
+              </group>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "group transform")
+        val scene = SceneBuilder(imported.document).build(0.0)
+        val group = scene.layers.single()
+        val child = group.children.single()
+        val world = group.matrix * child.matrix
+
+        assertEquals("Transformed group", group.name)
+        assertEquals(0.5, group.opacity, 0.001)
+        assertEquals("Child shape", child.name)
+        assertEquals(150.0, world.mapX(0.0, 0.0), 0.001)
+        assertEquals(180.0, world.mapY(0.0, 0.0), 0.001)
+        assertEquals(1, imported.document.precomps.size)
+    }
+
+    @Test
     fun mapsAlightMotionPrecompPivotOffsetsFromNestedSceneCentre() {
         // Transform values mirror the nested Group 1 / day-card structure in
         // "تقویم اسفند.xml": the XML pivot is relative to each nested scene centre.
