@@ -366,6 +366,10 @@ internal object AlightMotionXmlImporter {
             ?: e.descendants().firstOrNull { it.localTag() == "color" && strokeElement == null }
         val fill = fillElement?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
         val gradient = e.descendants().firstOrNull { it.localTag() == "gradient" }
+        val evenOddFill = e.descendants().any { contour ->
+            contour.localTag() == "contour" &&
+                (contour.getAttribute("exclude").equals("true", true) || contour.getAttribute("exclude") == "1")
+        }
         if (fillType !in setOf("none", "stroke")) {
             if (gradient != null) {
                 val stops = gradient.getAttribute("stops").split(';').mapNotNull { entry ->
@@ -375,14 +379,14 @@ internal object AlightMotionXmlImporter {
                     position.coerceIn(0.0, 1.0) to color
                 }.sortedBy { it.first }.take(32)
                 if (stops.size >= 2) {
-                    items += Creator.gradientFill(stops)
+                    items += Creator.gradientFill(stops).also { if (evenOddFill) it.putInt("r", 2) }
                 } else {
                     val first = parseColor(gradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)
                     val last = parseColor(gradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
-                    items += Creator.gradientFill(first, last)
+                    items += Creator.gradientFill(first, last).also { if (evenOddFill) it.putInt("r", 2) }
                 }
             } else if (fill != null || fillType == "color") {
-                items += Creator.fill(fill ?: Rgba(1.0, 1.0, 1.0, 1.0))
+                items += Creator.fill(fill ?: Rgba(1.0, 1.0, 1.0, 1.0)).also { if (evenOddFill) it.putInt("r", 2) }
             }
         }
         if (strokeElement != null && strokeElement.getAttribute("enabled") != "false") {
