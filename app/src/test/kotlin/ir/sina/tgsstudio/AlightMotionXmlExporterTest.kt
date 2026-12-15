@@ -18,7 +18,7 @@ class AlightMotionXmlExporterTest {
                 "ks":{
                   "a":{"a":0,"k":[0,0]},
                   "p":{"a":1,"k":[
-                    {"t":0,"s":[10,20,0],"e":[110,120,0],"o":{"x":[0.25],"y":[0.1]},"i":{"x":[0.75],"y":[0.9]}},
+                    {"t":0,"s":[10,20,0],"e":[110,120,0],"to":[40,0,0],"ti":[-20,0,0],"o":{"x":[0.25],"y":[0.1]},"i":{"x":[0.75],"y":[0.9]}},
                     {"t":60,"s":[110,120,0]}
                   ]},
                   "s":{"a":0,"k":[100,100]},
@@ -40,6 +40,8 @@ class AlightMotionXmlExporterTest {
         val ks = imported.layers.single().raw.obj("ks")!!
         val positionFrames = ks.obj("p")!!.arr("k")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
         assertEquals(2, positionFrames.size)
+        assertEquals(40.0, positionFrames.first().arr("to")!!.items.first().let { (it as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble() }, 0.000001)
+        assertEquals(-20.0, positionFrames.first().arr("ti")!!.items.first().let { (it as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble() }, 0.000001)
         assertEquals(0.25, positionFrames.first().obj("o")!!.arr("x")!!.items.first().let { (it as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble() }, 0.000001)
         val opacityFrames = ks.obj("o")!!.arr("k")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
         assertEquals(1, opacityFrames.first().int("h"))
