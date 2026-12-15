@@ -360,7 +360,7 @@ internal object AlightMotionXmlImporter {
                     val position = parts.getOrNull(0)?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
                     val color = parseColor(parts.getOrNull(1)) ?: return@mapNotNull null
                     position.coerceIn(0.0, 1.0) to color
-                }.sortedBy { it.first }.take(9)
+                }.sortedBy { it.first }.take(32)
                 if (stops.size >= 2) {
                     items += Creator.gradientFill(stops)
                 } else {
@@ -373,17 +373,32 @@ internal object AlightMotionXmlImporter {
             }
         }
         if (strokeElement != null && strokeElement.getAttribute("enabled") != "false") {
-            val color = strokeElement.descendants(includeSelf = true)
-                .firstOrNull { it.localTag() in setOf("color", "fillcolor") }
-                ?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
-                ?: parseColor(strokeElement.getAttribute("color")) ?: Rgba(0.0, 0.0, 0.0, 1.0)
             // Alight Motion exports stroke thickness as end-size, not width.
             val sizeElement = strokeElement.child("size")
             val strokeWidth = sizeElement?.getAttribute("value")?.toDoubleOrNull()
                 ?: sizeElement?.elements()?.firstOrNull { it.localTag() == "kf" }?.doubleAttr("v", 2.0)
                 ?: strokeElement.doubleAttr("width", strokeElement.doubleAttr("end-size", 2.0))
             val safeStrokeWidth = strokeWidth.coerceIn(0.1, 256.0)
-            items += Creator.stroke(color, safeStrokeWidth)
+            val strokeGradient = strokeElement.descendants(includeSelf = true).firstOrNull { it.localTag() == "gradient" }
+            if (strokeGradient != null) {
+                val stops = strokeGradient.getAttribute("stops").split(';').mapNotNull { entry ->
+                    val parts = entry.split(':', limit = 2)
+                    val position = parts.getOrNull(0)?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+                    val color = parseColor(parts.getOrNull(1)) ?: return@mapNotNull null
+                    position.coerceIn(0.0, 1.0) to color
+                }.sortedBy { it.first }.take(32)
+                val safeStops = if (stops.size >= 2) stops else listOf(
+                    0.0 to (parseColor(strokeGradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)),
+                    1.0 to (parseColor(strokeGradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)),
+                )
+                items += Creator.gradientStroke(safeStops, safeStrokeWidth)
+            } else {
+                val color = strokeElement.descendants(includeSelf = true)
+                    .firstOrNull { it.localTag() in setOf("color", "fillcolor") }
+                    ?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
+                    ?: parseColor(strokeElement.getAttribute("color")) ?: Rgba(0.0, 0.0, 0.0, 1.0)
+                items += Creator.stroke(color, safeStrokeWidth)
+            }
         }
         val group = Creator.group(label, *items.toTypedArray())
         val layer = baseLayer(index, 4, label, ip, op, ks)
