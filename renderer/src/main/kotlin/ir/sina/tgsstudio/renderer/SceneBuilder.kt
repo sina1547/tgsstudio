@@ -342,14 +342,19 @@ class SceneBuilder(private val doc: LottieDocument) {
                 }
                 ShapeKind.REPEATER -> unsupported += "repeater"
                 ShapeKind.MERGE -> {
-                    // Lottie Merge (mm=1) concatenates the preceding paths into one paint
-                    // operation. SceneDrawer already submits those contours as one Compose Path,
-                    // so this mode is natively representable. Boolean modes still require a
-                    // geometric Path.op implementation and must stay on the Lottie renderer.
+                    // Merge mode 5 is equivalent to even-odd fill for fill-only groups.
+                    // A stroke needs the actual boolean boundary, so retain Lottie's renderer.
                     val mode = raw.int("mm") ?: 1
                     when (mode) {
                         1 -> Unit
-                        5 -> excludeIntersections = true
+                        5 -> {
+                            excludeIntersections = true
+                            if (items.drop(idx + 1).any {
+                                    it.kind == ShapeKind.STROKE || it.kind == ShapeKind.GRADIENT_STROKE
+                                }) {
+                                unsupported += "exclude merge paths with stroke"
+                            }
+                        }
                         else -> unsupported += "merge paths mode $mode"
                     }
                 }
