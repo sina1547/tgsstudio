@@ -890,4 +890,54 @@ class AlightMotionXmlImporterTest {
         assertEquals(1.0, (encoded.items[15] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
     }
 
+
+
+    @Test
+    fun importsGradientFillWithoutTruncatingMoreThanNineStops() {
+        val stops = (0 until 12).joinToString(";") { index ->
+            val position = index / 11.0
+            val red = (index * 20).coerceAtMost(255)
+            "${"%.6f".format(java.util.Locale.ROOT, position)}:#FF${"%02X".format(red)}00FF"
+        }
+        val xml = """
+            <scene title="Many gradient stops" width="512" height="512" fps="30" totalTime="1000">
+              <shape id="gradient" label="12-stop fill" s=".rect" fillType="gradient">
+                <transform><location value="256,256,0"/></transform>
+                <gradient type="linear" startColor="#FF0000FF" endColor="#FFFF00FF" stops="$stops" start="0,0" end="1,0"/>
+                <property name="size" type="vec2" value="120,80"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "gradient stops")
+        val layer = imported.document.layers.single { it.name == "12-stop fill" }
+        val group = layer.node.arr("shapes")!!.items.filterIsInstance<JsonObj>().single()
+        val gradient = group.arr("it")!!.items.filterIsInstance<JsonObj>().single { it.string("ty") == "gf" }
+        assertEquals(12, gradient.obj("g")!!.int("p"))
+    }
+
+    @Test
+    fun importsGradientStrokeAsEditableGradientStrokeStyle() {
+        val xml = """
+            <scene title="Gradient stroke" width="512" height="512" fps="30" totalTime="1000">
+              <shape id="stroke" label="Gradient stroke" s=".rect" fillType="none">
+                <transform><location value="256,256,0"/></transform>
+                <path-stroke direction="centered" join="round">
+                  <gradient type="linear" startColor="#FFFF0000" endColor="#FF0000FF"
+                    stops="0.000000:#FFFF0000;0.500000:#FF00FF00;1.000000:#FF0000FF"
+                    start="0,0" end="1,0"/>
+                  <size value="7"/>
+                </path-stroke>
+                <property name="size" type="vec2" value="120,80"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "gradient stroke")
+        val layer = imported.document.layers.single { it.name == "Gradient stroke" }
+        val group = layer.node.arr("shapes")!!.items.filterIsInstance<JsonObj>().single()
+        val gradientStroke = group.arr("it")!!.items.filterIsInstance<JsonObj>().single { it.string("ty") == "gs" }
+        assertEquals(3, gradientStroke.obj("g")!!.int("p"))
+        assertEquals(7.0, gradientStroke.obj("w")!!.double("k")!!, 0.001)
+    }
 }
