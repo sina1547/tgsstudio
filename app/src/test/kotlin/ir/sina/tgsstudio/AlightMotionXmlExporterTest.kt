@@ -33,7 +33,7 @@ class AlightMotionXmlExporterTest {
             }
         """.trimIndent()
         val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
-        assertTrue(xml.contains("e=\"cubicBezier 0.25 0.1 0.75 0.9\""))
+        assertTrue(xml.contains("e=\"cubicBezier 0.250000 0.100000 0.750000 0.900000\""))
         assertTrue(xml.contains("e=\"hold\""))
 
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "temporal").document
