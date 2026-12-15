@@ -34,11 +34,13 @@ class AlightMotionXmlExporterTest {
             xml.contains("<contour d=") && xml.contains("exclude=\\"true\\""))
 
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "compound glyph").document
-        fun findEvenOdd(value: JsonObj): JsonObj? {
-            if (value.string("ty") in setOf("fl", "gf") && value.int("r") == 2) return value
-            return value.arr("it")?.items?.filterIsInstance<JsonObj>()?.firstNotNullOfOrNull(::findEvenOdd)
+        fun findEvenOdd(value: ir.sina.tgsstudio.document.json.JsonValue): JsonObj? = when (value) {
+            is JsonObj -> if (value.string("ty") in setOf("fl", "gf") && value.int("r") == 2) value
+                else value.fields.values.firstNotNullOfOrNull(::findEvenOdd)
+            is ir.sina.tgsstudio.document.json.JsonArr -> value.items.firstNotNullOfOrNull(::findEvenOdd)
+            else -> null
         }
-        val fill = imported.layers.single().shapes.firstNotNullOfOrNull { findEvenOdd(it.raw) }
+        val fill = findEvenOdd(imported.root)
         assertTrue("Even-odd fill must survive XML re-import", fill != null)
         assertEquals(2, fill!!.int("r"))
     }
