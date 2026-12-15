@@ -96,7 +96,11 @@ internal object AnimationKeyframeWindow {
             return
         }
         val cut = splitTemporal(previous, fraction)
-        setEasing(boundary, cut.suffixOut, cut.suffixIn)
+        // Missing Lottie temporal handles mean linear interpolation. Do not serialize
+        // synthetic cubic handles for that case: a 1,1,1,1 curve is degenerate.
+        if (previous.obj("o") != null && previous.obj("i") != null) {
+            setEasing(boundary, cut.suffixOut, cut.suffixIn)
+        }
         if (preserveSpatial) {
             spatialCut(previous, next, cut.progress, suffix = true)?.let { (to, ti) ->
                 boundary["to"] = jsonArray(to)
@@ -119,7 +123,9 @@ internal object AnimationKeyframeWindow {
             return
         }
         val cut = splitTemporal(previous, fraction)
-        setEasing(previous, cut.prefixOut, cut.prefixIn)
+        if (previous.obj("o") != null && previous.obj("i") != null) {
+            setEasing(previous, cut.prefixOut, cut.prefixIn)
+        }
         if (preserveSpatial) {
             spatialCut(previous, next, cut.progress, suffix = false)?.let { (to, ti) ->
                 previous["to"] = jsonArray(to)
