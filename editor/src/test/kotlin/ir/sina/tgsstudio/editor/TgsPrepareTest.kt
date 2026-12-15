@@ -45,6 +45,31 @@ class TgsPrepareTest {
         assertFalse(TgsPrepare.repaired(s.doc).second.any)
     }
 
+    @Test fun telegramExportWrapsOversizedAndLongRootScenesInACompliantPrecomp() {
+        val doc = Creator.blankDocument("oversized source")
+        EditorSession(doc).addRect(540.0, 540.0, 120.0, 120.0)
+        doc.root.putDouble("w", 1080.0)
+        doc.root.putDouble("h", 1080.0)
+        doc.root.putDouble("op", 240.0)
+        val originalLayerCount = doc.layers.size
+
+        val (clean, _) = TgsPrepare.telegramExport(doc)
+        val rootLayer = clean.layers.single()
+        val source = clean.precomps.single()
+
+        assertEquals(512, clean.width)
+        assertEquals(512, clean.height)
+        assertEquals(3.0, clean.durationSeconds, 0.000001)
+        assertEquals(0, rootLayer.type)
+        assertEquals("tgs_export_source", rootLayer.refId)
+        assertEquals(1080, source.width)
+        assertEquals(1080, source.height)
+        assertEquals(240.0, source.raw.double("op")!!, 0.000001)
+        assertEquals(originalLayerCount, source.layers.size)
+        assertEquals(1080.0, doc.width.toDouble(), 0.000001, "export must not mutate the editable source project")
+        assertEquals(4.0, doc.durationSeconds, 0.000001)
+    }
+
     @Test fun telegramExportCompactsImportedFloatingPointPrecisionWithoutChangingTheProject() {
         val doc = Creator.blankDocument("precision")
         doc.root.putDouble("precisionProbe", 1.234567)
