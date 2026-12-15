@@ -1,6 +1,7 @@
 package ir.sina.tgsstudio
 
 import ir.sina.tgsstudio.parser.TgsCodec
+import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.renderer.SceneBuilder
 import ir.sina.tgsstudio.renderer.PropEval
 import org.junit.Assert.assertEquals
