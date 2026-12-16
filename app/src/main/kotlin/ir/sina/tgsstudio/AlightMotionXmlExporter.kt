@@ -983,7 +983,8 @@ internal object AlightMotionXmlExporter {
             return if (d.isBlank()) "" else "<path d=\"" + esc(d) + "\"/>"
         }
 
-        val frames = (value as? JsonArr)?.items?.filterIsInstance<JsonObj>().orEmpty()
+        val frames = AnimationKeyframeWindow.forPathLayer(property, ip, op)
+            .ifEmpty { (value as? JsonArr)?.items?.filterIsInstance<JsonObj>().orEmpty() }
         val pathFrames = frames.mapNotNull { frame ->
             val path = when (val start = frame["s"]) {
                 is JsonObj -> start
@@ -1024,10 +1025,15 @@ internal object AlightMotionXmlExporter {
             val keyframe = pathFrames[frameIndex].first
             val outgoing = keyframe.obj("o") ?: return ""
             val incoming = keyframe.obj("i") ?: return ""
-            val x1 = outgoing.double("x") ?: return ""
-            val y1 = outgoing.double("y") ?: return ""
-            val x2 = incoming.double("x") ?: return ""
-            val y2 = incoming.double("y") ?: return ""
+            fun component(value: JsonObj, key: String): Double? = when (val item = value[key]) {
+                is JsonNum -> item.value.toDouble()
+                is JsonArr -> (item.items.firstOrNull() as? JsonNum)?.value?.toDouble()
+                else -> null
+            }
+            val x1 = component(outgoing, "x") ?: return ""
+            val y1 = component(outgoing, "y") ?: return ""
+            val x2 = component(incoming, "x") ?: return ""
+            val y2 = component(incoming, "y") ?: return ""
             return " e=\"cubicBezier $x1 $y1 $x2 $y2\""
         }
         fun propertyXml(tag: String, knotIndex: Int, key: String): String {
