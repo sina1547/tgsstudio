@@ -218,6 +218,40 @@ class AlightMotionXmlExporterTest {
     }
 
     @Test
+    fun clipsAnimatedPathMorphsAtTheVisibleCompositionInPoint() {
+        val path0 = """{"c":true,"v":[[0,0],[10,0],[10,10]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}"""
+        val path300 = """{"c":true,"v":[[300,0],[310,0],[310,10]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}"""
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":60,"op":240,"w":512,"h":512,
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Moving path","ip":0,"op":300,"st":0,
+                "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                "shapes":[{"ty":"gr","it":[
+                  {"ty":"sh","nm":"Morph","ks":{"a":1,"k":[
+                    {"t":0,"s":[$path0],"e":[$path300],"o":{"x":[0.333],"y":[0.333]},"i":{"x":[0.667],"y":[0.667]}},
+                    {"t":300,"s":[$path300]}
+                  ]}},
+                  {"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100}},
+                  {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                ]}]
+              }]
+            }
+        """.trimIndent()
+        val source = TgsCodec.fromJson(json)
+        val expectedX = SceneBuilder(source).build(60.0).layers.single().items.single().contours.single().segments.first().x0
+        assertEquals(316.0, expectedX, 0.001)
+
+        val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
+        assertTrue("The path must be sampled at the first visible frame, not its earlier source keyframe",
+            xml.contains("<p><kf t=\"0.000000\" v=\"60.000000,0.000000\""))
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "path clip").document
+        val actualX = SceneBuilder(imported).build(0.0).layers.single().items.single().contours.single().segments.first().x0
+        assertEquals("Path morph geometry must match the source composition at its non-zero in-point",
+            expectedX, actualX, 0.001)
+    }
+
+    @Test
     fun reanchorsOpacityAtTheVisibleLayerInPoint() {
         val json = """
             {
