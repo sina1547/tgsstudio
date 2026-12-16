@@ -6,6 +6,7 @@ import ir.sina.tgsstudio.renderer.SceneBuilder
 import ir.sina.tgsstudio.renderer.SceneBoundsScanner
 import ir.sina.tgsstudio.renderer.PropEval
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
