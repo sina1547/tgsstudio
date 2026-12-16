@@ -1002,8 +1002,12 @@ internal object AlightMotionXmlExporter {
             return if (d.isBlank()) "" else "<path d=\"" + esc(d) + "\"/>"
         }
 
-        val frames = AnimationKeyframeWindow.forPathLayer(property, ip, op)
-            .ifEmpty { (value as? JsonArr)?.items?.filterIsInstance<JsonObj>().orEmpty() }
+        val sourceFrames = (value as? JsonArr)?.items?.filterIsInstance<JsonObj>().orEmpty()
+        val clippedFrames = AnimationKeyframeWindow.forPathLayer(property, ip, op)
+        require(sourceFrames.isEmpty() || clippedFrames.isNotEmpty()) {
+            "Unable to sample animated Bézier path at the visible layer boundary; refusing to export incomplete geometry."
+        }
+        val frames = if (sourceFrames.isNotEmpty()) clippedFrames else sourceFrames
         val pathFrames = frames.mapNotNull { frame ->
             val path = when (val start = frame["s"]) {
                 is JsonObj -> start
