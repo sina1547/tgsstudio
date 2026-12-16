@@ -505,11 +505,17 @@ class AlightMotionXmlExporterTest {
                 "shapes":[{"ty":"gr","nm":"Outer group","it":[
                   {"ty":"gr","nm":"Boolean parent","it":[
                     {"ty":"gr","nm":"Left contour","it":[
-                      {"ty":"sh","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]],"v":[[-20,-20],[20,-20],[20,20],[-20,20]],"c":true}}},
+                      {"ty":"sh","ks":{"a":1,"k":[
+                        {"t":0,"s":[{"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]],"v":[[-20,-20],[20,-20],[20,20],[-20,20]],"c":true}]},
+                        {"t":60,"s":[{"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]],"v":[[-18,-20],[22,-20],[22,20],[-18,20]],"c":true}]}
+                      ]}},
                       {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[-10,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
                     ]},
                     {"ty":"gr","nm":"Right contour","it":[
-                      {"ty":"sh","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]],"v":[[-20,-20],[20,-20],[20,20],[-20,20]],"c":true}}},
+                      {"ty":"sh","ks":{"a":1,"k":[
+                        {"t":0,"s":[{"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]],"v":[[-20,-20],[20,-20],[20,20],[-20,20]],"c":true}]},
+                        {"t":60,"s":[{"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]],"v":[[-18,-20],[22,-20],[22,20],[-18,20]],"c":true}]}
+                      ]}},
                       {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[10,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
                     ]},
                     {"ty":"mm","mm":5,"nm":"Exclude intersections"},
@@ -524,7 +530,7 @@ class AlightMotionXmlExporterTest {
         val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
 
         assertTrue("Nested source paths must be combined into an editable compound contour",
-            xml.contains("<contour") && xml.contains("exclude=\"true\""))
+            xml.contains("<contour") && xml.contains("<kf") && xml.contains("exclude=\"true\""))
         assertTrue("The parent gradient style must be applied to the merged nested geometry",
             xml.contains("fillType=\"gradient\"") && xml.contains("<gradient "))
         assertTrue("The transformed nested paths must contribute to gradient bounds",
