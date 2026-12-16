@@ -578,4 +578,58 @@ class AlightMotionXmlExporterTest {
         assertEquals(4, layers.single { it.string("nm") == "Inverted luma target" }.int("tt"))
     }
 
+
+
+    @Test
+    fun alignsNonZeroCompositionInPointWithTheImportedXmlTimeline() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":60,"op":240,"w":512,"h":512,"nm":"Offset root timeline",
+              "assets":[{
+                "id":"offset_comp","w":512,"h":512,
+                "layers":[{
+                  "ty":3,"ind":1,"nm":"Moving child","ip":0,"op":300,
+                  "ks":{
+                    "a":{"a":0,"k":[0,0]},
+                    "p":{"a":1,"k":[
+                      {"t":0,"s":[0,0,0]},
+                      {"t":300,"s":[300,0,0]}
+                    ]},
+                    "s":{"a":0,"k":[100,100]},
+                    "r":{"a":0,"k":0},
+                    "o":{"a":0,"k":100}
+                  }
+                }]
+              }],
+              "layers":[{
+                "ty":0,"ind":1,"nm":"Offset precomp","refId":"offset_comp","ip":0,"op":300,"st":0,"sr":1,
+                "ks":{
+                  "a":{"a":0,"k":[0,0]},
+                  "p":{"a":0,"k":[0,0]},
+                  "s":{"a":0,"k":[100,100]},
+                  "r":{"a":0,"k":0},
+                  "o":{"a":0,"k":100}
+                }
+              }]
+            }
+        """.trimIndent()
+        val source = TgsCodec.fromJson(json)
+        val expected = SceneBuilder(source).build(60.0).layers.single { it.name == "Offset precomp" }
+            .children.single().matrix.mapX(0.0, 0.0)
+        assertEquals(60.0, expected, 0.001)
+
+        val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
+        assertTrue("The XML root must contain only the visible three-second composition window",
+            xml.contains("totalTime=\\"3000\\""))
+        assertTrue("Layers already active before the visible in-point must retain negative local start times",
+            xml.contains("startTime=\\"-1000\\""))
+        assertTrue("A precomp must begin at source frame 60, not source frame zero",
+            xml.contains("totalTime=\\"4000\\""))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "offset root timeline").document
+        val actual = SceneBuilder(imported).build(0.0).layers.single { it.name == "Offset precomp" }
+            .children.single().matrix.mapX(0.0, 0.0)
+        assertEquals("Visible frame zero must correspond to original Lottie frame 60", expected, actual, 0.001)
+    }
+
 }
