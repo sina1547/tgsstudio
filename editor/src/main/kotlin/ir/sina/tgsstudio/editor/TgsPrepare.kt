@@ -34,6 +34,7 @@ object TgsPrepare {
     fun telegramExport(doc: LottieDocument): Pair<LottieDocument, RepairReport> {
         val (copy, report) = repaired(doc)
         normalizeTelegramRootComposition(copy)
+        clipCompositionLayerRanges(copy.root)
         simplifyAnimatedPaths(copy.root)
         compactFloatingPointPrecision(copy.root)
         stripPrivateXmlMetadata(copy.root)
@@ -129,6 +130,45 @@ object TgsPrepare {
         root["ip"] = JsonNum(sourceIp)
         root["op"] = JsonNum(telegramOutPoint)
         root["layers"] = JsonArr(mutableListOf(wrapperLayer))
+    }
+
+    /**
+     * Layer in/out points are expressed in the frame space of their containing composition.
+     * Clamp every root/precomp layer to that composition's visible range before writing TGS.
+     * Keep all property keyframes intact: a keyframe exactly on a clipped boundary is meaningful
+     * and interpolation at the new boundary must continue to use the original curve.
+     */
+    private fun clipCompositionLayerRanges(root: JsonObj) {
+        val rootIn = root.double("ip") ?: 0.0
+        val rootOut = root.double("op") ?: rootIn
+
+        fun clipLayers(layers: JsonArr?, compIn: Double, compOut: Double) {
+            if (layers == null || compOut < compIn) return
+            for (value in layers.items) {
+                val layer = value as? JsonObj ?: continue
+                val layerIn = layer.double("ip") ?: compIn
+                val layerOut = layer.double("op") ?: compOut
+                val clippedIn = maxOf(layerIn, compIn)
+                val clippedOut = minOf(layerOut, compOut)
+                if (clippedOut < clippedIn) {
+                    val boundary = if (layerOut <= compIn) compIn else compOut
+                    layer["ip"] = JsonNum(boundary)
+                    layer["op"] = JsonNum(boundary)
+                } else {
+                    if (clippedIn != layerIn) layer["ip"] = JsonNum(clippedIn)
+                    if (clippedOut != layerOut) layer["op"] = JsonNum(clippedOut)
+                }
+            }
+        }
+
+        clipLayers(root.arr("layers"), rootIn, rootOut)
+        root.arr("assets")?.items.orEmpty().forEach { value ->
+            val asset = value as? JsonObj ?: return@forEach
+            val layers = asset.arr("layers") ?: return@forEach
+            val compIn = asset.double("ip") ?: rootIn
+            val compOut = asset.double("op") ?: rootOut
+            clipLayers(layers, compIn, compOut)
+        }
     }
 
     fun repair(doc: LottieDocument): RepairReport {
