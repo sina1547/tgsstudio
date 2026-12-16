@@ -1,6 +1,7 @@
 package ir.sina.tgsstudio
 
 import ir.sina.tgsstudio.document.json.*
+import ir.sina.tgsstudio.renderer.Bezier
 import ir.sina.tgsstudio.renderer.PropEval
 import kotlin.math.abs
 import kotlin.math.min
@@ -82,6 +83,86 @@ internal object AnimationKeyframeWindow {
 
     private fun sample(prop: JsonObj, frame: Double, fallback: JsonObj?): DoubleArray =
         PropEval.values(prop, frame) ?: numbers(fallback?.get("s")) ?: doubleArrayOf()
+
+    /** Clips animated Bézier paths using the renderer's path evaluator, not numeric-array sampling. */
+    fun forPathLayer(prop: JsonObj, ip: Double, op: Double): List<JsonObj> {
+        val all = (prop["k"] as? JsonArr)?.items?.filterIsInstance<JsonObj>()
+            ?.filter { it.has("t") }?.sortedBy { it.double("t") ?: 0.0 }.orEmpty()
+        if (all.isEmpty()) return emptyList()
+
+        fun pathArray(frame: Double): JsonArr? =
+            PropEval.path(prop, frame)?.let { path -> JsonArr(mutableListOf<JsonValue>(pathJson(path))) }
+
+        val exactStart = all.any { abs((it.double("t") ?: 0.0) - ip) < 1e-8 }
+        val result = if (exactStart) {
+            all.filter { (it.double("t") ?: 0.0) in ip..op }
+                .mapTo(mutableListOf()) { it.deepCopy() as JsonObj }
+        } else {
+            val previous = all.lastOrNull { (it.double("t") ?: 0.0) < ip }
+            val next = all.firstOrNull { (it.double("t") ?: 0.0) > ip }
+            val sampled = pathArray(ip) ?: return emptyList()
+            val boundary = JsonObj(linkedMapOf(
+                "t" to JsonNum(ip),
+                "s" to sampled,
+            ))
+            if (previous != null && next != null) {
+                val previousTime = previous.double("t") ?: ip
+                val nextTime = next.double("t") ?: ip
+                val fraction = if (nextTime > previousTime) ((ip - previousTime) / (nextTime - previousTime)).coerceIn(0.0, 1.0) else 0.0
+                if (previous.int("h") == 1) boundary["h"] = JsonNum(1)
+                else if (previous.obj("o") != null && previous.obj("i") != null) {
+                    val cut = splitTemporal(previous, fraction)
+                    setEasing(boundary, cut.suffixOut, cut.suffixIn)
+                }
+            } else if (previous?.int("h") == 1) {
+                boundary["h"] = JsonNum(1)
+            }
+            mutableListOf(boundary).apply {
+                addAll(all.filter { (it.double("t") ?: 0.0) > ip && (it.double("t") ?: 0.0) <= op }
+                    .map { it.deepCopy() as JsonObj })
+            }
+        }
+
+        val exactEnd = all.any { abs((it.double("t") ?: 0.0) - op) < 1e-8 }
+        val nextAfterEnd = all.firstOrNull { (it.double("t") ?: 0.0) > op }
+        val previousAtEnd = result.lastOrNull()
+        if (!exactEnd && nextAfterEnd != null && previousAtEnd != null) {
+            val previousTime = previousAtEnd.double("t") ?: op
+            val nextTime = nextAfterEnd.double("t") ?: op
+            if (previousTime < op && nextTime > previousTime) {
+                val sampled = pathArray(op) ?: return result
+                val fraction = ((op - previousTime) / (nextTime - previousTime)).coerceIn(0.0, 1.0)
+                if (previousAtEnd.int("h") != 1 && previousAtEnd.obj("o") != null && previousAtEnd.obj("i") != null) {
+                    val cut = splitTemporal(previousAtEnd, fraction)
+                    setEasing(previousAtEnd, cut.prefixOut, cut.prefixIn)
+                }
+                previousAtEnd["e"] = sampled.deepCopy()
+                result += JsonObj(linkedMapOf(
+                    "t" to JsonNum(op),
+                    "s" to sampled,
+                ))
+            }
+        }
+        return result
+    }
+
+    private fun pathJson(path: Bezier): JsonObj {
+        fun pairs(values: DoubleArray): JsonArr {
+            val out = mutableListOf<JsonValue>()
+            var index = 0
+            while (index + 1 < values.size) {
+                out += JsonArr(mutableListOf<JsonValue>(JsonNum(values[index]), JsonNum(values[index + 1])))
+                index += 2
+            }
+            return JsonArr(out)
+        }
+        return JsonObj(linkedMapOf(
+            "c" to JsonBool(path.closed),
+            "v" to pairs(path.v),
+            "i" to pairs(path.inT),
+            "o" to pairs(path.outT),
+        ))
+    }
 
     private fun applySuffix(
         boundary: JsonObj,
