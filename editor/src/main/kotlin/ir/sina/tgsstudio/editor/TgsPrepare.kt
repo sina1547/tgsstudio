@@ -117,6 +117,9 @@ object TgsPrepare {
     private val STAR_PROPS = listOf("p", "pt", "or", "ir", "r", "os", "is")
     private const val PATH_TOLERANCE_PX = 0.25
     private val EXACT_NUMERIC_KEYS = setOf("fr", "ip", "op", "w", "h", "t", "st", "sr")
+    // These subtrees encode visual values or interpolation. Rounding them to 0.001 can alter
+    // colors/gradients, transform placement, opacity, and motion curves during a TGS export.
+    private val PRESERVE_PRECISION_SUBTREES = setOf("c", "g", "p", "a", "s", "r", "o", "e", "i", "to", "ti", "sk", "sa")
 
     /** Only stars that are fully static and have no rounding are converted; the rest stay and are reported by the validator. */
     private fun convertStaticStars(v: JsonValue, frame: Double): Int {
@@ -241,15 +244,18 @@ object TgsPrepare {
     }
 
     /**
-     * Imported XML may carry six-decimal transform values while editor-authored Lottie values use
-     * three decimals. Normalize only floating-point numbers to the editor's established 0.001
-     * precision; this is far below a visible pixel and avoids needless JSON/gzip expansion.
+     * Compact geometry and non-semantic floating-point metadata only. Color, gradient, transform,
+     * opacity, and keyframe subtrees are preserved by value because even small changes there can
+     * alter the rendered result or animation trajectory.
      */
     private fun compactFloatingPointPrecision(value: JsonValue) {
         when (value) {
             is JsonObj -> value.fields.entries.toList().forEach { (key, child) ->
-                if (key !in EXACT_NUMERIC_KEYS && child is JsonNum && (child.value is Double || child.value is Float)) value[key] = jn(child.value.toDouble())
-                else compactFloatingPointPrecision(child)
+                when {
+                    key in PRESERVE_PRECISION_SUBTREES || key in EXACT_NUMERIC_KEYS -> Unit
+                    child is JsonNum && (child.value is Double || child.value is Float) -> value[key] = jn(child.value.toDouble())
+                    else -> compactFloatingPointPrecision(child)
+                }
             }
             is JsonArr -> value.items.indices.forEach { index ->
                 val child = value.items[index]
