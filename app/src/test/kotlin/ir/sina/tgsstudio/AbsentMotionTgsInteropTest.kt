@@ -71,8 +71,10 @@ class AbsentMotionTgsInteropTest {
         assertTrue("Complex groups must remain editable nested scenes", scene.layers.count { it.node.name == "embedScene" } == 96 && scene.layers.count { it.node.name == "nullobj" } == 3)
         assertTrue("Every top-level layer must end at the visible three-second scene boundary",
             Regex("endTime=\\"3000\\"").findAll(xml).count() >= 99)
-        assertFalse("No exported child layer may extend past its parent scene",
-            Regex("endTime=\\"(3[0-9]{3,}|[4-9][0-9]{3,})\\"").containsMatchIn(xml))
+        val exportedEndTimes = Regex("endTime=\\"([0-9]+)\\"").findAll(xml)
+            .mapNotNull { it.groupValues.getOrNull(1)?.toIntOrNull() }.toList()
+        assertTrue("No exported child layer may extend past its parent scene: $exportedEndTimes",
+            exportedEndTimes.isNotEmpty() && exportedEndTimes.all { it <= 3000 })
 
         val exportError = runCatching {
             AbsentMotionTgsInterop.fromAbsentMotionProject(imported.projectXml, "Dense vector regression")
