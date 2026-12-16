@@ -105,12 +105,12 @@ class TgsPrepareTest {
         val doc = Creator.blankDocument("precision")
         doc.root.putDouble("precisionProbe", 1.234567)
         doc.root.putDouble("fr", 60.123456)
-        doc.root["visualValues"] = JsonObj(linkedMapOf(
-            "p" to JsonObj(linkedMapOf("k" to JsonArr(mutableListOf<JsonValue>(JsonNum(123.456789))))),
-            "c" to JsonObj(linkedMapOf("k" to JsonArr(mutableListOf<JsonValue>(JsonNum(0.123456))))),
-            "g" to JsonObj(linkedMapOf("k" to JsonArr(mutableListOf<JsonValue>(JsonNum(0.654321))))),
-            "o" to JsonObj(linkedMapOf("k" to JsonNum(98.765432))),
-        ))
+        val visualValues = JsonObj()
+        visualValues["p"] = JsonObj().also { it["k"] = JsonArr(mutableListOf<JsonValue>(JsonNum(123.456789))) }
+        visualValues["c"] = JsonObj().also { it["k"] = JsonArr(mutableListOf<JsonValue>(JsonNum(0.123456))) }
+        visualValues["g"] = JsonObj().also { it["k"] = JsonArr(mutableListOf<JsonValue>(JsonNum(0.654321))) }
+        visualValues["o"] = JsonObj().also { it["k"] = JsonNum(98.765432) }
+        doc.root["visualValues"] = visualValues
         val (clean, _) = TgsPrepare.telegramExport(doc)
         val visual = clean.root.obj("visualValues")!!
 
