@@ -127,10 +127,12 @@ class TgsPrepareTest {
         assertEquals(ir.sina.tgsstudio.document.LayerType.PRECOMP, wrapper.type)
         assertEquals("tgs_export_source", wrapper.refId)
         val bounds = SceneBoundsScanner.scan(clean)
-        assertNotNull("The normalized source must still contain drawable geometry", bounds)
-        assertTrue("The whole animated geometry and stroke envelope must fit inside Telegram's 512×512 canvas",
-            bounds!!.inside(512.0, 512.0, 7.9))
-        assertEquals("Export must not mutate the open source project", original, doc.root)
+        assertNotNull(bounds, "The normalized source must still contain drawable geometry")
+        assertTrue(
+            bounds!!.inside(512.0, 512.0, 7.9),
+            "The whole animated geometry and stroke envelope must fit inside Telegram's 512×512 canvas",
+        )
+        assertEquals(original, doc.root, "Export must not mutate the open source project")
     }
 
     @Test fun telegramExportPreservesVisualPrecisionWhileCompactingMetadata() {
