@@ -1,6 +1,8 @@
 package ir.sina.tgsstudio
 
 import ir.sina.tgsstudio.parser.TgsCodec
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -63,12 +65,13 @@ class AbsentMotionTgsInteropTest {
 
         val imported = AbsentMotionTgsInterop.toAbsentMotionProject(compressed, "Dense vector regression")
         val xml = imported.projectXml.toString(Charsets.UTF_8)
-        val scene = Scene(XmlNode.parse(xml))
+        val reparsed = AlightMotionXmlImporter.parse(imported.projectXml, "Dense vector regression")
 
         assertEquals("All 99 source layers must survive the native XML bridge", 99, imported.importedLayers)
         assertEquals(0, imported.skippedLayers)
-        assertEquals(99, scene.layers.size)
-        assertTrue("Complex groups must remain editable nested scenes", scene.layers.count { it.node.name == "embedScene" } == 96 && scene.layers.count { it.node.name == "nullobj" } == 3)
+        assertEquals(99, reparsed.document.layers.size)
+        assertEquals("All 96 vector layers must remain editable nested scenes", 96, Regex("<embedScene\\b").findAll(xml).count())
+        assertEquals("All three parent controllers must remain in the project", 3, Regex("<nullobj\\b").findAll(xml).count())
         assertTrue("Every top-level layer must end at the visible three-second scene boundary",
             Regex("endTime=\\"3000\\"").findAll(xml).count() >= 99)
         val exportedEndTimes = Regex("endTime=\\"([0-9]+)\\"").findAll(xml)
