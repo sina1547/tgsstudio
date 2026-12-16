@@ -7,6 +7,7 @@ import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.document.json.JsonValue
 import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.renderer.PropEval
+import ir.sina.tgsstudio.renderer.SceneBoundsScanner
 import kotlin.math.hypot
 
 /** What [TgsPrepare.repair] changed. */
@@ -53,7 +54,19 @@ object TgsPrepare {
         val fps = root.double("fr") ?: 60.0
         val sourceIp = root.double("ip") ?: 0.0
         val sourceOp = root.double("op") ?: (sourceIp + fps * 3.0)
-        val needsWrapper = width != 512 || height != 512 || sourceOp - sourceIp > fps * 3.0 + 1e-6
+        val telegramOutPoint = minOf(sourceOp, sourceIp + fps * 3.0)
+        val sourceBounds = SceneBoundsScanner.scan(doc, sourceIp, telegramOutPoint)
+        val canvasFit = minOf(512.0 / width.coerceAtLeast(1), 512.0 / height.coerceAtLeast(1))
+        val margin = 8.0
+        val projectedBoundsOutside = sourceBounds?.let { bounds ->
+            val left = 256.0 + (bounds.left - width / 2.0) * canvasFit
+            val top = 256.0 + (bounds.top - height / 2.0) * canvasFit
+            val right = 256.0 + (bounds.right - width / 2.0) * canvasFit
+            val bottom = 256.0 + (bounds.bottom - height / 2.0) * canvasFit
+            left < margin || top < margin || right > 512.0 - margin || bottom > 512.0 - margin
+        } == true
+        val needsWrapper = width != 512 || height != 512 ||
+            sourceOp - sourceIp > fps * 3.0 + 1e-6 || projectedBoundsOutside
         if (!needsWrapper) return
 
         val sourceLayers = root.arr("layers") ?: return
@@ -75,12 +88,19 @@ object TgsPrepare {
         ))
         assets.items += sourceComposition
 
-        val fit = minOf(512.0 / width.coerceAtLeast(1), 512.0 / height.coerceAtLeast(1))
+        val boundsFit = sourceBounds?.let { bounds ->
+            minOf(
+                (512.0 - margin * 2.0) / bounds.width.coerceAtLeast(1.0),
+                (512.0 - margin * 2.0) / bounds.height.coerceAtLeast(1.0),
+            )
+        } ?: canvasFit
+        val fit = if (projectedBoundsOutside) minOf(canvasFit, boundsFit) else canvasFit
+        val anchorX = if (projectedBoundsOutside) sourceBounds!!.centerX else width / 2.0
+        val anchorY = if (projectedBoundsOutside) sourceBounds!!.centerY else height / 2.0
         fun vector(vararg values: Double) = JsonObj(linkedMapOf(
             "a" to JsonNum(0),
             "k" to JsonArr(values.mapTo(mutableListOf()) { JsonNum(it) }),
         ))
-        val telegramOutPoint = minOf(sourceOp, sourceIp + fps * 3.0)
         val wrapperLayer = JsonObj(linkedMapOf(
             "ddd" to JsonNum(0),
             "ind" to JsonNum(1),
@@ -92,7 +112,7 @@ object TgsPrepare {
             "st" to JsonNum(0),
             "sr" to JsonNum(1),
             "ks" to JsonObj(linkedMapOf(
-                "a" to vector(width / 2.0, height / 2.0, 0.0),
+                "a" to vector(anchorX, anchorY, 0.0),
                 "p" to vector(256.0, 256.0, 0.0),
                 "s" to vector(fit * 100.0, fit * 100.0, 100.0),
                 "r" to vector(0.0),
