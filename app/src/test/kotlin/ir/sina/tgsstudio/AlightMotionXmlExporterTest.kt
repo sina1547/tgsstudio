@@ -524,11 +524,11 @@ class AlightMotionXmlExporterTest {
         val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
 
         assertTrue("Nested source paths must be combined into an editable compound contour",
-            xml.contains("<contour") && xml.contains("exclude=\\"true\\""))
+            xml.contains("<contour") && xml.contains("exclude=\"true\""))
         assertTrue("The parent gradient style must be applied to the merged nested geometry",
-            xml.contains("fillType=\\"gradient\\"") && xml.contains("<gradient "))
+            xml.contains("fillType=\"gradient\"") && xml.contains("<gradient "))
         assertTrue("The transformed nested paths must contribute to gradient bounds",
-            xml.contains("start=\\"0.000000,") && xml.contains("end=\\"1.000000,"))
+            xml.contains("start=\"0.000000,") && xml.contains("end=\"1.000000,"))
 
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "nested exclude").document
         fun findEvenOdd(value: ir.sina.tgsstudio.document.json.JsonValue): JsonObj? = when (value) {
@@ -561,11 +561,11 @@ class AlightMotionXmlExporterTest {
         """.trimIndent()
         val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
 
-        assertTrue(xml.contains("blending=\\"mask\\""))
-        assertTrue(xml.contains("blending=\\"inverted mask\\""))
-        assertTrue(xml.contains("blending=\\"luma mask\\""))
-        assertTrue(xml.contains("blending=\\"inverted luma mask\\""))
-        assertTrue("A matte source's independent blend mode must be retained", xml.contains("sinaBlend=\\"11\\""))
+        assertTrue(xml.contains("blending=\"mask\""))
+        assertTrue(xml.contains("blending=\"inverted mask\""))
+        assertTrue(xml.contains("blending=\"luma mask\""))
+        assertTrue(xml.contains("blending=\"inverted luma mask\""))
+        assertTrue("A matte source's independent blend mode must be retained", xml.contains("sinaBlend=\"11\""))
 
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "matte modes").document
         val layers = imported.root.arr("layers")!!.items.filterIsInstance<JsonObj>()
@@ -620,11 +620,11 @@ class AlightMotionXmlExporterTest {
 
         val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
         assertTrue("The XML root must contain only the visible three-second composition window",
-            xml.contains("totalTime=\\"3000\\""))
+            xml.contains("totalTime=\"3000\""))
         assertTrue("Layers already active before the visible in-point must retain negative local start times",
-            xml.contains("startTime=\\"-1000\\""))
+            xml.contains("startTime=\"-1000\""))
         assertTrue("A precomp must begin at source frame 60, not source frame zero",
-            xml.contains("totalTime=\\"4000\\""))
+            xml.contains("totalTime=\"4000\""))
 
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "offset root timeline").document
         val actual = SceneBuilder(imported).build(0.0).layers.single { it.name == "Offset precomp" }
@@ -657,7 +657,7 @@ class AlightMotionXmlExporterTest {
         val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
 
         assertTrue("A complex shape scene must record its local source-frame origin",
-            xml.contains("lottieSt=\\"-60.000000\\""))
+            xml.contains("lottieSt=\"-60.000000\""))
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "complex shape offset").document
         assertEquals("Visible root frame zero must sample 60 frames into the nested shape scene",
             -60.0, imported.layers.single { it.name == "Complex shape" }.startTime, 0.001)
