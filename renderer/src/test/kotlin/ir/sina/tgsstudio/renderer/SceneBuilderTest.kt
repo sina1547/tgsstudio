@@ -163,8 +163,10 @@ class SceneBuilderTest {
     @Test fun excludeMergePathsWithStrokeUseLottieFallback() {
         val source = """[{"ind":1,"ty":4,"nm":"L","ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]}},"ip":0,"op":60,"st":0,"shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]}},{"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[60,60]}},{"ty":"mm","mm":5},{"ty":"st","c":{"a":0,"k":[1,0,0,1]},"w":{"a":0,"k":2}},{"ty":"tr","p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}]}]}]"""
         val scene = SceneBuilder(doc(source)).build(0.0)
-        assertTrue("exclude merge path strokes require the exact Lottie boolean boundary",
-            "exclude merge paths with stroke" in scene.unsupported)
+        assertTrue(
+            "exclude merge paths with stroke" in scene.unsupported,
+            "exclude merge path strokes require the exact Lottie boolean boundary"
+        )
     }
 
     @Test fun mergePathsModeOneKeepsAllPathsInOnePaintOperation() {
