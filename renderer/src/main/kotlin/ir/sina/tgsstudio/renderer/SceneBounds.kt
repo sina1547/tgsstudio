@@ -66,8 +66,9 @@ object SceneBoundsScanner {
                         val miterExpansion = if (stroke.join == Join.MITER)
                             stroke.miterLimit.takeIf { it.isFinite() }?.coerceAtLeast(1.0) ?: 1.0
                         else 1.0
+                        val alignmentExpansion = if (stroke.alignment == 2) 1.0 else 0.5
                         stroke.width.takeIf { it.isFinite() }?.coerceAtLeast(0.0)?.let {
-                            it * maxScale(matrix) * miterExpansion / 2.0
+                            it * maxScale(matrix) * miterExpansion * alignmentExpansion
                         } ?: 0.0
                     } ?: 0.0
                     for (contour in item.contours) {
