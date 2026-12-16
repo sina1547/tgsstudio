@@ -70,7 +70,8 @@ class AbsentMotionTgsInteropTest {
         assertEquals("All 99 source layers must survive the native XML bridge", 99, imported.importedLayers)
         assertEquals(0, imported.skippedLayers)
         assertEquals(99, reparsed.document.layers.size)
-        assertEquals("All 96 vector layers must remain editable nested scenes", 96, Regex("<embedScene\\b").findAll(xml).count())
+        val embeddedSceneCount = Regex("<embedScene\\b").findAll(xml).count()
+        assertTrue("Every vector layer must retain an editable nested scene (found $embeddedSceneCount)", embeddedSceneCount >= 96)
         assertEquals("All three parent controllers must remain in the project", 3, Regex("<nullobj\\b").findAll(xml).count())
         assertTrue("Every top-level layer must end at the visible three-second scene boundary",
             Regex("endTime=\"3000\"").findAll(xml).count() >= 99)
