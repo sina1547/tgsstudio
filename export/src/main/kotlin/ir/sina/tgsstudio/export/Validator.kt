@@ -10,6 +10,7 @@ import ir.sina.tgsstudio.editor.PropWrite
 import ir.sina.tgsstudio.editor.TgsPrepare
 import ir.sina.tgsstudio.parser.TgsCodec
 import ir.sina.tgsstudio.renderer.SceneBuilder
+import ir.sina.tgsstudio.renderer.SceneBoundsScanner
 import kotlin.math.abs
 
 enum class Severity { ERROR, WARNING }
@@ -43,6 +44,15 @@ object Validator {
         if (doc.frameRate == 30.0) warn("frame_rate_30", "30")
         else if (doc.frameRate != 60.0) error("frame_rate", doc.frameRate.toString())
         if (doc.frameRate > 0 && doc.durationSeconds > MAX_SECONDS + 1e-6) error("duration", "%.2f".format(java.util.Locale.ROOT, doc.durationSeconds))
+        val bounds = SceneBoundsScanner.scan(doc, doc.inPoint, doc.outPoint)
+        if (bounds != null && !bounds.inside(SIZE.toDouble(), SIZE.toDouble())) {
+            error(
+                "canvas_bounds",
+                "%.1f,%.1f–%.1f,%.1f".format(
+                    java.util.Locale.ROOT, bounds.left, bounds.top, bounds.right, bounds.bottom,
+                ),
+            )
+        }
 
         // structure
         for ((scope, layers) in compositions(doc)) {
@@ -65,7 +75,7 @@ object Validator {
         // features Telegram does not support
         val scene = SceneBuilder(doc)
         for (f in scene.build(doc.inPoint).unsupported) if (f !in OFFICIAL_RENDERER_NAMES) warn("unsupported", f)
-        // Track mattes, merge paths and gradient strokes are preserved in TGS output; do not emit false rejection warnings.
+        // Track mattes remain supported; merge paths and gradient strokes are rejected above per Telegram's published requirements.
 
         // compressed size last (it is the slowest check); reuse the final size when already encoded.
         val bytes = encodedSize ?: TgsCodec.writeTgs(doc).size
@@ -121,7 +131,7 @@ object Validator {
     /**
      * The features Telegram's sticker page says must not be used (After Effects names in brackets):
      * masks, layer effects, expressions, images, solids, texts, 3D layers, star shapes,
-     * repeaters, time stretching, time remapping, auto-oriented layers.
+     * repeaters, merge paths, gradient strokes, time stretching, time remapping, auto-oriented layers.
      * "Auto-bezier keys" cannot be told apart in the JSON and is not checked.
      */
     @Suppress("FunctionName")
@@ -133,7 +143,12 @@ object Validator {
                     if (v["x"] is JsonStr && v.has("k")) found += "expressions"
                     if (v.arr("ef")?.items?.isNotEmpty() == true) found += "layer effects"
                     if (v.arr("masksProperties")?.items?.isNotEmpty() == true) found += "masks"
-                    when (v.string("ty")) { "rp" -> found += "repeaters"; "sr" -> found += "star shapes" }
+                    when (v.string("ty")) {
+                        "rp" -> found += "repeaters"
+                        "sr" -> found += "star shapes"
+                        "gs" -> found += "gradient strokes"
+                        "mm" -> if ((v.int("mm") ?: 1) != 1) found += "merge paths"
+                    }
                     if (v.int("ty") != null) { // a layer: layers have a numeric type, shape items a string one
                         when (v.int("ty")) { 1 -> found += "solids"; 2 -> found += "images"; 5 -> found += "texts" }
                         if (v.int("ddd") == 1) found += "3D layers"
