@@ -207,7 +207,7 @@ class AlightMotionXmlExporterTest {
         """.trimIndent()
         val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
         assertTrue("opacity must be sampled at the layer in-point, not clamped from the earlier key",
-            xml.contains("<opacity><kf t=\"0.000000\" v=\"50.000000\"/><kf t=\"1.000000\" v=\"100.000000\"/></opacity>"))
+            xml.contains("<opacity><kf t=\"0.000000\" v=\"0.500000\"/><kf t=\"1.000000\" v=\"1.000000\"/></opacity>"))
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "delayed").document
         val frames = imported.layers.single().raw.obj("ks")!!.obj("o")!!.arr("k")!!.items
             .filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
