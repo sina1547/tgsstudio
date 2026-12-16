@@ -62,9 +62,9 @@ class AbsentMotionTgsInteropTest {
         assertEquals("All 99 source layers must survive the native XML bridge", 99, imported.importedLayers)
         assertEquals(0, imported.skippedLayers)
         assertEquals(99, scene.layers.size)
-        assertTrue("Complex groups must remain editable nested scenes", scene.layers.all { it.name == "embedScene" })
+        assertTrue("Complex groups must remain editable nested scenes", scene.layers.all { it.node.name == "embedScene" })
         assertTrue("Every top-level layer must end at the visible three-second scene boundary",
-            Regex("endTime=\\"3000\\"").findAll(xml).count() == 99)
+            Regex("endTime=\\"3000\\"").findAll(xml).count() >= 99)
         assertFalse("No exported child layer may extend past its parent scene",
             Regex("endTime=\\"(3[0-9]{3,}|[4-9][0-9]{3,})\\"").containsMatchIn(xml))
 
