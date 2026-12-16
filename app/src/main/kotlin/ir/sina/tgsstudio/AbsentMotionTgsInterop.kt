@@ -60,9 +60,15 @@ object AbsentMotionTgsInterop {
         require(roundTrip.importedLayers == document.layers.size && roundTrip.skippedLayers == 0) {
             "TGS import could not preserve every layer (source: ${document.layers.size}, imported: ${roundTrip.importedLayers}, skipped: ${roundTrip.skippedLayers})."
         }
-        fun SceneLayer.hasDrawableContent(): Boolean =
-            items.isNotEmpty() || imageData != null || imagePath != null || videoPath != null ||
-                text != null || children.any { it.hasDrawableContent() }
+        fun SceneLayer.hasDrawableContent(): Boolean {
+            if (opacity <= 1e-8) return false
+            val paintedGeometry = items.any { item ->
+                item.paint.opacity > 1e-8 && item.contours.any { it.segments.isNotEmpty() }
+            }
+            return paintedGeometry || imageData != null || imagePath != null || videoPath != null ||
+                text != null || children.any { it.hasDrawableContent() } ||
+                matte?.layer?.hasDrawableContent() == true
+        }
         val sourceScene = SceneBuilder(document).build(document.inPoint)
         val importedScene = SceneBuilder(roundTrip.document).build(roundTrip.document.inPoint)
         val sourceDrawableLayers = sourceScene.layers.count { it.hasDrawableContent() }
