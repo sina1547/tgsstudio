@@ -5,6 +5,8 @@ import ir.sina.tgsstudio.export.Severity
 import ir.sina.tgsstudio.export.Validator
 import ir.sina.tgsstudio.editor.TgsPrepare
 import ir.sina.tgsstudio.document.LayerType
+import ir.sina.tgsstudio.renderer.SceneBuilder
+import ir.sina.tgsstudio.renderer.hasDrawableContent
 
 /**
  * Narrow, UI-free bridge between Telegram TGS/Lottie documents and AbsentMotion's
@@ -51,6 +53,17 @@ object AbsentMotionTgsInterop {
         val xml = AlightMotionXmlExporter.export(document)
         require(xml.isNotEmpty() && xml.size <= MAX_PROJECT_XML_BYTES) {
             "Converted project XML exceeds the 32 MB import limit."
+        }
+        // Do not hand the host app an apparently successful project if the XML bridge
+        // silently lost layers or converted all visible vector content into empty scenes.
+        val roundTrip = AlightMotionXmlImporter.parse(xml, document.name ?: fallbackName)
+        require(roundTrip.importedLayers == document.layers.size && roundTrip.skippedLayers == 0) {
+            "TGS import could not preserve every layer (source: ${document.layers.size}, imported: ${roundTrip.importedLayers}, skipped: ${roundTrip.skippedLayers})."
+        }
+        val sourceHasDrawableContent = SceneBuilder(document).build(document.inPoint).hasDrawableContent()
+        val importedHasDrawableContent = SceneBuilder(roundTrip.document).build(roundTrip.document.inPoint).hasDrawableContent()
+        require(!sourceHasDrawableContent || importedHasDrawableContent) {
+            "TGS import produced an empty canvas: vector geometry was not preserved by the XML conversion."
         }
         return ImportResult(
             projectXml = xml,
