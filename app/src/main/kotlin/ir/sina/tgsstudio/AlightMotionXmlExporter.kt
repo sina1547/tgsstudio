@@ -181,6 +181,7 @@ internal object AlightMotionXmlExporter {
                     (style.obj("s")?.int("a") == 1 || style.obj("e")?.int("a") == 1)
             }
             if (directStyles > 1 || children.any { it.string("ty") in setOf("gf", "gs", "tm") } ||
+                children.any { it.string("ty") == "mm" && (it.int("mm") ?: 1) != 1 } ||
                 children.any { it.string("ty") == "gr" } || animatedGradientPoints ||
                 children.any { it.string("ty") in setOf("fl", "gf", "st", "gs") && hasNonDefaultStyleOpacity(it) } ||
                 children.firstOrNull { it.string("ty") == "tr" }?.let(::hasAnimatedGroupTransform) == true
@@ -243,12 +244,19 @@ internal object AlightMotionXmlExporter {
         val groupTransform = transform?.let { transformXml(it, ip, op, center) }
             ?: "<transform><location value=\"" + fmt(center.first) + "," + fmt(center.second) + ",0\"/></transform>"
 
-        // A merge operator applies to the preceding shape items, including nested groups.
-        // Previously nested groups were emitted as separate embedded scenes before this
-        // operator was considered, so Exclude Intersections silently lost its source paths.
-        val mergeIndex = children.indexOfFirst { it.string("ty") == "mm" }
-        val merge = children.getOrNull(mergeIndex)
-        val mergeInputs = if (mergeIndex >= 0 && merge?.int("mm") == 5) {
+        // Only Exclude Intersections (mode 5) has a lossless compound-contour representation
+        // in native XML. Other Boolean operators must fail explicitly instead of being dropped
+        // or being approximated as an even-odd fill.
+        val activeMerges = children.filter { it.string("ty") == "mm" && (it.int("mm") ?: 1) != 1 }
+        require(activeMerges.size <= 1) {
+            "Multiple active merge-path operators in one shape group cannot be represented losslessly."
+        }
+        val unsupportedMerge = activeMerges.firstOrNull { (it.int("mm") ?: 1) != 5 }
+        require(unsupportedMerge == null) {
+            "Telegram import cannot preserve Lottie merge-path mode ${unsupportedMerge?.int("mm") ?: "unknown"} without changing its Boolean geometry."
+        }
+        val mergeIndex = children.indexOfFirst { it.string("ty") == "mm" && it.int("mm") == 5 }
+        val mergeInputs = if (mergeIndex >= 0) {
             children.take(mergeIndex).filter { it.string("ty") in setOf("gr", "sh", "rc", "el", "sr") }
         } else emptyList()
         val mergedGeometryXml = if (mergeInputs.isNotEmpty()) {
