@@ -65,7 +65,10 @@ object TgsPrepare {
             val top = 256.0 + (bounds.top - height / 2.0) * canvasFit
             val right = 256.0 + (bounds.right - width / 2.0) * canvasFit
             val bottom = 256.0 + (bounds.bottom - height / 2.0) * canvasFit
-            left < margin || top < margin || right > 512.0 - margin || bottom > 512.0 - margin
+            // Keep already-valid artwork in its original composition coordinates. The safety
+            // margin is applied only when geometry actually crosses the Telegram canvas edge;
+            // treating content merely within 8 px of an edge as overflow recenters valid art.
+            left < 0.0 || top < 0.0 || right > 512.0 || bottom > 512.0
         } == true
         val needsWrapper = width != 512 || height != 512 ||
             sourceOp - sourceIp > fps * 3.0 + 1e-6 || projectedBoundsOutside
