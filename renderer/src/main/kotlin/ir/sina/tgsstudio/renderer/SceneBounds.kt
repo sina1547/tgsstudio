@@ -62,7 +62,10 @@ object SceneBoundsScanner {
                 for (item in layer.items) {
                     if (item.paint.opacity * opacity <= 1e-8) continue
                     val matrix = layerMatrix * item.matrix
-                    val strokeRadius = item.stroke?.let { it.width.coerceAtLeast(0.0) * maxScale(matrix) / 2.0 } ?: 0.0
+                    val strokeRadius = item.stroke?.let { stroke ->
+                        stroke.width.coerceAtLeast(0.0) * maxScale(matrix) *
+                            stroke.miterLimit.coerceAtLeast(1.0) / 2.0
+                    } ?: 0.0
                     for (contour in item.contours) {
                         for (segment in contour.segments) {
                             val points = segment.flatten(16)
