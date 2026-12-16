@@ -256,6 +256,10 @@ internal object AlightMotionXmlImporter {
                     }
                     if (matteType != null) {
                         layer.putInt("td", 1)
+                        // A matte source can also carry a normal Lottie blend mode. The XML
+                        // blending attribute is reserved for the matte relation, so keep that
+                        // independent source blend in a private round-trip attribute.
+                        element.getAttribute("sinaBlend").toIntOrNull()?.let { layer.putInt("sinaBlend", it) }
                         pendingMatteType = matteType
                         pendingMatteSource = layer
                     } else {
