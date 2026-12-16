@@ -8,6 +8,7 @@ import ir.sina.tgsstudio.document.json.JsonNum
 import ir.sina.tgsstudio.document.json.JsonValue
 import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.renderer.SceneBuilder
+import ir.sina.tgsstudio.renderer.SceneBoundsScanner
 import kotlin.test.*
 
 class TgsPrepareTest {
@@ -99,6 +100,22 @@ class TgsPrepareTest {
         assertEquals(1080, source.raw.int("w"))
         assertEquals(1080, source.raw.int("h"))
         assertEquals(3.033333, doc.durationSeconds, 0.00001)
+    }
+
+    @Test fun telegramExportFitsAnimatedGeometryAndStrokeExtentsInsideTheCanvas() {
+        val doc = Creator.blankDocument("off-canvas source")
+        EditorSession(doc).addRect(520.0, 256.0, 100.0, 100.0)
+        val original = doc.root.deepCopy()
+
+        val (clean, _) = TgsPrepare.telegramExport(doc)
+        val wrapper = clean.layers.single()
+        assertEquals(ir.sina.tgsstudio.document.LayerType.PRECOMP, wrapper.type)
+        assertEquals("tgs_export_source", wrapper.refId)
+        val bounds = SceneBoundsScanner.scan(clean)
+        assertNotNull("The normalized source must still contain drawable geometry", bounds)
+        assertTrue("The whole animated geometry and stroke envelope must fit inside Telegram's 512×512 canvas",
+            bounds!!.inside(512.0, 512.0, 7.9))
+        assertEquals("Export must not mutate the open source project", original, doc.root)
     }
 
     @Test fun telegramExportPreservesVisualPrecisionWhileCompactingMetadata() {
