@@ -492,4 +492,90 @@ class AlightMotionXmlExporterTest {
         assertTrue("Stroke style must remain identifiable in its own editable layer", xml.contains("<path-stroke"))
     }
 
+
+
+    @Test
+    fun preservesExcludeMergePathsAcrossNestedGroupsWithTheirTransforms() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Nested exclude","ip":0,"op":60,
+                "ks":{"a":0,"k":{"a":[0,0],"p":[256,256],"s":[100,100],"r":0,"o":100}},
+                "shapes":[{"ty":"gr","nm":"Outer group","it":[
+                  {"ty":"gr","nm":"Boolean parent","it":[
+                    {"ty":"gr","nm":"Left contour","it":[
+                      {"ty":"sh","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]],"v":[[-20,-20],[20,-20],[20,20],[-20,20]],"c":true}}},
+                      {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[-10,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                    ]},
+                    {"ty":"gr","nm":"Right contour","it":[
+                      {"ty":"sh","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]],"v":[[-20,-20],[20,-20],[20,20],[-20,20]],"c":true}}},
+                      {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[10,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                    ]},
+                    {"ty":"mm","mm":5,"nm":"Exclude intersections"},
+                    {"ty":"gf","g":{"p":2,"k":{"a":0,"k":[0,1,0,0,1,0,0,1]}},"s":{"a":0,"k":[-40,0]},"e":{"a":0,"k":[40,0]},"t":1},
+                    {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                  ]},
+                  {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                ]}]
+              }]
+            }
+        """.trimIndent()
+        val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
+
+        assertTrue("Nested source paths must be combined into an editable compound contour",
+            xml.contains("<contour") && xml.contains("exclude=\\"true\\""))
+        assertTrue("The parent gradient style must be applied to the merged nested geometry",
+            xml.contains("fillType=\\"gradient\\"") && xml.contains("<gradient "))
+        assertTrue("The transformed nested paths must contribute to gradient bounds",
+            xml.contains("start=\\"0.000000,") && xml.contains("end=\\"1.000000,"))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "nested exclude").document
+        fun findEvenOdd(value: ir.sina.tgsstudio.document.json.JsonValue): JsonObj? = when (value) {
+            is JsonObj -> if (value.string("ty") in setOf("fl", "gf") && value.int("r") == 2) value
+                else value.fields.values.firstNotNullOfOrNull(::findEvenOdd)
+            is ir.sina.tgsstudio.document.json.JsonArr -> value.items.firstNotNullOfOrNull(::findEvenOdd)
+            else -> null
+        }
+        assertEquals("Nested Exclude must return as a native even-odd fill", 2, findEvenOdd(imported.root)?.int("r"))
+        assertTrue("Nested Exclude must not be reported as an unsupported merge operator",
+            SceneBuilder(imported).build(0.0).unsupported.none { it.contains("merge paths mode 5") })
+    }
+
+    @Test
+    fun preservesAllFourTrackMatteModesAndMatteSourceBlendMetadata() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,
+              "layers":[
+                {"ty":3,"ind":1,"td":1,"bm":11,"nm":"Alpha source","ip":0,"op":60,"ks":{"a":0,"k":{"a":[0,0],"p":[100,100],"s":[100,100],"r":0,"o":100}}},
+                {"ty":3,"ind":2,"tt":1,"nm":"Alpha target","ip":0,"op":60,"ks":{"a":0,"k":{"a":[0,0],"p":[100,100],"s":[100,100],"r":0,"o":100}}},
+                {"ty":3,"ind":3,"td":1,"nm":"Inverted alpha source","ip":0,"op":60,"ks":{"a":0,"k":{"a":[0,0],"p":[100,100],"s":[100,100],"r":0,"o":100}}},
+                {"ty":3,"ind":4,"tt":2,"nm":"Inverted alpha target","ip":0,"op":60,"ks":{"a":0,"k":{"a":[0,0],"p":[100,100],"s":[100,100],"r":0,"o":100}}},
+                {"ty":3,"ind":5,"td":1,"nm":"Luma source","ip":0,"op":60,"ks":{"a":0,"k":{"a":[0,0],"p":[100,100],"s":[100,100],"r":0,"o":100}}},
+                {"ty":3,"ind":6,"tt":3,"nm":"Luma target","ip":0,"op":60,"ks":{"a":0,"k":{"a":[0,0],"p":[100,100],"s":[100,100],"r":0,"o":100}}},
+                {"ty":3,"ind":7,"td":1,"nm":"Inverted luma source","ip":0,"op":60,"ks":{"a":0,"k":{"a":[0,0],"p":[100,100],"s":[100,100],"r":0,"o":100}}},
+                {"ty":3,"ind":8,"tt":4,"nm":"Inverted luma target","ip":0,"op":60,"ks":{"a":0,"k":{"a":[0,0],"p":[100,100],"s":[100,100],"r":0,"o":100}}}
+              ]
+            }
+        """.trimIndent()
+        val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
+
+        assertTrue(xml.contains("blending=\\"mask\\""))
+        assertTrue(xml.contains("blending=\\"inverted mask\\""))
+        assertTrue(xml.contains("blending=\\"luma mask\\""))
+        assertTrue(xml.contains("blending=\\"inverted luma mask\\""))
+        assertTrue("A matte source's independent blend mode must be retained", xml.contains("sinaBlend=\\"11\\""))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "matte modes").document
+        val layers = imported.root.arr("layers")!!.items.filterIsInstance<JsonObj>()
+        assertEquals(4, layers.count { it.int("td") == 1 })
+        assertEquals(4, layers.count { (it.int("tt") ?: 0) in 1..4 })
+        assertEquals(11, layers.single { it.string("nm") == "Alpha source" }.int("sinaBlend"))
+        assertEquals(1, layers.single { it.string("nm") == "Alpha target" }.int("tt"))
+        assertEquals(2, layers.single { it.string("nm") == "Inverted alpha target" }.int("tt"))
+        assertEquals(3, layers.single { it.string("nm") == "Luma target" }.int("tt"))
+        assertEquals(4, layers.single { it.string("nm") == "Inverted luma target" }.int("tt"))
+    }
+
 }
