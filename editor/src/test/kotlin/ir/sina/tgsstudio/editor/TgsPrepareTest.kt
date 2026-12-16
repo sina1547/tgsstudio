@@ -102,6 +102,27 @@ class TgsPrepareTest {
         assertEquals(3.033333, doc.durationSeconds, 0.00001)
     }
 
+    @Test fun telegramExportKeepsArtworkThatAlreadyTouchesTheCanvasInsideItsOriginalCoordinates() {
+        val doc = Creator.blankDocument("edge-safe source")
+        EditorSession(doc).addRect(50.0, 50.0, 100.0, 100.0)
+        val before = SceneBoundsScanner.scan(doc)
+        assertNotNull(before)
+        assertTrue(before!!.inside(512.0, 512.0))
+        assertEquals(0.0, before.left, 0.000001)
+        assertEquals(0.0, before.top, 0.000001)
+
+        val (clean, _) = TgsPrepare.telegramExport(doc)
+        val after = SceneBoundsScanner.scan(clean)
+
+        assertTrue(clean.precomps.isEmpty(), "Already-valid 512×512 artwork must not be wrapped or translated")
+        assertEquals(ir.sina.tgsstudio.document.LayerType.SHAPE, clean.layers.single().type)
+        assertNotNull(after)
+        assertEquals(before.left, after!!.left, 0.000001)
+        assertEquals(before.top, after.top, 0.000001)
+        assertEquals(before.right, after.right, 0.000001)
+        assertEquals(before.bottom, after.bottom, 0.000001)
+    }
+
     @Test fun telegramExportFitsAnimatedGeometryAndStrokeExtentsInsideTheCanvas() {
         val doc = Creator.blankDocument("animated off-canvas source")
         EditorSession(doc).addRect(256.0, 256.0, 100.0, 100.0)
