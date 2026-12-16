@@ -103,8 +103,23 @@ class TgsPrepareTest {
     }
 
     @Test fun telegramExportFitsAnimatedGeometryAndStrokeExtentsInsideTheCanvas() {
-        val doc = Creator.blankDocument("off-canvas source")
-        EditorSession(doc).addRect(520.0, 256.0, 100.0, 100.0)
+        val doc = Creator.blankDocument("animated off-canvas source")
+        EditorSession(doc).addRect(256.0, 256.0, 100.0, 100.0)
+        val layer = doc.layers.single()
+        layer.raw.obj("ks")!!["p"] = JsonObj(linkedMapOf(
+            "a" to JsonNum(1),
+            "k" to JsonArr(mutableListOf<JsonValue>(
+                JsonObj(linkedMapOf(
+                    "t" to JsonNum(0),
+                    "s" to JsonArr(mutableListOf<JsonValue>(JsonNum(256), JsonNum(256), JsonNum(0))),
+                    "e" to JsonArr(mutableListOf<JsonValue>(JsonNum(560), JsonNum(256), JsonNum(0))),
+                )),
+                JsonObj(linkedMapOf(
+                    "t" to JsonNum(179),
+                    "s" to JsonArr(mutableListOf<JsonValue>(JsonNum(560), JsonNum(256), JsonNum(0))),
+                )),
+            )),
+        ))
         val original = doc.root.deepCopy()
 
         val (clean, _) = TgsPrepare.telegramExport(doc)
