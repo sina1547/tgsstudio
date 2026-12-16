@@ -73,8 +73,8 @@ class AbsentMotionTgsInteropTest {
         assertEquals("All 96 vector layers must remain editable nested scenes", 96, Regex("<embedScene\\b").findAll(xml).count())
         assertEquals("All three parent controllers must remain in the project", 3, Regex("<nullobj\\b").findAll(xml).count())
         assertTrue("Every top-level layer must end at the visible three-second scene boundary",
-            Regex("endTime=\"3000\"").findAll(xml).count() >= 99)
-        val exportedEndTimes = Regex("endTime=\"([0-9]+)\"").findAll(xml)
+            Regex("endTime=\\\"3000\\\"").findAll(xml).count() >= 99)
+        val exportedEndTimes = Regex("endTime=\\\"([0-9]+)\\\"").findAll(xml)
             .mapNotNull { it.groupValues.getOrNull(1)?.toIntOrNull() }.toList()
         assertTrue("No exported child layer may extend past its parent scene: $exportedEndTimes",
             exportedEndTimes.isNotEmpty() && exportedEndTimes.all { it <= 3000 })
