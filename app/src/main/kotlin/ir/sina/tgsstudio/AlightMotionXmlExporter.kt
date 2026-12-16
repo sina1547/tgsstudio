@@ -111,9 +111,9 @@ internal object AlightMotionXmlExporter {
                 val shapes = layer.arr("shapes")?.items?.filterIsInstance<JsonObj>().orEmpty()
                 if (requiresNestedShapeScene(shapes)) {
                     val duration = integerValue((op - ip).coerceAtLeast(0.0) * 1000.0 / fps.coerceAtLeast(1.0))
-                    // The embedded shape scene is relative to the layer in-point. Keep
-                    // that source-frame offset so a layer beginning before the composition's
-                    // visible window is sampled at the correct frame after XML re-import.
+                    // Re-anchor the embedded scene at the clipped visible in-point. Transform,
+                    // path and style tracks are sampled there so a layer that began before the
+                    // root composition still has the correct pose at the first visible frame.
                     "<embedScene " + common + " lottieSt=\"" + fmt(ip) + "\" fillType=\"intrinsic\">" + transform +
                         shapeSceneXml(shapes, fps, ip, op, sceneWidth, sceneHeight, duration) + "</embedScene>"
                 } else {
