@@ -9,11 +9,6 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: tgsstudio-${{ github.ref }}
-  # Never cancel an active signing/release job because a newer editor commit was pushed.
-  cancel-in-progress: false
-
 jobs:
   build-and-release:
     name: Build, Verify & Publish Signed APK
