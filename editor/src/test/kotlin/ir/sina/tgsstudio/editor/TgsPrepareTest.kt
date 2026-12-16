@@ -123,6 +123,87 @@ class TgsPrepareTest {
         assertEquals(before.bottom, after.bottom, 0.000001)
     }
 
+    @Test fun telegramExportClipsLayerRangesToEachParentCompositionAndKeepsBoundaryKeyframes() {
+        val doc = Creator.blankDocument("nested timing")
+        doc.root.putDouble("ip", 10.0)
+        doc.root.putDouble("op", 100.0)
+
+        fun layer(index: Int, from: Double, to: Double) = JsonObj().also {
+            it.putInt("ind", index)
+            it.putInt("ty", 3)
+            it.putString("nm", "Layer $index")
+            it.putDouble("ip", from)
+            it.putDouble("op", to)
+        }
+
+        val rootLayer = layer(1, -20.0, 140.0)
+        val opacity = JsonObj().also {
+            it.putInt("a", 1)
+            it["k"] = JsonArr(mutableListOf<JsonValue>(
+                JsonObj().also { frame ->
+                    frame.putDouble("t", 0.0)
+                    frame["s"] = JsonArr(mutableListOf<JsonValue>(JsonNum(0.0)))
+                    frame["i"] = JsonObj().also { curve ->
+                        curve["x"] = JsonArr(mutableListOf<JsonValue>(JsonNum(0.833)))
+                        curve["y"] = JsonArr(mutableListOf<JsonValue>(JsonNum(0.833)))
+                    }
+                    frame["o"] = JsonObj().also { curve ->
+                        curve["x"] = JsonArr(mutableListOf<JsonValue>(JsonNum(0.167)))
+                        curve["y"] = JsonArr(mutableListOf<JsonValue>(JsonNum(0.167)))
+                    }
+                },
+                JsonObj().also { frame ->
+                    frame.putDouble("t", 100.0)
+                    frame["s"] = JsonArr(mutableListOf<JsonValue>(JsonNum(100.0)))
+                },
+            ))
+        }
+        rootLayer["ks"] = JsonObj().also { it["o"] = opacity }
+        val beforeKeyframes = opacity["k"]!!.deepCopy()
+        doc.root["layers"] = JsonArr(mutableListOf<JsonValue>(
+            rootLayer,
+            layer(2, -40.0, 0.0),
+            layer(3, 120.0, 150.0),
+        ))
+
+        val asset = JsonObj().also {
+            it.putString("id", "nested")
+            it.putDouble("ip", 20.0)
+            it.putDouble("op", 80.0)
+            it["layers"] = JsonArr(mutableListOf<JsonValue>(
+                layer(1, -10.0, 120.0),
+                layer(2, -30.0, 0.0),
+                layer(3, 90.0, 110.0),
+            ))
+        }
+        doc.root["assets"] = JsonArr(mutableListOf<JsonValue>(asset))
+
+        val (clean, _) = TgsPrepare.telegramExport(doc)
+        val rootLayers = clean.root.arr("layers")!!.items.map { it as JsonObj }
+        val nestedLayers = clean.precomps.single().raw.arr("layers")!!.items.map { it as JsonObj }
+
+        assertEquals(10.0, rootLayers[0].double("ip"))
+        assertEquals(100.0, rootLayers[0].double("op"))
+        assertEquals(10.0, rootLayers[1].double("ip"))
+        assertEquals(10.0, rootLayers[1].double("op"))
+        assertEquals(100.0, rootLayers[2].double("ip"))
+        assertEquals(100.0, rootLayers[2].double("op"))
+
+        assertEquals(20.0, nestedLayers[0].double("ip"))
+        assertEquals(80.0, nestedLayers[0].double("op"))
+        assertEquals(20.0, nestedLayers[1].double("ip"))
+        assertEquals(20.0, nestedLayers[1].double("op"))
+        assertEquals(80.0, nestedLayers[2].double("ip"))
+        assertEquals(80.0, nestedLayers[2].double("op"))
+
+        val retainedOpacity = rootLayers[0].obj("ks")!!.obj("o")!!
+        assertEquals(beforeKeyframes, retainedOpacity["k"], "Clipping must not discard the keyframe at the cut boundary")
+        assertEquals(listOf(0.0, 100.0), PropWrite.keyframesOf(retainedOpacity)!!.map { it.double("t") })
+        val originalLayer = doc.root.arr("layers")!!.items.first() as JsonObj
+        assertEquals(-20.0, originalLayer.double("ip"))
+        assertEquals(140.0, originalLayer.double("op"))
+    }
+
     @Test fun telegramExportFitsAnimatedGeometryAndStrokeExtentsInsideTheCanvas() {
         val doc = Creator.blankDocument("animated off-canvas source")
         EditorSession(doc).addRect(256.0, 256.0, 100.0, 100.0)
