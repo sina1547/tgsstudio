@@ -3,6 +3,7 @@ package ir.sina.tgsstudio
 import ir.sina.tgsstudio.parser.TgsCodec
 import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.renderer.SceneBuilder
+import ir.sina.tgsstudio.renderer.SceneBoundsScanner
 import ir.sina.tgsstudio.renderer.PropEval
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -701,8 +702,8 @@ class AlightMotionXmlExporterTest {
         val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
         assertTrue("The XML root must contain only the visible three-second composition window",
             xml.contains("totalTime=\"3000\""))
-        assertTrue("Layers already active before the visible in-point must retain negative local start times",
-            xml.contains("startTime=\"-1000\""))
+        assertTrue("Child layers must be re-anchored at the first visible frame inside the nested scene",
+            xml.contains("startTime=\"0\"") && xml.contains("endTime=\"4000\""))
         assertTrue("A precomp must begin at source frame 60, not source frame zero",
             xml.contains("totalTime=\"4000\""))
 
@@ -736,11 +737,18 @@ class AlightMotionXmlExporterTest {
         val source = TgsCodec.fromJson(json)
         val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
 
-        assertTrue("A complex shape scene must record its local source-frame origin",
-            xml.contains("lottieSt=\"-60.000000\""))
+        assertTrue("A complex shape scene must be re-anchored at its clipped visible in-point",
+            xml.contains("lottieSt=\"0.000000\""))
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "complex shape offset").document
-        assertEquals("Visible root frame zero must sample 60 frames into the nested shape scene",
-            -60.0, imported.layers.single { it.name == "Complex shape" }.startTime, 0.001)
+        val expected = SceneBoundsScanner.scan(source, 60.0, 61.0)
+        val actual = SceneBoundsScanner.scan(imported, 0.0, 1.0)
+        assertNotNull(expected)
+        assertNotNull(actual)
+        assertEquals("Visible root frame zero must preserve the source frame-60 geometry",
+            expected!!.left, actual!!.left, 0.001)
+        assertEquals(expected.right, actual.right, 0.001)
+        assertEquals(expected.top, actual.top, 0.001)
+        assertEquals(expected.bottom, actual.bottom, 0.001)
     }
 
 }
