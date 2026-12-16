@@ -211,8 +211,10 @@ class AlightMotionXmlExporterTest {
             xml.contains("label=\"Starts inside\" startTime=\"1550\" endTime=\"3000\""))
         assertTrue("A layer with no visible frames must be retained but hidden inside the timeline",
             xml.contains("label=\"Outside visible range\" startTime=\"2983\" endTime=\"3000\" hidden=\"true\""))
-        assertFalse("No layer may extend past the three-second composition",
-            Regex("endTime=\"(?![0-2]?[0-9]{1,3}\")[0-9]+\"").containsMatchIn(xml))
+        val layerEndTimes = Regex("endTime=\"([0-9]+)\"").findAll(xml)
+            .mapNotNull { it.groupValues.getOrNull(1)?.toIntOrNull() }.toList()
+        assertTrue("No layer may extend past the three-second composition: $layerEndTimes",
+            layerEndTimes.isNotEmpty() && layerEndTimes.all { it <= 3000 })
     }
 
     @Test
