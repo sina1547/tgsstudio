@@ -105,9 +105,20 @@ object AbsentMotionTgsInterop {
         val tgs = TgsCodec.writeTgs(prepared)
         val issues = Validator.validate(prepared, asExported = false, encodedSize = tgs.size)
         val errors = issues.filter { it.severity == Severity.ERROR }
+        val reasons = errors.groupBy { it.code }.map { (code, grouped) ->
+            val details = grouped.map { it.detail }.filter { it.isNotBlank() }.distinct()
+            when (code) {
+                "prohibited" -> "Telegram does not support ${details.joinToString(", ")}"
+                "canvas_size" -> "Canvas must be 512×512 (found ${details.firstOrNull() ?: "unknown size"})"
+                "duration" -> "Animation must be no longer than 3 seconds (found ${details.firstOrNull() ?: "unknown duration"})"
+                "frame_rate" -> "Frame rate must be 60 fps (found ${details.firstOrNull() ?: "unknown frame rate"})"
+                "canvas_bounds" -> "Visible artwork extends outside the 512×512 canvas (${details.firstOrNull() ?: "unknown bounds"})"
+                "file_size" -> "Compressed TGS exceeds Telegram's 64 KB limit (${details.firstOrNull() ?: "unknown size"})"
+                else -> code.replace('_', ' ') + details.firstOrNull()?.let { ": $it" }.orEmpty()
+            }
+        }
         require(errors.isEmpty()) {
-            "This project does not meet Telegram TGS requirements: " +
-                errors.joinToString { issue -> issue.code + issue.detail.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty() }
+            "Telegram TGS export blocked: ${reasons.joinToString("; ")}."
         }
         require(tgs.isNotEmpty() && tgs.size <= MAX_TGS_BYTES) { "Generated TGS exceeds the 64 MB export limit." }
         return ExportResult(
