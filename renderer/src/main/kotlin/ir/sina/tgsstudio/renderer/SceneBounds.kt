@@ -2,7 +2,6 @@ package ir.sina.tgsstudio.renderer
 
 import ir.sina.tgsstudio.document.LottieDocument
 import kotlin.math.ceil
-import kotlin.math.hypot
 import kotlin.math.sqrt
 
 /** Conservative visible geometry bounds in composition coordinates, including stroke extents. */
