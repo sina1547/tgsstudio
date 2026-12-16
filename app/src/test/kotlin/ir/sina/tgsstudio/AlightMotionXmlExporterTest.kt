@@ -32,7 +32,7 @@ class AlightMotionXmlExporterTest {
         val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
 
         assertTrue("The secondary contour must be explicitly excluded in native XML",
-            xml.contains("<contour d=") && xml.contains("exclude=\\"true\\""))
+            xml.contains("<contour d=") && xml.contains("exclude=\"true\""))
 
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "compound glyph").document
         fun findEvenOdd(value: ir.sina.tgsstudio.document.json.JsonValue): JsonObj? = when (value) {
@@ -50,7 +50,7 @@ class AlightMotionXmlExporterTest {
         imported.layers.single().raw.putString("nm", "Edited compound glyph")
         val reexported = AlightMotionXmlExporter.export(imported).toString(Charsets.UTF_8)
         assertTrue("Even-odd contour semantics must survive a second XML export",
-            reexported.contains("exclude=\\"true\\""))
+            reexported.contains("exclude=\"true\""))
     }
 
     @Test
@@ -167,20 +167,20 @@ class AlightMotionXmlExporterTest {
         """.trimIndent()
         val source = TgsCodec.fromJson(json)
         val sourceScene = SceneBuilder(source).build(0.0)
-        val expectedX = sourceScene.single { it.name == "Offset precomp" }.children.single().matrix.mapX(0.0, 0.0)
-        val expectedStretchedX = sourceScene.single { it.name == "Stretched precomp" }.children.single().matrix.mapX(0.0, 0.0)
+        val expectedX = sourceScene.layers.single { it.name == "Offset precomp" }.children.single().matrix.mapX(0.0, 0.0)
+        val expectedStretchedX = sourceScene.layers.single { it.name == "Stretched precomp" }.children.single().matrix.mapX(0.0, 0.0)
         assertEquals(96.0, expectedX, 0.001)
         assertEquals(48.0, expectedStretchedX, 0.001)
 
         val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
         assertTrue("Embedded timelines must begin at each precomp's actual source frame",
-            xml.contains("startTime=\\"-1600\\"") && xml.contains("endTime=\\"1400\\"") &&
-                xml.contains("endTime=\\"4400\\""))
+            xml.contains("startTime=\"-1600\"") && xml.contains("endTime=\"1400\"") &&
+                xml.contains("endTime=\"4400\""))
 
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "precomp offset").document
         val importedScene = SceneBuilder(imported).build(0.0)
-        val actualX = importedScene.single { it.name == "Offset precomp" }.children.single().matrix.mapX(0.0, 0.0)
-        val actualStretchedX = importedScene.single { it.name == "Stretched precomp" }.children.single().matrix.mapX(0.0, 0.0)
+        val actualX = importedScene.layers.single { it.name == "Offset precomp" }.children.single().matrix.mapX(0.0, 0.0)
+        val actualStretchedX = importedScene.layers.single { it.name == "Stretched precomp" }.children.single().matrix.mapX(0.0, 0.0)
         assertEquals("Precomp start offset must not reset its child animation to frame zero", expectedX, actualX, 0.001)
         assertEquals("Precomp time stretch must remain stable through XML import", expectedStretchedX, actualStretchedX, 0.001)
     }
@@ -280,9 +280,9 @@ class AlightMotionXmlExporterTest {
         val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
         assertTrue("Parented TGS layers must opt into Lottie anchor semantics", xml.contains("parent=\"1\" lottieParentTransform=\"true\""))
 
-        val expected = SceneBuilder(source).build(0.0).single { it.name == "Child" }.matrix
+        val expected = SceneBuilder(source).build(0.0).layers.single { it.name == "Child" }.matrix
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "parent transform").document
-        val actual = SceneBuilder(imported).build(0.0).single { it.name == "Child" }.matrix
+        val actual = SceneBuilder(imported).build(0.0).layers.single { it.name == "Child" }.matrix
         assertEquals("Parent anchor and transform must not move child layers on XML round-trip",
             expected.mapX(0.0, 0.0), actual.mapX(0.0, 0.0), 0.001)
         assertEquals("Parent rotation and scale must remain applied to child layers",
@@ -438,7 +438,7 @@ class AlightMotionXmlExporterTest {
             }
         """.trimIndent()
         val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
-        val stops = Regex("stops=\\\"([^\\\"]+)\\\"").find(xml)?.groupValues?.get(1)
+        val stops = Regex("stops=\\"([^\\"]+)\\"").find(xml)?.groupValues?.get(1)
         assertEquals("All ten Lottie stops must survive XML conversion", 10, stops?.split(";")?.size)
         assertTrue("The intermediate stop at 4/9 must not be discarded", stops.orEmpty().contains("0.444444:"))
     }
