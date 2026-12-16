@@ -22,10 +22,14 @@ internal object AlightMotionXmlExporter {
         val header = attrs.entries.joinToString(" ") { it.key + "=\"" + esc(it.value) + "\"" }
         val assets = root.arr("assets")
         val totalTimeMs = integerValue(document.durationSeconds * 1000.0)
-        val body = layersXml(
-            root.arr("layers")?.items?.filterIsInstance<JsonObj>().orEmpty(),
-            document.frameRate, assets, document.width, document.height, totalTimeMs,
-        )
+        val sourceLayers = root.arr("layers")?.items?.filterIsInstance<JsonObj>().orEmpty()
+        // The XML scene timeline starts at zero. Shift the root layer windows and their
+        // keyframes by the composition in-point so XML frame zero represents Lottie's
+        // first visible frame rather than the hidden source frame zero.
+        val visibleLayers = if (document.inPoint == 0.0) sourceLayers else sourceLayers.map {
+            remapPrecompLayerTimeline(it, document.inPoint, 1.0, document.outPoint)
+        }
+        val body = layersXml(visibleLayers, document.frameRate, assets, document.width, document.height, totalTimeMs)
         return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<scene " + header + ">\n" + body + "\n</scene>")
             .toByteArray(Charsets.UTF_8)
     }
@@ -117,7 +121,9 @@ internal object AlightMotionXmlExporter {
                 val asset = assets?.items?.filterIsInstance<JsonObj>()?.firstOrNull { it.string("id") == ref }
                 if (asset == null) raw ?: "<nullobj " + common + " type=\"null\"/>"
                 else {
-                    val sourceStartFrame = (ip - (layer.double("st") ?: 0.0)) /
+                    // If the precomp layer began before the visible scene window, sample
+                    // its source at scene frame zero, not at its earlier layer in-point.
+                    val sourceStartFrame = (ip.coerceAtLeast(0.0) - (layer.double("st") ?: 0.0)) /
                         (layer.double("sr")?.takeIf { it != 0.0 } ?: 1.0)
                     val sourceTimeScale = layer.double("sr")?.takeIf { it != 0.0 } ?: 1.0
                     "<embedScene " + common + " fillType=\"intrinsic\">" + transform +
