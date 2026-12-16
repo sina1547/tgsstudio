@@ -34,11 +34,16 @@ class AbsentMotionTgsInteropTest {
 
     @Test
     fun preservesDenseParentedVectorImportAndReportsTelegramForbiddenGradientStrokes() {
-        val layers = (1..99).joinToString(",") { index ->
+        val parents = listOf(
+            """{"ty":3,"ind":1,"nm":"Root controller","ip":0,"op":300,"ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}}""",
+            """{"ty":3,"ind":2,"parent":1,"nm":"Middle controller","ip":0,"op":300,"ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}}""",
+            """{"ty":3,"ind":3,"parent":2,"nm":"Child controller","ip":0,"op":300,"ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}}""",
+        )
+        val shapes = (4..99).joinToString(",") { index ->
             """
             {
-              "ty":4,"ind":$index,"nm":"Dense vector $index","ip":0,"op":300,
-              "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+              "ty":4,"ind":$index,"parent":3,"nm":"Dense vector $index","ip":0,"op":300,
+              "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
               "shapes":[{"ty":"gr","it":[
                 {"ty":"sh","ks":{"a":0,"k":{"c":true,"v":[[-20,-20],[20,-20],[20,20],[-20,20]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}},
                 {"ty":"sh","ks":{"a":0,"k":{"c":true,"v":[[-8,-8],[8,-8],[8,8],[-8,8]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}},
@@ -50,6 +55,7 @@ class AbsentMotionTgsInteropTest {
             }
             """.trimIndent()
         }
+        val layers = (parents + shapes).joinToString(",")
         val json = """{"v":"5.7.0","fr":60,"ip":60,"op":240,"w":512,"h":512,"layers":[$layers]}"""
         val compressed = ByteArrayOutputStream().also { output ->
             GZIPOutputStream(output).use { it.write(json.toByteArray(Charsets.UTF_8)) }
@@ -62,7 +68,7 @@ class AbsentMotionTgsInteropTest {
         assertEquals("All 99 source layers must survive the native XML bridge", 99, imported.importedLayers)
         assertEquals(0, imported.skippedLayers)
         assertEquals(99, scene.layers.size)
-        assertTrue("Complex groups must remain editable nested scenes", scene.layers.all { it.node.name == "embedScene" })
+        assertTrue("Complex groups must remain editable nested scenes", scene.layers.count { it.node.name == "embedScene" } == 96 && scene.layers.count { it.node.name == "nullobj" } == 3)
         assertTrue("Every top-level layer must end at the visible three-second scene boundary",
             Regex("endTime=\\"3000\\"").findAll(xml).count() >= 99)
         assertFalse("No exported child layer may extend past its parent scene",
