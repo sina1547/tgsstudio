@@ -57,6 +57,17 @@ class ValidatorRulesTest {
         assertTrue("Objects outside 512×512 must not pass Telegram validation", issues.any { it.code == "canvas_bounds" })
     }
 
+    @Test fun strokeEnvelopeOutsideTheStickerCanvasIsReported() {
+        val shapes = """{"ty":"gr","it":[
+            {"ty":"sh","ks":{"a":0,"k":{"c":false,"v":[[200,0],[250,0]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}}},
+            {"ty":"st","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":20},"lc":2,"lj":2,"ml":4},
+            {"ty":"tr","p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+        ]}"""
+        val issues = Validator.validate(doc("[${layer("", shapes = shapes)}]"), asExported = false)
+        assertTrue("Stroke width must be included in the canvas boundary check",
+            issues.any { it.code == "canvas_bounds" })
+    }
+
     @Test fun ordinaryContentIsNotFlagged() {
         // AE writes "ind" and numeric-looking keys on shape items too; they must not be mistaken for layer features
         val shapes = """{"ty":"gr","nm":"g","it":[{"ty":"sh","ind":0,"ix":1,"ks":{"a":0,"k":{"c":true,"v":[[0,0],[10,0],[10,10]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}},{"ty":"tm","s":{"a":0,"k":0},"e":{"a":0,"k":100},"o":{"a":0,"k":0},"m":1},{"ty":"st","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":4}},{"ty":"tr","p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100},"sk":{"a":0,"k":0},"sa":{"a":0,"k":0}}]}"""
