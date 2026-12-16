@@ -173,8 +173,8 @@ class AlightMotionXmlExporterTest {
         assertEquals(48.0, expectedStretchedX, 0.001)
 
         val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
-        assertTrue("Embedded timelines must begin at each precomp's actual source frame",
-            xml.contains("startTime=\"-1600\"") && xml.contains("endTime=\"1400\"") &&
+        assertTrue("Embedded timelines must start at their visible source-frame sample and remain inside each parent scene",
+            xml.contains("startTime=\"0\"") && xml.contains("endTime=\"1400\"") &&
                 xml.contains("endTime=\"4400\""))
 
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "precomp offset").document
@@ -183,6 +183,36 @@ class AlightMotionXmlExporterTest {
         val actualStretchedX = importedScene.layers.single { it.name == "Stretched precomp" }.children.single().matrix.mapX(0.0, 0.0)
         assertEquals("Precomp start offset must not reset its child animation to frame zero", expectedX, actualX, 0.001)
         assertEquals("Precomp time stretch must remain stable through XML import", expectedStretchedX, actualStretchedX, 0.001)
+    }
+
+    @Test
+    fun clipsOverlongLayerWindowsToTheVisibleThreeSecondComposition() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":60,"op":240,"w":512,"h":512,
+              "layers":[
+                {"ty":3,"ind":1,"nm":"Spans source","ip":0,"op":300,"st":0,
+                 "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":1,"k":[
+                   {"t":0,"s":[0,0,0],"e":[300,0,0]},
+                   {"t":300,"s":[300,0,0]}
+                 ]},"s":{"a":0,"k":[100,100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}},
+                {"ty":3,"ind":2,"nm":"Starts inside","ip":153,"op":300,"st":0,
+                 "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[100,100,0]},"s":{"a":0,"k":[100,100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}},
+                {"ty":3,"ind":3,"nm":"Outside visible range","ip":300,"op":360,"st":0,
+                 "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[200,200,0]},"s":{"a":0,"k":[100,100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}}
+              ]
+            }
+        """.trimIndent()
+        val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
+
+        assertTrue("A layer spanning beyond the root must end at 3000 ms",
+            xml.contains("label=\"Spans source\" startTime=\"0\" endTime=\"3000\""))
+        assertTrue("A delayed layer must keep its real start while ending at 3000 ms",
+            xml.contains("label=\"Starts inside\" startTime=\"1550\" endTime=\"3000\""))
+        assertTrue("A layer with no visible frames must be retained but hidden inside the timeline",
+            xml.contains("label=\"Outside visible range\" startTime=\"2983\" endTime=\"3000\" hidden=\"true\""))
+        assertFalse("No layer may extend past the three-second composition",
+            Regex("endTime=\"(?![0-2]?[0-9]{1,3}\")[0-9]+\"").containsMatchIn(xml))
     }
 
     @Test
