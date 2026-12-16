@@ -22,11 +22,40 @@ internal object AlightMotionXmlExporter {
         val header = attrs.entries.joinToString(" ") { it.key + "=\"" + esc(it.value) + "\"" }
         val assets = root.arr("assets")
         val totalTimeMs = integerValue(document.durationSeconds * 1000.0)
-        val body = root.arr("layers")?.items?.filterIsInstance<JsonObj>()?.asReversed()?.joinToString("\n") {
-            layerXml(it, document.frameRate, assets, document.width, document.height, totalTimeMs)
-        }.orEmpty()
+        val body = layersXml(
+            root.arr("layers")?.items?.filterIsInstance<JsonObj>().orEmpty(),
+            document.frameRate, assets, document.width, document.height, totalTimeMs,
+        )
         return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<scene " + header + ">\n" + body + "\n</scene>")
             .toByteArray(Charsets.UTF_8)
+    }
+
+    /**
+     * Lottie stores a track-matte source immediately before its target in the top-to-bottom
+     * layer array. XML siblings are bottom-to-top, so the matte source is emitted after the
+     * target and marked with the AM mask blending token; the XML importer reverses that order
+     * and reconstructs the original tt/td relationship.
+     */
+    private fun layersXml(
+        layers: List<JsonObj>,
+        fps: Double,
+        assets: JsonArr?,
+        width: Int,
+        height: Int,
+        durationMs: String,
+    ): String = layers.mapIndexed { index, layer ->
+        val matteBlend = if (layer.int("td") == 1) {
+            when (layers.getOrNull(index + 1)?.int("tt")) {
+                1 -> "mask"
+                2 -> "inverted mask"
+                3 -> "luma mask"
+                4 -> "inverted luma mask"
+                else -> null
+            }
+        } else null
+        layer to matteBlend
+    }.asReversed().joinToString("\n") { (layer, matteBlend) ->
+        layerXml(layer, fps, assets, width, height, durationMs, matteBlend)
     }
 
     private fun layerXml(
@@ -36,6 +65,7 @@ internal object AlightMotionXmlExporter {
         sceneWidth: Int = 512,
         sceneHeight: Int = 512,
         sceneTotalTimeMs: String = "3000",
+        matteBlend: String? = null,
     ): String {
         val raw = layer.string("_amXml")
         if (!raw.isNullOrBlank() && snapshot(layer) == layer.string("_amSnapshot")) return raw
@@ -44,7 +74,9 @@ internal object AlightMotionXmlExporter {
         val name = layer.string("nm") ?: "Layer " + id
         val ip = layer.double("ip") ?: 0.0
         val op = layer.double("op") ?: fps * 3.0
-        val blendAttribute = blendName(layer.int("sinaBlend") ?: layer.int("bm") ?: 0)?.let { " blending=\"" + it + "\"" }.orEmpty()
+        val originalBlend = layer.int("sinaBlend") ?: layer.int("bm") ?: 0
+        val blendAttribute = (matteBlend ?: blendName(originalBlend))?.let { " blending=\"" + it + "\"" }.orEmpty() +
+            if (matteBlend != null && originalBlend != 0) " sinaBlend=\"" + originalBlend + "\"" else ""
         val parentAttribute = layer.int("parent")?.let { " parent=\"" + it + "\" lottieParentTransform=\"true\"" }.orEmpty()
         val hiddenAttribute = if (layer.bool("hd") == true) " hidden=\"true\"" else ""
         val common = "id=\"" + id + "\" label=\"" + esc(name) + "\" startTime=\"" +
@@ -182,13 +214,41 @@ internal object AlightMotionXmlExporter {
         val center = width / 2.0 to height / 2.0
         val groupTransform = transform?.let { transformXml(it, ip, op, center) }
             ?: "<transform><location value=\"" + fmt(center.first) + "," + fmt(center.second) + ",0\"/></transform>"
+
+        // A merge operator applies to the preceding shape items, including nested groups.
+        // Previously nested groups were emitted as separate embedded scenes before this
+        // operator was considered, so Exclude Intersections silently lost its source paths.
+        val mergeIndex = children.indexOfFirst { it.string("ty") == "mm" }
+        val merge = children.getOrNull(mergeIndex)
+        val mergeInputs = if (mergeIndex >= 0 && merge?.int("mm") == 5) {
+            children.take(mergeIndex).filter { it.string("ty") in setOf("gr", "sh", "rc", "el", "sr") }
+        } else emptyList()
+        val mergedGeometryXml = if (mergeInputs.isNotEmpty()) {
+            val sourceGeometry = mergeInputs.joinToString("") { shapeXml(it, ip, op, ShapeMatrix.Identity) }
+            if (countPathElements(sourceGeometry) > 0) mergeCompoundPathXml(sourceGeometry) else ""
+        } else ""
+
         val nestedIds = ShapeLayerIds()
-        val nested = nestedGroups.asReversed().joinToString("") {
+        val nestedGroupsToEmit = if (mergedGeometryXml.isNotEmpty()) {
+            children.drop(mergeIndex + 1).filter { it.string("ty") == "gr" }
+        } else nestedGroups
+        val nested = nestedGroupsToEmit.asReversed().joinToString("") {
             shapeGroupXml(it, fps, ip, op, width, height, durationMs, nestedIds)
         }
-        val parts = if (geometry.isNotEmpty() && styles.isNotEmpty()) {
+        val geometryToEmit = if (mergedGeometryXml.isNotEmpty()) {
+            children.drop(mergeIndex + 1).filter { it.string("ty") in setOf("sh", "rc", "el", "sr") }
+        } else geometry
+        val mergedBounds = if (mergedGeometryXml.isNotEmpty()) geometryBounds(mergeInputs + geometryToEmit) else null
+        val mergedAndTrailingGeometry = if (mergedGeometryXml.isNotEmpty()) {
+            mergedGeometryXml + geometryToEmit.joinToString("") { shapeXml(it, ip, op, ShapeMatrix.Identity) }
+        } else null
+        val parts = if (styles.isNotEmpty() && (mergedAndTrailingGeometry?.isNotEmpty() == true || geometryToEmit.isNotEmpty())) {
             styles.mapIndexed { index, style ->
-                shapeStyleLayerXml(style, geometry, trim, ip, op, width, height, durationMs, groupName, index + 1, nestedIds)
+                shapeStyleLayerXml(
+                    style, geometryToEmit, trim, ip, op, width, height, durationMs, groupName, index + 1, nestedIds,
+                    geometryXmlOverride = mergedAndTrailingGeometry,
+                    boundsOverride = mergedBounds,
+                )
             }.joinToString("")
         } else ""
         if (nested.isEmpty() && parts.isEmpty()) return ""
@@ -209,6 +269,8 @@ internal object AlightMotionXmlExporter {
         groupName: String,
         styleIndex: Int,
         ids: ShapeLayerIds,
+        geometryXmlOverride: String? = null,
+        boundsOverride: ShapeBounds? = null,
     ): String {
         val id = ids.next()
         val type = style.string("ty") ?: "fill"
@@ -222,8 +284,8 @@ internal object AlightMotionXmlExporter {
             "gf" -> "gradient"
             else -> "none"
         }
-        val bounds = geometryBounds(geometry)
-        val geometryXml = geometry.joinToString("") { item ->
+        val bounds = boundsOverride ?: geometryBounds(geometry)
+        val geometryXml = geometryXmlOverride ?: geometry.joinToString("") { item ->
             when (item.string("ty")) {
                 "sh" -> pathShapeXml(item, ip, op, ShapeMatrix.Identity)
                 "rc" -> primitivePathXml(item, ShapeMatrix.Identity, "rect")
@@ -351,9 +413,7 @@ internal object AlightMotionXmlExporter {
         val mappedLayers = sourceLayers.map {
             remapPrecompLayerTimeline(it, sourceFrameAtClipStart, sourceTimeScale, sourceDurationFrames)
         }
-        val layers = mappedLayers.asReversed().joinToString("\n") {
-            layerXml(it, fps, assets, w, h, duration)
-        }
+        val layers = layersXml(mappedLayers, fps, assets, w, h, duration)
         return "<scene title=\"" + esc(asset.string("nm") ?: "") + "\" width=\"" + w +
             "\" height=\"" + h + "\" fps=\"" + integerValue(fps) + "\" totalTime=\"" + duration + "\">" + layers + "</scene>"
     }
