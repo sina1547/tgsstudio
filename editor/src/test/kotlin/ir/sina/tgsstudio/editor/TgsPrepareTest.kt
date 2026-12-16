@@ -4,6 +4,7 @@ import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.document.ShapeRef
 import ir.sina.tgsstudio.document.json.JsonArr
 import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonNum
 import ir.sina.tgsstudio.document.json.JsonValue
 import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.renderer.SceneBuilder
@@ -100,15 +101,26 @@ class TgsPrepareTest {
         assertEquals(3.033333, doc.durationSeconds, 0.00001)
     }
 
-    @Test fun telegramExportCompactsImportedFloatingPointPrecisionWithoutChangingTheProject() {
+    @Test fun telegramExportPreservesVisualPrecisionWhileCompactingMetadata() {
         val doc = Creator.blankDocument("precision")
         doc.root.putDouble("precisionProbe", 1.234567)
         doc.root.putDouble("fr", 60.123456)
+        doc.root["visualValues"] = JsonObj(linkedMapOf(
+            "p" to JsonObj(linkedMapOf("k" to JsonArr(mutableListOf<JsonValue>(JsonNum(123.456789))))),
+            "c" to JsonObj(linkedMapOf("k" to JsonArr(mutableListOf<JsonValue>(JsonNum(0.123456))))),
+            "g" to JsonObj(linkedMapOf("k" to JsonArr(mutableListOf<JsonValue>(JsonNum(0.654321))))),
+            "o" to JsonObj(linkedMapOf("k" to JsonNum(98.765432))),
+        ))
         val (clean, _) = TgsPrepare.telegramExport(doc)
+        val visual = clean.root.obj("visualValues")!!
 
         assertEquals(1.235, clean.root.double("precisionProbe")!!, 0.000001)
         assertEquals(1.234567, doc.root.double("precisionProbe")!!, 0.000001)
-        assertEquals(60.123456, clean.root.double("fr")!!, 0.000001, "Frame rate must not be rounded into a Telegram-compliant value")
+        assertEquals(60.123456, clean.root.double("fr")!!, 0.000001, "Frame rate must remain exact")
+        assertEquals(123.456789, (visual.obj("p")!!.arr("k")!!.items.single() as JsonNum).value.toDouble(), 0.000001)
+        assertEquals(0.123456, (visual.obj("c")!!.arr("k")!!.items.single() as JsonNum).value.toDouble(), 0.000001)
+        assertEquals(0.654321, (visual.obj("g")!!.arr("k")!!.items.single() as JsonNum).value.toDouble(), 0.000001)
+        assertEquals(98.765432, visual.obj("o")!!.double("k")!!, 0.000001)
     }
 
     @Test fun telegramExportDropsPrivateXmlSnapshotsWithoutMutatingTheProject() {
