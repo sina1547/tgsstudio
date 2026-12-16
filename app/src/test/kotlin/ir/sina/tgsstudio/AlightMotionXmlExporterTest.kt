@@ -632,4 +632,35 @@ class AlightMotionXmlExporterTest {
         assertEquals("Visible frame zero must correspond to original Lottie frame 60", expected, actual, 0.001)
     }
 
+
+
+    @Test
+    fun preservesVisibleFrameOffsetForComplexShapeLayerPrecompositions() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":60,"op":240,"w":512,"h":512,
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Complex shape","ip":0,"op":300,
+                "ks":{"a":0,"k":{"a":[0,0],"p":[256,256],"s":[100,100],"r":0,"o":100}},
+                "shapes":[{"ty":"gr","nm":"Animated gradient group","it":[
+                  {"ty":"sh","nm":"Contour","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]],"v":[[-20,-20],[20,-20],[20,20],[-20,20]],"c":true}}},
+                  {"ty":"gf","g":{"p":2,"k":{"a":0,"k":[0,1,0,0,1,0,0,1]}},"s":{"a":0,"k":[-20,0]},"e":{"a":0,"k":[20,0]},"t":1},
+                  {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":1,"k":[
+                    {"t":0,"s":[0,0,0]},
+                    {"t":300,"s":[300,0,0]}
+                  ]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                ]}]
+              }]
+            }
+        """.trimIndent()
+        val source = TgsCodec.fromJson(json)
+        val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
+
+        assertTrue("A complex shape scene must record its local source-frame origin",
+            xml.contains("lottieSt=\\"-60.000000\\""))
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "complex shape offset").document
+        assertEquals("Visible root frame zero must sample 60 frames into the nested shape scene",
+            -60.0, imported.layers.single { it.name == "Complex shape" }.startTime, 0.001)
+    }
+
 }
