@@ -84,6 +84,22 @@ class AbsentMotionTgsInteropTest {
     }
 
     @Test
+    fun reportsBooleanMergeModesThatCannotBeConvertedWithoutChangingGeometry() {
+        val pathA = """{"ty":"sh","ks":{"a":0,"k":{"c":true,"v":[[0,0],[20,0],[20,20]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}}"""
+        val pathB = """{"ty":"sh","ks":{"a":0,"k":{"c":true,"v":[[10,10],[30,10],[30,30]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}}"""
+        val json = """{"v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,"layers":[{"ty":4,"ind":1,"nm":"Boolean geometry","ip":0,"op":60,"ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},"shapes":[{"ty":"gr","it":[$pathA,$pathB,{"ty":"mm","mm":2},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]}},{"ty":"tr"}]}]}]}"""
+        val compressed = ByteArrayOutputStream().also { output ->
+            GZIPOutputStream(output).use { it.write(json.toByteArray(Charsets.UTF_8)) }
+        }.toByteArray()
+        val error = runCatching {
+            AbsentMotionTgsInterop.toAbsentMotionProject(compressed, "Boolean merge regression")
+        }.exceptionOrNull()
+
+        assertTrue("Unsupported Boolean modes must never be silently discarded: $error",
+            error is IllegalArgumentException && error.message.orEmpty().contains("merge-path mode 2"))
+    }
+
+    @Test
     fun rejectsEmptyOrOversizedPayloadsBeforeConversion() {
         val emptyError = runCatching { AbsentMotionTgsInterop.toAbsentMotionProject(byteArrayOf()) }.exceptionOrNull()
         assertTrue(emptyError is IllegalArgumentException)
