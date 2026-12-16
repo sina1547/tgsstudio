@@ -247,13 +247,20 @@ internal object AlightMotionXmlExporter {
         // Only Exclude Intersections (mode 5) has a lossless compound-contour representation
         // in native XML. Other Boolean operators must fail explicitly instead of being dropped
         // or being approximated as an even-odd fill.
-        val activeMerges = children.filter { it.string("ty") == "mm" && (it.int("mm") ?: 1) != 1 }
-        require(activeMerges.size <= 1) {
+        val activeMergeIndices = children.indices.filter {
+            children[it].string("ty") == "mm" && (children[it].int("mm") ?: 1) != 1
+        }
+        require(activeMergeIndices.size <= 1) {
             "Multiple active merge-path operators in one shape group cannot be represented losslessly."
         }
-        val unsupportedMerge = activeMerges.firstOrNull { (it.int("mm") ?: 1) != 5 }
-        require(unsupportedMerge == null) {
-            "Telegram import cannot preserve Lottie merge-path mode ${unsupportedMerge?.int("mm") ?: "unknown"} without changing its Boolean geometry."
+        val activeMergeIndex = activeMergeIndices.firstOrNull()
+        if (activeMergeIndex != null && (children[activeMergeIndex].int("mm") ?: 1) != 5) {
+            val preceding = children.take(activeMergeIndex)
+                .filter { it.string("ty") in setOf("gr", "sh", "rc", "el", "sr") }
+                .joinToString("") { shapeXml(it, ip, op, ShapeMatrix.Identity) }
+            require(countPathElements(preceding) <= 1) {
+                "Lottie merge-path mode ${children[activeMergeIndex].int("mm") ?: "unknown"} requires a Boolean path operation that this XML bridge cannot represent losslessly."
+            }
         }
         val mergeIndex = children.indexOfFirst { it.string("ty") == "mm" && it.int("mm") == 5 }
         val mergeInputs = if (mergeIndex >= 0) {
@@ -680,10 +687,13 @@ internal object AlightMotionXmlExporter {
             val transform = children.firstOrNull { it.string("ty") == "tr" }
             val matrix = transform?.let { parentMatrix * groupMatrix(it) } ?: parentMatrix
             val content = children.filter { it.string("ty") != "tr" }
-            val mergeIndex = content.indexOfFirst {
-                it.string("ty") == "mm" ||
-                    (it.string("ty") in setOf("fl", "gf") && it.int("r") == 2)
+            val activeMergeIndices = content.indices.filter {
+                content[it].string("ty") == "mm" && (content[it].int("mm") ?: 1) != 1
             }
+            require(activeMergeIndices.size <= 1) {
+                "Multiple active merge-path operators in one nested shape group cannot be represented losslessly."
+            }
+            val mergeIndex = activeMergeIndices.firstOrNull() ?: -1
             if (mergeIndex < 0) {
                 content.joinToString("") { shapeXml(it, ip, op, matrix) }
             } else {
@@ -691,19 +701,13 @@ internal object AlightMotionXmlExporter {
                 val before = content.take(mergeIndex).joinToString("") { shapeXml(it, ip, op, matrix) }
                 val pathCount = countPathElements(before)
                 val tail = content.drop(mergeIndex + 1).joinToString("") { shapeXml(it, ip, op, matrix) }
-                if (merge.string("ty") in setOf("fl", "gf")) {
-                    mergeCompoundPathXml(before) + shapeXml(merge, ip, op, matrix) + tail
-                } else {
-                    val mode = merge.int("mm") ?: 1
-                    when {
-                        mode == 5 -> mergeCompoundPathXml(before) + tail
-                        mode == 4 && pathCount <= 1 -> before + tail
-                        mode == 1 -> before + tail
-                        pathCount <= 1 -> before + tail
-                        else -> throw IllegalArgumentException(
-                            "Lottie Merge Paths mode $mode requires a Boolean path operation that this XML bridge cannot represent losslessly."
-                        )
-                    }
+                val mode = merge.int("mm") ?: 1
+                when {
+                    mode == 5 -> mergeCompoundPathXml(before) + tail
+                    pathCount <= 1 -> before + tail
+                    else -> throw IllegalArgumentException(
+                        "Lottie merge-path mode $mode requires a Boolean path operation that this XML bridge cannot represent losslessly."
+                    )
                 }
             }
         }
