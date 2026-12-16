@@ -82,8 +82,11 @@ class AbsentMotionTgsInteropTest {
         val exportError = runCatching {
             AbsentMotionTgsInterop.fromAbsentMotionProject(imported.projectXml, "Dense vector regression")
         }.exceptionOrNull()
-        assertTrue("Telegram-forbidden gradient strokes must be reported instead of silently exported: $exportError",
-            exportError is IllegalArgumentException && exportError.message.orEmpty().contains("gradient strokes"))
+        assertTrue("Telegram export must identify both prohibited vector operators: $exportError",
+            exportError is IllegalArgumentException &&
+                exportError.message.orEmpty().contains("Telegram does not support") &&
+                exportError.message.orEmpty().contains("gradient strokes") &&
+                exportError.message.orEmpty().contains("merge paths"))
     }
 
     @Test
