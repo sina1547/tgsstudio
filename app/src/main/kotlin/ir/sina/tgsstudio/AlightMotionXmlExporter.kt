@@ -71,21 +71,40 @@ internal object AlightMotionXmlExporter {
         sceneTotalTimeMs: String = "3000",
         matteBlend: String? = null,
     ): String {
+        val safeFps = fps.coerceAtLeast(1.0)
+        val sceneEndFrame = (sceneTotalTimeMs.toDoubleOrNull()?.times(safeFps / 1000.0) ?: fps * 3.0)
+            .coerceAtLeast(1.0)
+        val sourceIp = layer.double("ip") ?: 0.0
+        val sourceOp = layer.double("op") ?: sceneEndFrame
+        val overlapsScene = sourceOp > 0.0 && sourceIp < sceneEndFrame && sourceOp > sourceIp
+        val ip: Double
+        val op: Double
+        if (overlapsScene) {
+            ip = sourceIp.coerceIn(0.0, sceneEndFrame)
+            op = sourceOp.coerceIn(0.0, sceneEndFrame).coerceAtLeast(minOf(sceneEndFrame, ip + 1.0))
+        } else if (sourceOp <= 0.0) {
+            ip = 0.0
+            op = minOf(1.0, sceneEndFrame)
+        } else {
+            ip = (sceneEndFrame - 1.0).coerceAtLeast(0.0)
+            op = sceneEndFrame
+        }
         val raw = layer.string("_amXml")
-        if (!raw.isNullOrBlank() && snapshot(layer) == layer.string("_amSnapshot")) return raw
+        val rawWindowIsValid = sourceIp >= 0.0 && sourceOp <= sceneEndFrame && sourceOp > sourceIp
+        if (!raw.isNullOrBlank() && rawWindowIsValid && overlapsScene &&
+            snapshot(layer) == layer.string("_amSnapshot")) return raw
+        val forceHidden = !overlapsScene
         val type = layer.int("ty") ?: -1
         val id = (layer.int("ind") ?: 1).toString()
         val name = layer.string("nm") ?: "Layer " + id
-        val ip = layer.double("ip") ?: 0.0
-        val op = layer.double("op") ?: fps * 3.0
         val originalBlend = layer.int("sinaBlend") ?: layer.int("bm") ?: 0
-        val blendAttribute = (matteBlend ?: blendName(originalBlend))?.let { " blending=\"" + it + "\"" }.orEmpty() +
-            if (matteBlend != null && originalBlend != 0) " sinaBlend=\"" + originalBlend + "\"" else ""
-        val parentAttribute = layer.int("parent")?.let { " parent=\"" + it + "\" lottieParentTransform=\"true\"" }.orEmpty()
-        val hiddenAttribute = if (layer.bool("hd") == true) " hidden=\"true\"" else ""
-        val common = "id=\"" + id + "\" label=\"" + esc(name) + "\" startTime=\"" +
-            integerValue(ip * 1000.0 / fps.coerceAtLeast(1.0)) + "\" endTime=\"" +
-            integerValue(op * 1000.0 / fps.coerceAtLeast(1.0)) + "\"" + parentAttribute + hiddenAttribute + blendAttribute
+        val blendAttribute = (matteBlend ?: blendName(originalBlend))?.let { " blending=\\"" + it + "\\"" }.orEmpty() +
+            if (matteBlend != null && originalBlend != 0) " sinaBlend=\\"" + originalBlend + "\\"" else ""
+        val parentAttribute = layer.int("parent")?.let { " parent=\\"" + it + "\\" lottieParentTransform=\\"true\\"" }.orEmpty()
+        val hiddenAttribute = if (layer.bool("hd") == true || forceHidden) " hidden=\\"true\\"" else ""
+        val common = "id=\\"" + id + "\\" label=\\"" + esc(name) + "\\" startTime=\\"" +
+            integerValue(ip * 1000.0 / safeFps) + "\\" endTime=\\"" +
+            integerValue(op * 1000.0 / safeFps) + "\\"" + parentAttribute + hiddenAttribute + blendAttribute
         val transform = transformXml(layer.obj("ks"), ip, op)
         return when (type) {
             4 -> {
