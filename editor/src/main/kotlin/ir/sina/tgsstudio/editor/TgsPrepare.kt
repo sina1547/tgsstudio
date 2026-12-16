@@ -42,10 +42,12 @@ object TgsPrepare {
 
     /**
      * Telegram accepts only a 512×512 root composition with a maximum three-second
-     * playback range. Keep an oversized/long source composition intact as a nested
-     * precomp and expose a standards-compliant 512×512, three-second root wrapper.
-     * This preserves source geometry and its full internal timeline instead of
-     * destructively scaling paths or truncating keyframes in-place.
+     * playback range, and visible geometry must remain inside that canvas. Keep an
+     * oversized, overlong, or off-canvas source composition intact as a nested precomp
+     * and expose a standards-compliant root wrapper. When geometry overflows the fitted
+     * canvas, center and uniformly scale the wrapper using animated renderer bounds,
+     * including parent/group transforms and stroke extents. Source paths and keyframes
+     * remain untouched.
      */
     private fun normalizeTelegramRootComposition(doc: LottieDocument) {
         val root = doc.root
