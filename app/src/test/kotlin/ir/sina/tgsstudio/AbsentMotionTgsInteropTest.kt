@@ -33,6 +33,49 @@ class AbsentMotionTgsInteropTest {
     }
 
     @Test
+    fun preservesDenseParentedVectorImportAndReportsTelegramForbiddenGradientStrokes() {
+        val layers = (1..99).joinToString(",") { index ->
+            """
+            {
+              "ty":4,"ind":$index,"nm":"Dense vector $index","ip":0,"op":300,
+              "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+              "shapes":[{"ty":"gr","it":[
+                {"ty":"sh","ks":{"a":0,"k":{"c":true,"v":[[-20,-20],[20,-20],[20,20],[-20,20]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}},
+                {"ty":"sh","ks":{"a":0,"k":{"c":true,"v":[[-8,-8],[8,-8],[8,8],[-8,8]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}},
+                {"ty":"mm","mm":5},
+                {"ty":"fl","c":{"a":0,"k":[0.2,0.6,1,1]},"o":{"a":0,"k":100}},
+                {"ty":"gs","g":{"p":2,"k":{"a":0,"k":[0,1,0,0,1,0,0,1]}},"s":{"a":0,"k":[-20,0]},"e":{"a":0,"k":[20,0]},"t":1,"w":{"a":0,"k":3}},
+                {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+              ]}]
+            }
+            """.trimIndent()
+        }
+        val json = """{"v":"5.7.0","fr":60,"ip":60,"op":240,"w":512,"h":512,"layers":[$layers]}"""
+        val compressed = ByteArrayOutputStream().also { output ->
+            GZIPOutputStream(output).use { it.write(json.toByteArray(Charsets.UTF_8)) }
+        }.toByteArray()
+
+        val imported = AbsentMotionTgsInterop.toAbsentMotionProject(compressed, "Dense vector regression")
+        val xml = imported.projectXml.toString(Charsets.UTF_8)
+        val scene = Scene(XmlNode.parse(xml))
+
+        assertEquals("All 99 source layers must survive the native XML bridge", 99, imported.importedLayers)
+        assertEquals(0, imported.skippedLayers)
+        assertEquals(99, scene.layers.size)
+        assertTrue("Complex groups must remain editable nested scenes", scene.layers.all { it.name == "embedScene" })
+        assertTrue("Every top-level layer must end at the visible three-second scene boundary",
+            Regex("endTime=\\"3000\\"").findAll(xml).count() == 99)
+        assertFalse("No exported child layer may extend past its parent scene",
+            Regex("endTime=\\"(3[0-9]{3,}|[4-9][0-9]{3,})\\"").containsMatchIn(xml))
+
+        val exportError = runCatching {
+            AbsentMotionTgsInterop.fromAbsentMotionProject(imported.projectXml, "Dense vector regression")
+        }.exceptionOrNull()
+        assertTrue("Telegram-forbidden gradient strokes must be reported instead of silently exported: $exportError",
+            exportError is IllegalArgumentException && exportError.message.orEmpty().contains("gradient strokes"))
+    }
+
+    @Test
     fun rejectsEmptyOrOversizedPayloadsBeforeConversion() {
         val emptyError = runCatching { AbsentMotionTgsInterop.toAbsentMotionProject(byteArrayOf()) }.exceptionOrNull()
         assertTrue(emptyError is IllegalArgumentException)
