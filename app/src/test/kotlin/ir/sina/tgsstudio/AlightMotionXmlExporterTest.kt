@@ -239,14 +239,22 @@ class AlightMotionXmlExporterTest {
             }
         """.trimIndent()
         val source = TgsCodec.fromJson(json)
-        val expectedX = SceneBuilder(source).build(60.0).layers.single().items.single().contours.single().segments.first().x0
+        fun firstWorldX(frame: Double, document: ir.sina.tgsstudio.document.LottieDocument): Double {
+            val layer = SceneBuilder(document).build(frame).layers.single()
+            val item = layer.items.single()
+            val point = item.contours.single().segments.first()
+            val localX = item.matrix.mapX(point.x0, point.y0)
+            val localY = item.matrix.mapY(point.x0, point.y0)
+            return layer.matrix.mapX(localX, localY)
+        }
+        val expectedX = firstWorldX(60.0, source)
         assertEquals(316.0, expectedX, 0.001)
 
         val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
         assertTrue("The path must be sampled at the first visible frame, not its earlier source keyframe",
             xml.contains("<p><kf t=\"0.000000\" v=\"60.000000,0.000000\""))
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "path clip").document
-        val actualX = SceneBuilder(imported).build(0.0).layers.single().items.single().contours.single().segments.first().x0
+        val actualX = firstWorldX(0.0, imported)
         assertEquals("Path morph geometry must match the source composition at its non-zero in-point",
             expectedX, actualX, 0.001)
     }
