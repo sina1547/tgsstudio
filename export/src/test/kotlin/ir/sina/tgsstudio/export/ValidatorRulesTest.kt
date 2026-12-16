@@ -54,7 +54,7 @@ class ValidatorRulesTest {
         val shapes = """{"ty":"gr","it":[{"ty":"rc","s":{"a":0,"k":[100,100]},"p":{"a":0,"k":[0,0]}},{"ty":"fl","c":{"a":0,"k":[1,0,0,1]}},{"ty":"tr","p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}]}"""
         val outside = layer("", shapes = shapes).replace("[256,256,0]", "[520,256,0]")
         val issues = Validator.validate(doc("[$outside]"), asExported = false)
-        assertTrue("Objects outside 512×512 must not pass Telegram validation", issues.any { it.code == "canvas_bounds" })
+        assertTrue(issues.any { it.code == "canvas_bounds" }, "Objects outside 512×512 must not pass Telegram validation")
     }
 
     @Test fun strokeEnvelopeOutsideTheStickerCanvasIsReported() {
@@ -64,8 +64,8 @@ class ValidatorRulesTest {
             {"ty":"tr","p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
         ]}"""
         val issues = Validator.validate(doc("[${layer("", shapes = shapes)}]"), asExported = false)
-        assertTrue("Stroke width must be included in the canvas boundary check",
-            issues.any { it.code == "canvas_bounds" })
+        assertTrue(issues.any { it.code == "canvas_bounds" },
+            "Stroke width must be included in the canvas boundary check")
     }
 
     @Test fun ordinaryContentIsNotFlagged() {
