@@ -693,7 +693,10 @@ internal object AlightMotionXmlExporter {
             require(activeMergeIndices.size <= 1) {
                 "Multiple active merge-path operators in one nested shape group cannot be represented losslessly."
             }
-            val mergeIndex = activeMergeIndices.firstOrNull() ?: -1
+            val evenOddIndex = content.indexOfFirst {
+                it.string("ty") in setOf("fl", "gf") && it.int("r") == 2
+            }.takeIf { it >= 0 }
+            val mergeIndex = listOfNotNull(activeMergeIndices.firstOrNull(), evenOddIndex).minOrNull() ?: -1
             if (mergeIndex < 0) {
                 content.joinToString("") { shapeXml(it, ip, op, matrix) }
             } else {
@@ -701,13 +704,17 @@ internal object AlightMotionXmlExporter {
                 val before = content.take(mergeIndex).joinToString("") { shapeXml(it, ip, op, matrix) }
                 val pathCount = countPathElements(before)
                 val tail = content.drop(mergeIndex + 1).joinToString("") { shapeXml(it, ip, op, matrix) }
-                val mode = merge.int("mm") ?: 1
-                when {
-                    mode == 5 -> mergeCompoundPathXml(before) + tail
-                    pathCount <= 1 -> before + tail
-                    else -> throw IllegalArgumentException(
-                        "Lottie merge-path mode $mode requires a Boolean path operation that this XML bridge cannot represent losslessly."
-                    )
+                if (merge.string("ty") in setOf("fl", "gf")) {
+                    mergeCompoundPathXml(before) + shapeXml(merge, ip, op, matrix) + tail
+                } else {
+                    val mode = merge.int("mm") ?: 1
+                    when {
+                        mode == 5 -> mergeCompoundPathXml(before) + tail
+                        pathCount <= 1 -> before + tail
+                        else -> throw IllegalArgumentException(
+                            "Lottie merge-path mode $mode requires a Boolean path operation that this XML bridge cannot represent losslessly."
+                        )
+                    }
                 }
             }
         }
