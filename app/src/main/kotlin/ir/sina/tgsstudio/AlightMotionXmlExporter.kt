@@ -334,7 +334,10 @@ internal object AlightMotionXmlExporter {
 
     private fun geometryBounds(items: List<JsonObj>): ShapeBounds {
         val points = ArrayList<Pair<Double, Double>>()
-        fun add(x: Double, y: Double) { if (x.isFinite() && y.isFinite()) points += x to y }
+        fun add(x: Double, y: Double, matrix: ShapeMatrix) {
+            val point = matrix.point(x, y)
+            if (point.first.isFinite() && point.second.isFinite()) points += point
+        }
         fun numbers(property: JsonObj?, fallback: List<Double>): List<Double> {
             val raw = property?.get("k") ?: return fallback
             val sample = if (raw is JsonArr && raw.items.firstOrNull() is JsonObj)
@@ -346,48 +349,85 @@ internal object AlightMotionXmlExporter {
             }
             return values.ifEmpty { fallback }
         }
-        for (item in items) {
-            when (item.string("ty")) {
-                "sh" -> {
-                    val raw = item.obj("ks")?.get("k")
-                    val path = when (raw) {
-                        is JsonObj -> raw
-                        is JsonArr -> {
-                            val frame = raw.items.firstOrNull() as? JsonObj
-                            when (val start = frame?.get("s")) {
-                                is JsonObj -> start
-                                is JsonArr -> start.items.firstOrNull() as? JsonObj
-                                else -> null
-                            }
-                        }
+        fun pathValue(item: JsonObj): JsonObj? {
+            val raw = item.obj("ks")?.get("k")
+            return when (raw) {
+                is JsonObj -> raw
+                is JsonArr -> {
+                    val frame = raw.items.firstOrNull() as? JsonObj
+                    when (val start = frame?.get("s")) {
+                        is JsonObj -> start
+                        is JsonArr -> start.items.firstOrNull() as? JsonObj
                         else -> null
                     }
-                    val vertices = path?.arr("v")?.toDoubles().orEmpty().chunked(2)
-                    val incoming = path?.arr("i")?.toDoubles().orEmpty().chunked(2)
-                    val outgoing = path?.arr("o")?.toDoubles().orEmpty().chunked(2)
+                }
+                else -> null
+            }
+        }
+        fun visit(item: JsonObj, parentMatrix: ShapeMatrix) {
+            when (item.string("ty")) {
+                "gr" -> {
+                    val children = item.arr("it")?.items?.filterIsInstance<JsonObj>().orEmpty()
+                    val transform = children.firstOrNull { it.string("ty") == "tr" }
+                    val matrix = transform?.let { parentMatrix * groupMatrix(it) } ?: parentMatrix
+                    children.filter { it.string("ty") != "tr" }.forEach { visit(it, matrix) }
+                }
+                "sh" -> {
+                    val path = pathValue(item) ?: return
+                    val vertices = path.arr("v")?.toDoubles().orEmpty().chunked(2)
+                    val incoming = path.arr("i")?.toDoubles().orEmpty().chunked(2)
+                    val outgoing = path.arr("o")?.toDoubles().orEmpty().chunked(2)
                     vertices.forEachIndexed { index, vertex ->
                         if (vertex.size == 2) {
-                            add(vertex[0], vertex[1])
-                            incoming.getOrNull(index)?.takeIf { it.size == 2 }?.let { add(vertex[0] + it[0], vertex[1] + it[1]) }
-                            outgoing.getOrNull(index)?.takeIf { it.size == 2 }?.let { add(vertex[0] + it[0], vertex[1] + it[1]) }
+                            add(vertex[0], vertex[1], parentMatrix)
+                            incoming.getOrNull(index)?.takeIf { it.size == 2 }?.let {
+                                add(vertex[0] + it[0], vertex[1] + it[1], parentMatrix)
+                            }
+                            outgoing.getOrNull(index)?.takeIf { it.size == 2 }?.let {
+                                add(vertex[0] + it[0], vertex[1] + it[1], parentMatrix)
+                            }
                         }
                     }
                 }
-                "rc", "el" -> {
+                "rc" -> {
                     val center = numbers(item.obj("p"), listOf(0.0, 0.0))
                     val size = numbers(item.obj("s"), listOf(100.0, 100.0))
                     val cx = center.getOrElse(0) { 0.0 }; val cy = center.getOrElse(1) { 0.0 }
-                    val rx = size.getOrElse(0) { 100.0 } / 2.0; val ry = size.getOrElse(1) { size.getOrElse(0) { 100.0 } } / 2.0
-                    add(cx - rx, cy - ry); add(cx + rx, cy + ry)
+                    val rx = size.getOrElse(0) { 100.0 } / 2.0
+                    val ry = size.getOrElse(1) { size.getOrElse(0) { 100.0 } } / 2.0
+                    add(cx - rx, cy - ry, parentMatrix); add(cx + rx, cy - ry, parentMatrix)
+                    add(cx + rx, cy + ry, parentMatrix); add(cx - rx, cy + ry, parentMatrix)
+                }
+                "el" -> {
+                    val center = numbers(item.obj("p"), listOf(0.0, 0.0))
+                    val size = numbers(item.obj("s"), listOf(100.0, 100.0))
+                    val cx = center.getOrElse(0) { 0.0 }; val cy = center.getOrElse(1) { 0.0 }
+                    val rx = size.getOrElse(0) { 100.0 } / 2.0
+                    val ry = size.getOrElse(1) { size.getOrElse(0) { 100.0 } } / 2.0
+                    val transformed = parentMatrix.point(cx, cy)
+                    val extentX = kotlin.math.sqrt(parentMatrix.a * parentMatrix.a * rx * rx + parentMatrix.c * parentMatrix.c * ry * ry)
+                    val extentY = kotlin.math.sqrt(parentMatrix.b * parentMatrix.b * rx * rx + parentMatrix.d * parentMatrix.d * ry * ry)
+                    add(transformed.first - extentX, transformed.second - extentY, ShapeMatrix.Identity)
+                    add(transformed.first + extentX, transformed.second + extentY, ShapeMatrix.Identity)
                 }
                 "sr" -> {
                     val center = numbers(item.obj("p"), listOf(0.0, 0.0))
-                    val radius = numbers(item.obj("or"), listOf(50.0)).firstOrNull() ?: 50.0
                     val cx = center.getOrElse(0) { 0.0 }; val cy = center.getOrElse(1) { 0.0 }
-                    add(cx - radius, cy - radius); add(cx + radius, cy + radius)
+                    val outer = numbers(item.obj("or"), listOf(50.0)).firstOrNull() ?: 50.0
+                    val inner = numbers(item.obj("ir"), listOf(outer / 2.0)).firstOrNull() ?: outer / 2.0
+                    val count = numbers(item.obj("pt"), listOf(5.0)).firstOrNull()?.toInt()?.coerceIn(3, 64) ?: 5
+                    val star = (item.int("sy") ?: 1) == 1
+                    val vertices = if (star) count * 2 else count
+                    val rotation = Math.toRadians(numbers(item.obj("r"), listOf(0.0)).first())
+                    repeat(vertices) { index ->
+                        val radius = if (star && index % 2 == 1) inner else outer
+                        val angle = rotation + 2.0 * Math.PI * index / vertices
+                        add(cx + kotlin.math.cos(angle) * radius, cy + kotlin.math.sin(angle) * radius, parentMatrix)
+                    }
                 }
             }
         }
+        items.forEach { visit(it, ShapeMatrix.Identity) }
         if (points.isEmpty()) return ShapeBounds(-1.0, -1.0, 1.0, 1.0)
         return ShapeBounds(points.minOf { it.first }, points.minOf { it.second }, points.maxOf { it.first }, points.maxOf { it.second })
     }
