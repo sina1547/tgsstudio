@@ -6,7 +6,7 @@ import ir.sina.tgsstudio.export.Validator
 import ir.sina.tgsstudio.editor.TgsPrepare
 import ir.sina.tgsstudio.document.LayerType
 import ir.sina.tgsstudio.renderer.SceneBuilder
-import ir.sina.tgsstudio.renderer.hasDrawableContent
+import ir.sina.tgsstudio.renderer.SceneLayer
 
 /**
  * Narrow, UI-free bridge between Telegram TGS/Lottie documents and AbsentMotion's
@@ -60,10 +60,15 @@ object AbsentMotionTgsInterop {
         require(roundTrip.importedLayers == document.layers.size && roundTrip.skippedLayers == 0) {
             "TGS import could not preserve every layer (source: ${document.layers.size}, imported: ${roundTrip.importedLayers}, skipped: ${roundTrip.skippedLayers})."
         }
-        val sourceHasDrawableContent = SceneBuilder(document).build(document.inPoint).hasDrawableContent()
-        val importedHasDrawableContent = SceneBuilder(roundTrip.document).build(roundTrip.document.inPoint).hasDrawableContent()
-        require(!sourceHasDrawableContent || importedHasDrawableContent) {
-            "TGS import produced an empty canvas: vector geometry was not preserved by the XML conversion."
+        fun SceneLayer.hasDrawableContent(): Boolean =
+            items.isNotEmpty() || imageData != null || imagePath != null || videoPath != null ||
+                text != null || children.any { it.hasDrawableContent() }
+        val sourceScene = SceneBuilder(document).build(document.inPoint)
+        val importedScene = SceneBuilder(roundTrip.document).build(roundTrip.document.inPoint)
+        val sourceDrawableLayers = sourceScene.layers.count { it.hasDrawableContent() }
+        val importedDrawableLayers = importedScene.layers.count { it.hasDrawableContent() }
+        require(sourceDrawableLayers == 0 || importedDrawableLayers >= sourceDrawableLayers) {
+            "TGS import lost visible vector layers (source: $sourceDrawableLayers, converted: $importedDrawableLayers); refusing to open an incomplete canvas."
         }
         return ImportResult(
             projectXml = xml,
