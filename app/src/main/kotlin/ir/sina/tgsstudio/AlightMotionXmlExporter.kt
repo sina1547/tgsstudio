@@ -1016,6 +1016,9 @@ internal object AlightMotionXmlExporter {
             }
             path?.let { frame to it }
         }
+        require(sourceFrames.isEmpty() || pathFrames.isNotEmpty()) {
+            "Animated Bézier path contains no usable keyframe geometry after clipping."
+        }
         if (pathFrames.isEmpty()) return ""
         if (pathFrames.size == 1) {
             val d = pathData(pathFrames.first().second, matrix)
