@@ -810,9 +810,20 @@ internal object AlightMotionXmlExporter {
         val end = gradientPoint(item.obj("e"), bounds, listOf(1.0, 0.0))
         val animatedPoints = gradientPointXml("start", item.obj("s"), bounds, ip, op) +
             gradientPointXml("end", item.obj("e"), bounds, ip, op)
+        val animatedStops = gradient?.obj("k")?.let { property ->
+            val frames = AnimationKeyframeWindow.forLayer(property, ip, op)
+            if (frames.isEmpty()) "" else {
+                val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
+                "<animatedStops>" + frames.joinToString("") { frame ->
+                    val values = (frame["s"] as? JsonArr)?.toDoubles().orEmpty()
+                    val t = (((frame.double("t") ?: ip) - ip) / span).coerceIn(0.0, 1.0)
+                    "<kf t=\"" + fmt(t) + "\" v=\"" + esc(values.joinToString(",") { fmt(it) }) + "\"/>"
+                } + "</animatedStops>"
+            }
+        }.orEmpty()
         return "<gradient type=\"" + type + "\" startColor=\"" + first + "\" endColor=\"" + last +
             "\" stops=\"" + esc(stopsAttribute) + "\" start=\"" + fmt(start.first) + "," + fmt(start.second) +
-            "\" end=\"" + fmt(end.first) + "," + fmt(end.second) + "\">" + animatedPoints + "</gradient>"
+            "\" end=\"" + fmt(end.first) + "," + fmt(end.second) + "\">" + animatedPoints + animatedStops + "</gradient>"
     }
 
     private data class ShapeMatrix(
