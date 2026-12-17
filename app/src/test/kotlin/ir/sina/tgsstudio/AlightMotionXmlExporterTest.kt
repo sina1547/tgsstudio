@@ -752,4 +752,50 @@ class AlightMotionXmlExporterTest {
         assertEquals(expected.bottom, actual.bottom, 0.001)
     }
 
+    @Test
+    fun preservesAnimatedGradientColorStopsAcrossXmlRoundTrip() {
+        val first = "[0,1,0,0,1,0,0,1,0,1,1,1]"
+        val second = "[0,0,1,0,1,1,1,0,0,1,1,1]"
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Animated gradient","ip":0,"op":60,
+                "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},
+                  "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                "shapes":[{"ty":"gr","it":[
+                  {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[180,120]},"r":{"a":0,"k":0}},
+                  {"ty":"gf","t":1,"g":{"p":2,"k":{"a":1,"k":[
+                    {"t":0,"s":$first,"e":$second,"o":{"x":[0.333],"y":[0.333]},"i":{"x":[0.667],"y":[0.667]}},
+                    {"t":60,"s":$second}
+                  ]}},"s":{"a":0,"k":[-90,0]},"e":{"a":0,"k":[90,0]},"o":{"a":0,"k":100}},
+                  {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},
+                    "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                ]}]
+              }]
+            }
+        """.trimIndent()
+        val source = TgsCodec.fromJson(json)
+        val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
+        assertTrue("Animated gradient stops must be serialized as timed XML keyframes",
+            xml.contains("<animatedStops>") && xml.contains("<kf t=\"0.000000\""))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "animated gradient").document
+        fun findGradient(value: ir.sina.tgsstudio.document.json.JsonValue): JsonObj? = when (value) {
+            is JsonObj -> if (value.string("ty") == "gf") value
+                else value.fields.values.firstNotNullOfOrNull(::findGradient)
+            is ir.sina.tgsstudio.document.json.JsonArr -> value.items.firstNotNullOfOrNull(::findGradient)
+            else -> null
+        }
+        val gradient = findGradient(imported.root) ?: error("Gradient fill was lost")
+        val property = gradient.obj("g")!!.obj("k")!!
+        assertEquals(1, property.int("a"))
+        val frames = property.arr("k")!!.items.filterIsInstance<JsonObj>()
+        assertEquals("Both animated gradient stop states must survive", 2, frames.size)
+        assertEquals(0.0, frames.first().double("t")!!, 0.0001)
+        assertEquals(60.0, frames.last().double("t")!!, 0.0001)
+        assertEquals(0.0, (frames.first().arr("s")!!.items[1] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+        assertEquals(1.0, (frames.last().arr("s")!!.items[1] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+    }
+
 }
