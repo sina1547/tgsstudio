@@ -408,6 +408,10 @@ internal object AlightMotionXmlImporter {
                             val endValues = frame.getAttribute("endValue").numbers()
                             if (endValues.isNotEmpty()) frameObj["e"] = JsonArr(endValues.mapTo(mutableListOf()) { JsonNum(it) })
                             applyXmlKeyframeEasing(frameObj, frame)
+                        }.also { frameObj ->
+                            val endValues = frame.getAttribute("endValue").numbers()
+                            if (endValues.isNotEmpty()) frameObj["e"] = JsonArr(endValues.mapTo(mutableListOf()) { JsonNum(it) })
+                            applyXmlKeyframeEasing(frameObj, frame)
                         }
                     }
                     if (frames.isNotEmpty()) {
