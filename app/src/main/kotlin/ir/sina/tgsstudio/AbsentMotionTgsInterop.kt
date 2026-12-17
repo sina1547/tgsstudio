@@ -5,6 +5,8 @@ import ir.sina.tgsstudio.export.Severity
 import ir.sina.tgsstudio.export.Validator
 import ir.sina.tgsstudio.editor.TgsPrepare
 import ir.sina.tgsstudio.document.LayerType
+import ir.sina.tgsstudio.document.Layer
+import ir.sina.tgsstudio.document.ShapeItem
 import ir.sina.tgsstudio.renderer.SceneBuilder
 import ir.sina.tgsstudio.renderer.SceneLayer
 
@@ -75,7 +77,26 @@ object AbsentMotionTgsInterop {
         val importedScene = SceneBuilder(roundTrip.document).build(roundTrip.document.inPoint)
         val sourceDrawableLayers = sourceScene.layers.count { it.hasDrawableContent() }
         val importedDrawableLayers = importedScene.layers.count { it.hasDrawableContent() }
+        val unsupportedMergeWarnings = linkedSetOf<String>()
+        fun scanShapes(items: List<ShapeItem>, owner: String) {
+            for (item in items) {
+                if (item.typeCode == "mm") {
+                    val mode = item.raw.int("mm") ?: 1
+                    if (mode !in setOf(1, 5)) {
+                        unsupportedMergeWarnings += "$owner uses Lottie merge-path mode $mode; its source paths were retained separately because this XML bridge cannot reproduce that Boolean operation losslessly."
+                    }
+                }
+                scanShapes(item.children, owner)
+            }
+        }
+        fun scanLayers(layers: List<Layer>) {
+            for (layer in layers) scanShapes(layer.shapes, layer.name.ifBlank { "Unnamed layer" })
+        }
+        scanLayers(document.layers)
+        document.precomps.forEach { scanLayers(it.layers) }
+
         val warnings = buildList {
+            addAll(unsupportedMergeWarnings)
             if (roundTrip.importedLayers != document.layers.size || roundTrip.skippedLayers > 0) {
                 add("Some layers could not be represented in the editable project (source: ${document.layers.size}, imported: ${roundTrip.importedLayers}, skipped: ${roundTrip.skippedLayers}).")
             }
