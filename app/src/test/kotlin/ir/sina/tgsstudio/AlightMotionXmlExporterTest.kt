@@ -958,10 +958,16 @@ class AlightMotionXmlExporterTest {
         val actualScene = SceneBuilder(imported).build(0.0)
         val expectedParent = expectedScene.layers.single { it.name == "Animated parent transform" }.matrix
         val actualParent = actualScene.layers.single { it.name == "Animated parent transform" }.matrix
-        assertEquals("parent origin X", expectedParent.mapX(0.0, 0.0), actualParent.mapX(0.0, 0.0), 0.001)
-        assertEquals("parent origin Y", expectedParent.mapY(0.0, 0.0), actualParent.mapY(0.0, 0.0), 0.001)
+        listOf(0.0 to 0.0, 1.0 to 0.0, 0.0 to 1.0).forEach { (x, y) ->
+            assertEquals("parent X at ($x,$y)", expectedParent.mapX(x, y), actualParent.mapX(x, y), 0.001)
+            assertEquals("parent Y at ($x,$y)", expectedParent.mapY(x, y), actualParent.mapY(x, y), 0.001)
+        }
         val importedChild = imported.layers.single { it.name == "Parented complex child" }
         val importedParent = imported.layers.single { it.name == "Animated parent transform" }
+        assertNotNull("parent layer index: " + importedParent.raw, importedParent.index)
+        assertNotNull("child layer index: " + importedChild.raw, importedChild.index)
+        assertNotNull("child parent index: " + importedChild.raw, importedChild.parentIndex)
+        assertTrue("parent and child indices must differ", importedParent.index != importedChild.index)
         assertEquals("parent link: layers=" + imported.layers.map { it.raw.toString() }, importedParent.index, importedChild.parentIndex)
         val expected = expectedScene.layers.single { it.name == "Parented complex child" }.matrix
         val actual = actualScene.layers.single { it.name == "Parented complex child" }.matrix
