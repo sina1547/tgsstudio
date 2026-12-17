@@ -7,6 +7,7 @@ import ir.sina.tgsstudio.editor.TgsPrepare
 import ir.sina.tgsstudio.document.LayerType
 import ir.sina.tgsstudio.document.Layer
 import ir.sina.tgsstudio.document.ShapeItem
+import ir.sina.tgsstudio.document.json.*
 import ir.sina.tgsstudio.renderer.SceneBuilder
 import ir.sina.tgsstudio.renderer.SceneLayer
 
@@ -80,6 +81,13 @@ object AbsentMotionTgsInterop {
         val unsupportedMergeWarnings = linkedSetOf<String>()
         fun scanShapes(items: List<ShapeItem>, owner: String) {
             for (item in items) {
+                if (item.typeCode == "gr") {
+                    val activeModes = item.children.filter { it.typeCode == "mm" }
+                        .map { it.raw.int("mm") ?: 1 }.filter { it != 1 }
+                    if (activeModes.size > 1) {
+                        unsupportedMergeWarnings += "$owner contains multiple active Lottie merge-path operators; source paths were retained separately."
+                    }
+                }
                 if (item.typeCode == "mm") {
                     val mode = item.raw.int("mm") ?: 1
                     if (mode !in setOf(1, 5)) {
