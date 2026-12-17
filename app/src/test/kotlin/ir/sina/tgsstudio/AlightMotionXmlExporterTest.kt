@@ -886,4 +886,34 @@ class AlightMotionXmlExporterTest {
         assertEquals(30.0, anchor.arr("k")!!.items[0].let { (it as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble() }, 0.001)
     }
 
+    @Test
+    fun preservesNonCenteredPivotForComplexShapeSceneLayers() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Off-center complex shape","ip":0,"op":60,
+                "ks":{"a":{"a":0,"k":[30,40,0]},"p":{"a":0,"k":[210,190,0]},
+                  "s":{"a":0,"k":[125,80,100]},"r":{"a":0,"k":17},"o":{"a":0,"k":100}},
+                "shapes":[{"ty":"gr","it":[
+                  {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[120,80]},"r":{"a":0,"k":0}},
+                  {"ty":"gf","t":1,"g":{"p":2,"k":{"a":0,"k":[0,1,0,0,1,1,0,0,1,0,1,1]}},
+                    "s":{"a":0,"k":[-60,0]},"e":{"a":0,"k":[60,0]},"o":{"a":0,"k":100}},
+                  {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},
+                    "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                ]}]
+              }]
+            }
+        """.trimIndent()
+        val source = TgsCodec.fromJson(json)
+        val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "complex pivot").document
+        val expected = SceneBoundsScanner.scan(source, 0.0, 1.0) ?: error("Source bounds missing")
+        val actual = SceneBoundsScanner.scan(imported, 0.0, 1.0) ?: error("Imported bounds missing")
+        assertEquals(expected.left, actual.left, 0.001)
+        assertEquals(expected.right, actual.right, 0.001)
+        assertEquals(expected.top, actual.top, 0.001)
+        assertEquals(expected.bottom, actual.bottom, 0.001)
+    }
+
 }
