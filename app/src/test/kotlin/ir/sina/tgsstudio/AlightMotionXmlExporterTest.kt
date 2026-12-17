@@ -798,4 +798,53 @@ class AlightMotionXmlExporterTest {
         assertEquals(0.0, (frames.last().arr("s")!!.items[1] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
     }
 
+    @Test
+    fun preservesAnimatedSolidFillStrokeColorAndStrokeWidth() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Animated paint","ip":0,"op":60,
+                "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},
+                  "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                "shapes":[{"ty":"gr","it":[
+                  {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[160,100]},"r":{"a":0,"k":0}},
+                  {"ty":"fl","c":{"a":1,"k":[
+                    {"t":0,"s":[1,0,0,1],"e":[0,0,1,1]},
+                    {"t":60,"s":[0,0,1,1]}
+                  ]},"o":{"a":0,"k":100}},
+                  {"ty":"st","c":{"a":1,"k":[
+                    {"t":0,"s":[0,1,0,1],"e":[1,1,0,1]},
+                    {"t":60,"s":[1,1,0,1]}
+                  ]},"w":{"a":1,"k":[
+                    {"t":0,"s":[2],"e":[8]},
+                    {"t":60,"s":[8]}
+                  ]},"o":{"a":0,"k":100}},
+                  {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},
+                    "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                ]}]
+              }]
+            }
+        """.trimIndent()
+        val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
+        assertTrue("Animated solid fill and stroke must use the keyframed style-layer path",
+            xml.contains("<fillColor><kf") && xml.contains("<color><kf") && xml.contains("<size><kf"))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "animated paint").document
+        fun findStyles(value: ir.sina.tgsstudio.document.json.JsonValue, type: String): List<JsonObj> = when (value) {
+            is JsonObj -> (if (value.string("ty") == type) listOf(value) else emptyList()) +
+                value.fields.values.flatMap { findStyles(it, type) }
+            is ir.sina.tgsstudio.document.json.JsonArr -> value.items.flatMap { findStyles(it, type) }
+            else -> emptyList()
+        }
+        val fill = findStyles(imported.root, "fl").firstOrNull() ?: error("Animated fill was lost")
+        val stroke = findStyles(imported.root, "st").firstOrNull() ?: error("Animated stroke was lost")
+        assertEquals(1, fill.obj("c")!!.int("a"))
+        assertEquals(2, fill.obj("c")!!.arr("k")!!.items.size)
+        assertEquals(1, stroke.obj("c")!!.int("a"))
+        assertEquals(2, stroke.obj("c")!!.arr("k")!!.items.size)
+        assertEquals(1, stroke.obj("w")!!.int("a"))
+        assertEquals(2, stroke.obj("w")!!.arr("k")!!.items.size)
+    }
+
 }
