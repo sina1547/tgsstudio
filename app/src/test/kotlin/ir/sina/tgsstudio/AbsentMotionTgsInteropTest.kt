@@ -177,4 +177,29 @@ class AbsentMotionTgsInteropTest {
         assertTrue(imported.layers.first().hidden)
         assertEquals("Parent", imported.layers.last().name)
     }
+
+    @Test
+    fun keepsProjectImportableWhenAnImageLayerCannotBecomeEditableVectorContent() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,
+              "assets":[{"id":"image_0","w":1,"h":1,"p":"data:image/png;base64,AA==","e":1}],
+              "layers":[{
+                "ty":2,"ind":1,"nm":"Unsupported image","refId":"image_0","ip":0,"op":60,
+                "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+              }]
+            }
+        """.trimIndent()
+        val result = AbsentMotionTgsInterop.toAbsentMotionProject(
+            TgsCodec.writeTgs(TgsCodec.fromJson(json)),
+            "Partial import regression",
+        )
+
+        assertEquals("The source layer must remain represented in the project", 1, result.importedLayers)
+        assertEquals("Unsupported image content must be reported, not fatal", 1, result.skippedMedia)
+        assertTrue("The XML project must still be produced", result.projectXml.isNotEmpty())
+        assertTrue("The caller must receive a fidelity warning",
+            result.warnings.any { it.contains("image layer") })
+    }
+
 }
