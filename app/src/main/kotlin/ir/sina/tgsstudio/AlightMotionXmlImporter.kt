@@ -489,7 +489,7 @@ internal object AlightMotionXmlImporter {
             frame["h"] = num(1)
             return
         }
-        val match = Regex("""cubicBezier\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)""").find(easing)
+        val match = Regex("""cubicBezier\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)""").find(easing)
         val values = match?.groupValues?.drop(1)?.mapNotNull { it.toDoubleOrNull() }.orEmpty()
         if (values.size == 4) {
             frame["o"] = obj("x" to arr(values[0]), "y" to arr(values[1]))
