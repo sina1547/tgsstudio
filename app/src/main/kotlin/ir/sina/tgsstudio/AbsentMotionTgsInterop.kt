@@ -24,6 +24,8 @@ object AbsentMotionTgsInterop {
         val skippedEffects: Int,
         val skippedMedia: Int,
         val unknownLayerTypes: Int,
+        /** Non-fatal fidelity losses; callers should surface these without rejecting the project. */
+        val warnings: List<String> = emptyList(),
     )
 
     data class ExportResult(
@@ -45,10 +47,10 @@ object AbsentMotionTgsInterop {
         }
         val document = TgsCodec.read(tgsBytes)
         if (document.name.isNullOrBlank()) document.name = fallbackName.ifBlank { "Telegram Sticker" }
+        // Image layers are not editable vector layers in the host XML format. Keep the
+        // remaining document importable and report the unsupported media instead of
+        // rejecting the entire sticker before conversion.
         val unsupportedImages = document.layers.filter { it.type == LayerType.IMAGE }
-        require(unsupportedImages.isEmpty()) {
-            "This TGS contains image layers that cannot be represented as editable AbsentMotion layers."
-        }
         val stats = document.stats()
         val xml = AlightMotionXmlExporter.export(document)
         require(xml.isNotEmpty() && xml.size <= MAX_PROJECT_XML_BYTES) {
@@ -57,8 +59,8 @@ object AbsentMotionTgsInterop {
         // Do not hand the host app an apparently successful project if the XML bridge
         // silently lost layers or converted all visible vector content into empty scenes.
         val roundTrip = AlightMotionXmlImporter.parse(xml, document.name ?: fallbackName)
-        require(roundTrip.importedLayers == document.layers.size && roundTrip.skippedLayers == 0) {
-            "TGS import could not preserve every layer (source: ${document.layers.size}, imported: ${roundTrip.importedLayers}, skipped: ${roundTrip.skippedLayers})."
+        require(roundTrip.importedLayers > 0 || document.layers.isEmpty()) {
+            "TGS import produced no usable layers (source: ${document.layers.size}, skipped: ${roundTrip.skippedLayers})."
         }
         fun SceneLayer.hasDrawableContent(): Boolean {
             if (opacity <= 1e-8) return false
@@ -73,16 +75,28 @@ object AbsentMotionTgsInterop {
         val importedScene = SceneBuilder(roundTrip.document).build(roundTrip.document.inPoint)
         val sourceDrawableLayers = sourceScene.layers.count { it.hasDrawableContent() }
         val importedDrawableLayers = importedScene.layers.count { it.hasDrawableContent() }
-        require(sourceDrawableLayers == 0 || importedDrawableLayers >= sourceDrawableLayers) {
-            "TGS import lost visible vector layers (source: $sourceDrawableLayers, converted: $importedDrawableLayers); refusing to open an incomplete canvas."
+        val warnings = buildList {
+            if (roundTrip.importedLayers != document.layers.size || roundTrip.skippedLayers > 0) {
+                add("Some layers could not be represented in the editable project (source: ${document.layers.size}, imported: ${roundTrip.importedLayers}, skipped: ${roundTrip.skippedLayers}).")
+            }
+            if (sourceDrawableLayers > importedDrawableLayers) {
+                add("Some visible vector content may be missing (source drawable layers: $sourceDrawableLayers, converted: $importedDrawableLayers).")
+            }
+            if (unsupportedImages.isNotEmpty()) {
+                add("${unsupportedImages.size} image layer(s) were retained as placeholders because image layers are not editable vector content.")
+            }
+            if (stats.unknownLayerTypes > 0) {
+                add("${stats.unknownLayerTypes} unrecognized Lottie layer type(s) were preserved as placeholders where possible.")
+            }
         }
         return ImportResult(
             projectXml = xml,
-            importedLayers = stats.layers,
-            skippedLayers = stats.unknownLayerTypes,
-            skippedEffects = 0,
-            skippedMedia = 0,
+            importedLayers = roundTrip.importedLayers,
+            skippedLayers = roundTrip.skippedLayers,
+            skippedEffects = roundTrip.skippedEffects,
+            skippedMedia = roundTrip.skippedMedia + unsupportedImages.size,
             unknownLayerTypes = stats.unknownLayerTypes,
+            warnings = warnings,
         )
     }
 
