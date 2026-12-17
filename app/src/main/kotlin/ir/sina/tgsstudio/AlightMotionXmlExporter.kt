@@ -2,6 +2,7 @@ package ir.sina.tgsstudio
 
 import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.document.json.*
+import ir.sina.tgsstudio.renderer.Transforms
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -114,7 +115,8 @@ internal object AlightMotionXmlExporter {
                     // Re-anchor the embedded scene at the clipped visible in-point. Transform,
                     // path and style tracks are sampled there so a layer that began before the
                     // root composition still has the correct pose at the first visible frame.
-                    "<embedScene " + common + " lottieSt=\"" + fmt(ip) + "\" fillType=\"intrinsic\">" + transform +
+                    "<embedScene " + common + " lottieSt=\"" + fmt(ip) + "\" fillType=\"intrinsic\">" +
+                        complexShapeSceneTransformXml(layer.obj("ks"), ip, op) +
                         shapeSceneXml(shapes, fps, ip, op, sceneWidth, sceneHeight, duration) + "</embedScene>"
                 } else {
                     val gradient = shapes.any { hasKind(it, "gf") }
@@ -560,6 +562,25 @@ internal object AlightMotionXmlExporter {
         15 -> "luminosity"
         16 -> "add"
         else -> null
+    }
+
+    /**
+     * Complex shape scenes are re-anchored around the composition centre by the XML bridge.
+     * Compensate the source layer anchor in its location so the composed matrix remains equal
+     * to the original Lottie layer matrix. Animated transform components retain the legacy
+     * centre-anchor path until their combined motion can be represented without approximation.
+     */
+    private fun complexShapeSceneTransformXml(ks: JsonObj?, ip: Double, op: Double): String {
+        if (ks == null) return transformXml(null, ip, op)
+        val staticComponents = listOf("a", "s", "r", "sk", "sa").all { key ->
+            ks.obj(key)?.int("a") != 1
+        }
+        val anchor = (ks.obj("a")?.get("k") as? JsonArr)?.toDoubles().orEmpty()
+        if (!staticComponents || anchor.size < 2) return transformXml(ks, ip, op)
+        val matrix = Transforms.of(ks, ip)
+        val offset = -matrix.mapVectorX(anchor[0], anchor[1]) to
+            -matrix.mapVectorY(anchor[0], anchor[1])
+        return transformXml(ks, ip, op, offset)
     }
 
     private fun transformXml(
