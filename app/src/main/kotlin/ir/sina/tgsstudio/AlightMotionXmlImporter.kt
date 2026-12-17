@@ -404,7 +404,11 @@ internal object AlightMotionXmlImporter {
                         if (!time.isFinite() || values.size < 8) null else obj(
                             "t" to num(ip + time.coerceIn(0.0, 1.0) * (op - ip)),
                             "s" to JsonArr(values.mapTo(mutableListOf()) { JsonNum(it) }),
-                        )
+                        ).also { frameObj ->
+                            val endValues = frame.getAttribute("endValue").numbers()
+                            if (endValues.isNotEmpty()) frameObj["e"] = JsonArr(endValues.mapTo(mutableListOf()) { JsonNum(it) })
+                            applyXmlKeyframeEasing(frameObj, frame)
+                        }
                     }
                     if (frames.isNotEmpty()) {
                         style.obj("g")!!["k"] = obj("a" to num(1), "k" to JsonArr(frames.mapTo(mutableListOf<JsonValue>()) { it }))
@@ -475,6 +479,20 @@ internal object AlightMotionXmlImporter {
     }
 
 
+    private fun applyXmlKeyframeEasing(frame: JsonObj, element: Element) {
+        val easing = element.getAttribute("e").trim()
+        if (easing.equals("hold", ignoreCase = true)) {
+            frame["h"] = num(1)
+            return
+        }
+        val match = Regex("""cubicBezier\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)""").find(easing)
+        val values = match?.groupValues?.drop(1)?.mapNotNull { it.toDoubleOrNull() }.orEmpty()
+        if (values.size == 4) {
+            frame["o"] = obj("x" to arr(values[0]), "y" to arr(values[1]))
+            frame["i"] = obj("x" to arr(values[2]), "y" to arr(values[3]))
+        }
+    }
+
     private fun animatedColorProperty(element: Element?, ip: Double, op: Double): JsonObj? {
         val keyframes = element?.elements()?.filter { it.localTag() == "kf" }.orEmpty()
         if (keyframes.isEmpty()) return null
@@ -484,7 +502,12 @@ internal object AlightMotionXmlImporter {
             if (!t.isFinite() || color == null) null else obj(
                 "t" to num(ip + t.coerceIn(0.0, 1.0) * (op - ip)),
                 "s" to arr(color.r, color.g, color.b, color.a),
-            )
+            ).also { frameObj ->
+                parseColor(frame.getAttribute("endValue"))?.let { end ->
+                    frameObj["e"] = arr(end.r, end.g, end.b, end.a)
+                }
+                applyXmlKeyframeEasing(frameObj, frame)
+            }
         }
         return frames.takeIf { it.isNotEmpty() }?.let {
             obj("a" to num(1), "k" to JsonArr(it.mapTo(mutableListOf<JsonValue>()) { frame -> frame }))
@@ -500,7 +523,10 @@ internal object AlightMotionXmlImporter {
             if (!t.isFinite() || value == null) null else obj(
                 "t" to num(ip + t.coerceIn(0.0, 1.0) * (op - ip)),
                 "s" to arr(value),
-            )
+            ).also { frameObj ->
+                frame.getAttribute("endValue").toDoubleOrNull()?.takeIf { it.isFinite() }?.let { frameObj["e"] = arr(it) }
+                applyXmlKeyframeEasing(frameObj, frame)
+            }
         }
         return frames.takeIf { it.isNotEmpty() }?.let {
             obj("a" to num(1), "k" to JsonArr(it.mapTo(mutableListOf<JsonValue>()) { frame -> frame }))
@@ -810,7 +836,8 @@ internal object AlightMotionXmlImporter {
             keyframes.forEachIndexed { i, kf ->
                 val values = kf.getAttribute("v").numbers().map { it * multiplier }.toDoubleArray()
                 val frame = obj("t" to num(ip + kf.doubleAttr("t", 0.0).coerceIn(0.0, 1.0) * (op - ip)), "s" to arr(*values))
-                val next = keyframes.getOrNull(i + 1)?.getAttribute("v")?.numbers()?.map { it * multiplier }?.toDoubleArray()
+                val explicitEnd = kf.getAttribute("endValue").takeIf { it.isNotBlank() }?.numbers()?.map { it * multiplier }?.toDoubleArray()
+                val next = explicitEnd ?: keyframes.getOrNull(i + 1)?.getAttribute("v")?.numbers()?.map { it * multiplier }?.toDoubleArray()
                 if (next != null) frame["e"] = arr(*next)
                 val spatialOut = kf.getAttribute("to").numbers().map { it * multiplier }.toDoubleArray()
                 val spatialIn = kf.getAttribute("ti").numbers().map { it * multiplier }.toDoubleArray()
