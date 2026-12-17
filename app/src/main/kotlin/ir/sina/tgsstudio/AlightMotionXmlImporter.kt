@@ -407,7 +407,7 @@ internal object AlightMotionXmlImporter {
                         )
                     }
                     if (frames.isNotEmpty()) {
-                        style.obj("g")!!["k"] = obj("a" to num(1), "k" to JsonArr(frames.toMutableList()))
+                        style.obj("g")!!["k"] = obj("a" to num(1), "k" to JsonArr(frames.mapTo(mutableListOf<JsonValue>()) { it }))
                     }
                 }
                 if (evenOddFill) style.putInt("r", 2)
@@ -451,7 +451,7 @@ internal object AlightMotionXmlImporter {
                         )
                     }
                     if (frames.isNotEmpty()) {
-                        style.obj("g")!!["k"] = obj("a" to num(1), "k" to JsonArr(frames.toMutableList()))
+                        style.obj("g")!!["k"] = obj("a" to num(1), "k" to JsonArr(frames.mapTo(mutableListOf<JsonValue>()) { it }))
                     }
                 }
                 items += style
@@ -487,7 +487,7 @@ internal object AlightMotionXmlImporter {
             )
         }
         return frames.takeIf { it.isNotEmpty() }?.let {
-            obj("a" to num(1), "k" to JsonArr(it.toMutableList()))
+            obj("a" to num(1), "k" to JsonArr(it.mapTo(mutableListOf<JsonValue>()) { frame -> frame }))
         }
     }
 
@@ -503,7 +503,7 @@ internal object AlightMotionXmlImporter {
             )
         }
         return frames.takeIf { it.isNotEmpty() }?.let {
-            obj("a" to num(1), "k" to JsonArr(it.toMutableList()))
+            obj("a" to num(1), "k" to JsonArr(it.mapTo(mutableListOf<JsonValue>()) { frame -> frame }))
         }
     }
 
