@@ -250,19 +250,13 @@ internal object AlightMotionXmlExporter {
         val activeMergeIndices = children.indices.filter {
             children[it].string("ty") == "mm" && (children[it].int("mm") ?: 1) != 1
         }
-        require(activeMergeIndices.size <= 1) {
-            "Multiple active merge-path operators in one shape group cannot be represented losslessly."
-        }
-        val activeMergeIndex = activeMergeIndices.firstOrNull()
-        if (activeMergeIndex != null && (children[activeMergeIndex].int("mm") ?: 1) != 5) {
-            val preceding = children.take(activeMergeIndex)
-                .filter { it.string("ty") in setOf("gr", "sh", "rc", "el", "sr") }
-                .joinToString("") { shapeXml(it, ip, op, ShapeMatrix.Identity) }
-            require(countPathElements(preceding) <= 1) {
-                "Lottie merge-path mode ${children[activeMergeIndex].int("mm") ?: "unknown"} requires a Boolean path operation that this XML bridge cannot represent losslessly."
-            }
-        }
-        val mergeIndex = children.indexOfFirst { it.string("ty") == "mm" && it.int("mm") == 5 }
+        // Materialize Exclude only when it is the sole active Boolean operator. Other
+        // Boolean modes (and groups with multiple operators) remain as editable source
+        // contours. The interop layer reports the fidelity limitation; one unsupported
+        // operator must never abort conversion of the entire sticker.
+        val soleActiveMerge = activeMergeIndices.singleOrNull()
+        val canMaterializeExclude = soleActiveMerge != null && children[soleActiveMerge].int("mm") == 5
+        val mergeIndex = if (canMaterializeExclude) soleActiveMerge!! else -1
         val mergeInputs = if (mergeIndex >= 0) {
             children.take(mergeIndex).filter { it.string("ty") in setOf("gr", "sh", "rc", "el", "sr") }
         } else emptyList()
