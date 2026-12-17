@@ -954,8 +954,17 @@ class AlightMotionXmlExporterTest {
         val source = TgsCodec.fromJson(json)
         val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "parented pivot").document
-        val expected = SceneBuilder(source).build(0.0).layers.single { it.name == "Parented complex child" }.matrix
-        val actual = SceneBuilder(imported).build(0.0).layers.single { it.name == "Parented complex child" }.matrix
+        val expectedScene = SceneBuilder(source).build(0.0)
+        val actualScene = SceneBuilder(imported).build(0.0)
+        val expectedParent = expectedScene.layers.single { it.name == "Animated parent transform" }.matrix
+        val actualParent = actualScene.layers.single { it.name == "Animated parent transform" }.matrix
+        assertEquals("parent origin X", expectedParent.mapX(0.0, 0.0), actualParent.mapX(0.0, 0.0), 0.001)
+        assertEquals("parent origin Y", expectedParent.mapY(0.0, 0.0), actualParent.mapY(0.0, 0.0), 0.001)
+        val importedChild = imported.layers.single { it.name == "Parented complex child" }
+        val importedParent = imported.layers.single { it.name == "Animated parent transform" }
+        assertEquals("parent link: layers=" + imported.layers.map { it.raw.toString() }, importedParent.index, importedChild.parentIndex)
+        val expected = expectedScene.layers.single { it.name == "Parented complex child" }.matrix
+        val actual = actualScene.layers.single { it.name == "Parented complex child" }.matrix
         listOf(0.0 to 0.0, 1.0 to 0.0, 0.0 to 1.0, 100.0 to 100.0).forEach { (x, y) ->
             assertEquals("world X at ($x,$y)", expected.mapX(x, y), actual.mapX(x, y), 0.001)
             assertEquals("world Y at ($x,$y)", expected.mapY(x, y), actual.mapY(x, y), 0.001)
