@@ -114,7 +114,7 @@ internal object AlightMotionXmlExporter {
                     // Re-anchor the embedded scene at the clipped visible in-point. Transform,
                     // path and style tracks are sampled there so a layer that began before the
                     // root composition still has the correct pose at the first visible frame.
-                    "<embedScene " + common + " lottieSt=\"" + fmt(ip) + "\" fillType=\"intrinsic\">" + transform +
+                    "<embedScene " + common + " lottieSt=\"" + fmt(ip) + "\" lottieTransform=\"true\" fillType=\"intrinsic\">" + transform +
                         shapeSceneXml(shapes, fps, ip, op, sceneWidth, sceneHeight, duration) + "</embedScene>"
                 } else {
                     val gradient = shapes.any { hasKind(it, "gf") }
@@ -148,7 +148,7 @@ internal object AlightMotionXmlExporter {
                     val sourceStartFrame = (ip.coerceAtLeast(0.0) - (layer.double("st") ?: 0.0)) /
                         (layer.double("sr")?.takeIf { it != 0.0 } ?: 1.0)
                     val sourceTimeScale = layer.double("sr")?.takeIf { it != 0.0 } ?: 1.0
-                    "<embedScene " + common + " fillType=\"intrinsic\">" + transform +
+                    "<embedScene " + common + " lottieTransform=\"true\" fillType=\"intrinsic\">" + transform +
                         sceneAssetXml(asset, fps, assets, sourceStartFrame, sourceTimeScale) + "</embedScene>"
                 }
             }
