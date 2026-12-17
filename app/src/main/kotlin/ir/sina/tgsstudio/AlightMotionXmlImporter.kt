@@ -193,7 +193,9 @@ internal object AlightMotionXmlImporter {
                 // Alight Motion's embedScene location is already compensated for its
                 // serialized pivot. Treating that offset as a Lottie anchor applies it twice.
                 // Ordinary groups keep their own serialized pivot and transform.
-                val precompPivotCenter = if (tag == "embedscene") nestedWidth / 2.0 to nestedHeight / 2.0 else null
+                val precompPivotCenter = if (tag == "embedscene" &&
+                    !element.getAttribute("lottieTransform").equals("true", ignoreCase = true)
+                ) nestedWidth / 2.0 to nestedHeight / 2.0 else null
                 val transform = transformElement?.toTransform(start, end, canvasWidth, canvasHeight, precompPivotCenter)
                     ?: defaultTransform(canvasWidth, canvasHeight, precompPivotCenter)
                 val layer = when {
