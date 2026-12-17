@@ -386,13 +386,30 @@ internal object AlightMotionXmlImporter {
                     val color = parseColor(parts.getOrNull(1)) ?: return@mapNotNull null
                     position.coerceIn(0.0, 1.0) to color
                 }.sortedBy { it.first }.take(32)
-                if (stops.size >= 2) {
-                    items += Creator.gradientFill(stops).also { if (evenOddFill) it.putInt("r", 2) }
+                val style = if (stops.size >= 2) {
+                    Creator.gradientFill(stops)
                 } else {
                     val first = parseColor(gradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)
                     val last = parseColor(gradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
-                    items += Creator.gradientFill(first, last).also { if (evenOddFill) it.putInt("r", 2) }
+                    Creator.gradientFill(first, last)
                 }
+                val animatedStops = gradient.child("animatedStops")?.elements()
+                    ?.filter { it.localTag() == "kf" }.orEmpty()
+                if (animatedStops.isNotEmpty()) {
+                    val frames = animatedStops.mapNotNull { frame ->
+                        val time = frame.doubleAttr("t", Double.NaN)
+                        val values = frame.getAttribute("v").numbers()
+                        if (!time.isFinite() || values.size < 8) null else obj(
+                            "t" to num(ip + time.coerceIn(0.0, 1.0) * (op - ip)),
+                            "s" to JsonArr(values.mapTo(mutableListOf()) { JsonNum(it) }),
+                        )
+                    }
+                    if (frames.isNotEmpty()) {
+                        style.obj("g")!!["k"] = obj("a" to num(1), "k" to JsonArr(frames.toMutableList()))
+                    }
+                }
+                if (evenOddFill) style.putInt("r", 2)
+                items += style
             } else if (fill != null || fillType == "color") {
                 items += Creator.fill(fill ?: Rgba(1.0, 1.0, 1.0, 1.0)).also { if (evenOddFill) it.putInt("r", 2) }
             }
