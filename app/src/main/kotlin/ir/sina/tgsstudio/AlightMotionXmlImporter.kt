@@ -411,7 +411,10 @@ internal object AlightMotionXmlImporter {
                 if (evenOddFill) style.putInt("r", 2)
                 items += style
             } else if (fill != null || fillType == "color") {
-                items += Creator.fill(fill ?: Rgba(1.0, 1.0, 1.0, 1.0)).also { if (evenOddFill) it.putInt("r", 2) }
+                val style = Creator.fill(fill ?: Rgba(1.0, 1.0, 1.0, 1.0))
+                animatedColorProperty(fillElement, ip, op)?.let { style["c"] = it }
+                if (evenOddFill) style.putInt("r", 2)
+                items += style
             }
         }
         if (strokeElement != null && strokeElement.getAttribute("enabled") != "false") {
@@ -455,7 +458,12 @@ internal object AlightMotionXmlImporter {
                     .firstOrNull { it.localTag() in setOf("color", "fillcolor") }
                     ?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
                     ?: parseColor(strokeElement.getAttribute("color")) ?: Rgba(0.0, 0.0, 0.0, 1.0)
-                items += Creator.stroke(color, safeStrokeWidth)
+                val style = Creator.stroke(color, safeStrokeWidth)
+                val colorElement = strokeElement.descendants(includeSelf = true)
+                    .firstOrNull { it.localTag() in setOf("color", "fillcolor") }
+                animatedColorProperty(colorElement, ip, op)?.let { style["c"] = it }
+                sizeElement?.let { animatedNumberProperty(it, ip, op) }?.let { style["w"] = it }
+                items += style
             }
         }
         val group = Creator.group(label, *items.toTypedArray())
@@ -464,6 +472,38 @@ internal object AlightMotionXmlImporter {
         return layer
     }
 
+
+    private fun animatedColorProperty(element: Element?, ip: Double, op: Double): JsonObj? {
+        val keyframes = element?.elements()?.filter { it.localTag() == "kf" }.orEmpty()
+        if (keyframes.isEmpty()) return null
+        val frames = keyframes.mapNotNull { frame ->
+            val t = frame.doubleAttr("t", Double.NaN)
+            val color = parseColor(frame.getAttribute("v"))
+            if (!t.isFinite() || color == null) null else obj(
+                "t" to num(ip + t.coerceIn(0.0, 1.0) * (op - ip)),
+                "s" to arr(color.r, color.g, color.b, color.a),
+            )
+        }
+        return frames.takeIf { it.isNotEmpty() }?.let {
+            obj("a" to num(1), "k" to JsonArr(it.toMutableList()))
+        }
+    }
+
+    private fun animatedNumberProperty(element: Element, ip: Double, op: Double): JsonObj? {
+        val keyframes = element.elements().filter { it.localTag() == "kf" }
+        if (keyframes.isEmpty()) return null
+        val frames = keyframes.mapNotNull { frame ->
+            val t = frame.doubleAttr("t", Double.NaN)
+            val value = frame.getAttribute("v").toDoubleOrNull()?.takeIf { it.isFinite() }
+            if (!t.isFinite() || value == null) null else obj(
+                "t" to num(ip + t.coerceIn(0.0, 1.0) * (op - ip)),
+                "s" to arr(value),
+            )
+        }
+        return frames.takeIf { it.isNotEmpty() }?.let {
+            obj("a" to num(1), "k" to JsonArr(it.toMutableList()))
+        }
+    }
 
     /**
      * Native Alight Motion primitives that do not have a standard Lottie equivalent.
