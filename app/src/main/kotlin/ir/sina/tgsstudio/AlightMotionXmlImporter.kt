@@ -433,7 +433,23 @@ internal object AlightMotionXmlImporter {
                     0.0 to (parseColor(strokeGradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)),
                     1.0 to (parseColor(strokeGradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)),
                 )
-                items += Creator.gradientStroke(safeStops, safeStrokeWidth)
+                val style = Creator.gradientStroke(safeStops, safeStrokeWidth)
+                val animatedStops = strokeGradient.child("animatedStops")?.elements()
+                    ?.filter { it.localTag() == "kf" }.orEmpty()
+                if (animatedStops.isNotEmpty()) {
+                    val frames = animatedStops.mapNotNull { frame ->
+                        val time = frame.doubleAttr("t", Double.NaN)
+                        val values = frame.getAttribute("v").numbers()
+                        if (!time.isFinite() || values.size < 8) null else obj(
+                            "t" to num(ip + time.coerceIn(0.0, 1.0) * (op - ip)),
+                            "s" to JsonArr(values.mapTo(mutableListOf()) { JsonNum(it) }),
+                        )
+                    }
+                    if (frames.isNotEmpty()) {
+                        style.obj("g")!!["k"] = obj("a" to num(1), "k" to JsonArr(frames.toMutableList()))
+                    }
+                }
+                items += style
             } else {
                 val color = strokeElement.descendants(includeSelf = true)
                     .firstOrNull { it.localTag() in setOf("color", "fillcolor") }
