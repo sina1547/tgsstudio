@@ -794,8 +794,8 @@ class AlightMotionXmlExporterTest {
         assertEquals("Both animated gradient stop states must survive", 2, frames.size)
         assertEquals(0.0, frames.first().double("t")!!, 0.0001)
         assertEquals(60.0, frames.last().double("t")!!, 0.0001)
-        assertEquals(0.0, (frames.first().arr("s")!!.items[1] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
-        assertEquals(1.0, (frames.last().arr("s")!!.items[1] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+        assertEquals(1.0, (frames.first().arr("s")!!.items[1] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+        assertEquals(0.0, (frames.last().arr("s")!!.items[1] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
     }
 
 }
