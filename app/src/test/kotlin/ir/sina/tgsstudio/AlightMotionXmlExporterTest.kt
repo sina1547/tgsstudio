@@ -283,7 +283,7 @@ class AlightMotionXmlExporterTest {
         """.trimIndent()
         val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
         assertTrue("opacity must be sampled at the layer in-point, not clamped from the earlier key",
-            xml.contains("<opacity><kf t=\"0.000000\" v=\"0.500000\"/><kf t=\"1.000000\" v=\"1.000000\"/></opacity>"))
+            xml.contains("<opacity><kf t=\"0.000000\" v=\"0.500000\" endValue=\"1.000000\"/><kf t=\"1.000000\" v=\"1.000000\"/></opacity>"))
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "delayed").document
         val frames = imported.layers.single().raw.obj("ks")!!.obj("o")!!.arr("k")!!.items
             .filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
@@ -812,14 +812,14 @@ class AlightMotionXmlExporterTest {
                 "shapes":[{"ty":"gr","it":[
                   {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[160,100]},"r":{"a":0,"k":0}},
                   {"ty":"fl","c":{"a":1,"k":[
-                    {"t":0,"s":[1,0,0,1],"e":[0,0,1,1]},
+                    {"t":0,"s":[1,0,0,1],"e":[0,0,1,1],"o":{"x":[0.333],"y":[0.333]},"i":{"x":[0.667],"y":[0.667]}},
                     {"t":60,"s":[0,0,1,1]}
                   ]},"o":{"a":0,"k":100}},
                   {"ty":"st","c":{"a":1,"k":[
-                    {"t":0,"s":[0,1,0,1],"e":[1,1,0,1]},
+                    {"t":0,"s":[0,1,0,1],"e":[1,1,0,1],"o":{"x":[0.25],"y":[0.4]},"i":{"x":[0.75],"y":[0.6]}},
                     {"t":60,"s":[1,1,0,1]}
                   ]},"w":{"a":1,"k":[
-                    {"t":0,"s":[2],"e":[8]},
+                    {"t":0,"s":[2],"e":[8],"o":{"x":[0.2],"y":[0.3]},"i":{"x":[0.8],"y":[0.7]}},
                     {"t":60,"s":[8]}
                   ]},"o":{"a":0,"k":100}},
                   {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},
