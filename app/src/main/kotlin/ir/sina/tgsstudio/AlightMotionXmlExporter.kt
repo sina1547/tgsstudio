@@ -608,8 +608,9 @@ internal object AlightMotionXmlExporter {
             val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
             val body = frames.joinToString("") { frame ->
                 val t = ((frame.double("t") ?: ip) - ip) / span
+                val endValue = frame["e"]?.let { " endValue=\"" + esc(colorHex(it)) + "\"" }.orEmpty()
                 "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" +
-                    esc(colorHex(frame["s"])) + "\"" + easingAttribute(frame) + "/>"
+                    esc(colorHex(frame["s"])) + "\"" + endValue + easingAttribute(frame) + "/>"
             }
             return "<" + tag + ">" + body + "</" + tag + ">"
         }
@@ -643,7 +644,8 @@ internal object AlightMotionXmlExporter {
             val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
             val body = frames.joinToString("") { frame ->
                 val t = ((frame.double("t") ?: ip) - ip) / span
-                "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" + esc(encode(frame["s"])) + "\"" + easingAttribute(frame) + spatialAttributes(frame, factor) + "/>"
+                val endValue = frame["e"]?.let { " endValue=\"" + esc(encode(it)) + "\"" }.orEmpty()
+                "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" + esc(encode(frame["s"])) + "\"" + endValue + easingAttribute(frame) + spatialAttributes(frame, factor) + "/>"
             }
             return "<" + tag + ">" + body + "</" + tag + ">"
         }
@@ -844,8 +846,10 @@ internal object AlightMotionXmlExporter {
                 val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
                 "<animatedStops>" + frames.joinToString("") { frame ->
                     val values = (frame["s"] as? JsonArr)?.toDoubles().orEmpty()
+                    val endValues = (frame["e"] as? JsonArr)?.toDoubles().orEmpty()
+                    val endValue = if (endValues.isEmpty()) "" else " endValue=\"" + esc(endValues.joinToString(",") { fmt(it) }) + "\""
                     val t = (((frame.double("t") ?: ip) - ip) / span).coerceIn(0.0, 1.0)
-                    "<kf t=\"" + fmt(t) + "\" v=\"" + esc(values.joinToString(",") { fmt(it) }) + "\"/>"
+                    "<kf t=\"" + fmt(t) + "\" v=\"" + esc(values.joinToString(",") { fmt(it) }) + "\"" + endValue + easingAttribute(frame) + "/>"
                 } + "</animatedStops>"
             }
         }.orEmpty()
