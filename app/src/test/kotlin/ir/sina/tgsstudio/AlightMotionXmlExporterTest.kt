@@ -795,6 +795,8 @@ class AlightMotionXmlExporterTest {
         assertEquals(0.0, frames.first().double("t")!!, 0.0001)
         assertEquals(60.0, frames.last().double("t")!!, 0.0001)
         assertEquals(1.0, (frames.first().arr("s")!!.items[1] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+        assertEquals(0.0, (frames.first().arr("e")!!.items[1] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+        assertEquals("Gradient stop outgoing easing must survive", true, frames.first().obj("o") != null && frames.first().obj("i") != null)
         assertEquals(0.0, (frames.last().arr("s")!!.items[1] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
     }
 
@@ -841,10 +843,17 @@ class AlightMotionXmlExporterTest {
         val stroke = findStyles(imported.root, "st").firstOrNull() ?: error("Animated stroke was lost")
         assertEquals(1, fill.obj("c")!!.int("a"))
         assertEquals(2, fill.obj("c")!!.arr("k")!!.items.size)
+        val fillFirst = fill.obj("c")!!.arr("k")!!.items.first() as JsonObj
+        assertEquals(1.0, (fillFirst.arr("e")!!.items[2] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+        assertTrue("Solid fill easing must survive", fillFirst.obj("o") != null && fillFirst.obj("i") != null)
         assertEquals(1, stroke.obj("c")!!.int("a"))
         assertEquals(2, stroke.obj("c")!!.arr("k")!!.items.size)
+        val strokeFirst = stroke.obj("c")!!.arr("k")!!.items.first() as JsonObj
+        assertEquals(1.0, (strokeFirst.arr("e")!!.items[0] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
         assertEquals(1, stroke.obj("w")!!.int("a"))
         assertEquals(2, stroke.obj("w")!!.arr("k")!!.items.size)
+        val widthFirst = stroke.obj("w")!!.arr("k")!!.items.first() as JsonObj
+        assertEquals(8.0, (widthFirst.arr("e")!!.items[0] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
     }
 
     @Test
