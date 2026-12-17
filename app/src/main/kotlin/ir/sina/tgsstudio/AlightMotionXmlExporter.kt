@@ -180,7 +180,14 @@ internal object AlightMotionXmlExporter {
                 style.string("ty") in setOf("gf", "gs") &&
                     (style.obj("s")?.int("a") == 1 || style.obj("e")?.int("a") == 1)
             }
-            if (directStyles > 1 || children.any { it.string("ty") in setOf("gf", "gs", "tm") } ||
+            // The compact single-style shape path only supports static paint attributes.
+            // Route animated solid colors and stroke widths through the nested style-layer
+            // representation, which serializes their full keyframe windows.
+            val animatedSolidPaint = children.any { style ->
+                style.string("ty") in setOf("fl", "st") &&
+                    (style.obj("c")?.int("a") == 1 || style.obj("w")?.int("a") == 1)
+            }
+            if (directStyles > 1 || animatedSolidPaint || children.any { it.string("ty") in setOf("gf", "gs", "tm") } ||
                 children.any { it.string("ty") == "mm" && (it.int("mm") ?: 1) != 1 } ||
                 children.any { it.string("ty") == "gr" } || animatedGradientPoints ||
                 children.any { it.string("ty") in setOf("fl", "gf", "st", "gs") && hasNonDefaultStyleOpacity(it) } ||
