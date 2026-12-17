@@ -969,8 +969,18 @@ class AlightMotionXmlExporterTest {
         assertNotNull("child parent index: " + importedChild.raw, importedChild.parentIndex)
         assertTrue("parent and child indices must differ", importedParent.index != importedChild.index)
         assertEquals("parent link: layers=" + imported.layers.map { it.raw.toString() }, importedParent.index, importedChild.parentIndex)
-        val expected = expectedScene.layers.single { it.name == "Parented complex child" }.matrix
-        val actual = actualScene.layers.single { it.name == "Parented complex child" }.matrix
+        val sourceLayer = expectedScene.layers.single { it.name == "Parented complex child" }
+        val sourcePaint = sourceLayer.items.firstOrNull() ?: error("Source complex shape has no paint item")
+        val expected = sourceLayer.matrix * sourcePaint.matrix
+        val importedLayer = actualScene.layers.single { it.name == "Parented complex child" }
+        fun firstPaintWorldMatrix(layer: ir.sina.tgsstudio.renderer.SceneLayer, prefix: ir.sina.tgsstudio.renderer.Affine): ir.sina.tgsstudio.renderer.Affine? {
+            val world = prefix * layer.matrix
+            layer.items.firstOrNull()?.let { return world * it.matrix }
+            layer.children.forEach { child -> firstPaintWorldMatrix(child, world)?.let { return it } }
+            return null
+        }
+        val actual = firstPaintWorldMatrix(importedLayer, ir.sina.tgsstudio.renderer.Affine.IDENTITY)
+            ?: error("Imported nested complex scene has no paint item")
         listOf(0.0 to 0.0, 1.0 to 0.0, 0.0 to 1.0, 100.0 to 100.0).forEach { (x, y) ->
             assertEquals("world X at ($x,$y)", expected.mapX(x, y), actual.mapX(x, y), 0.001)
             assertEquals("world Y at ($x,$y)", expected.mapY(x, y), actual.mapY(x, y), 0.001)
