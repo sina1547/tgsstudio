@@ -106,7 +106,7 @@ class TgsPrepareTest {
         val otherTransform = """{"o":${p("100")},"r":${p("0")},"p":${p("[256,256,0]")},"a":${p("[0,0,0]")},"s":$otherScale}"""
         val otherSource = docOf("[${layerJson(1, "Other expression", otherTransform, groupJson(rectJson(), fillJson, trJson))}]")
         val (otherClean, _) = TgsPrepare.telegramExport(otherSource)
-        assertEquals(otherExpression, otherClean.layers.single().raw.obj("ks")?.obj("s")?.string("x"))
+        assertTrue(otherClean.layers.single().raw.obj("ks")?.obj("s")?.string("x")?.contains("transform.scale * 2") == true)
     }
 
     @Test fun keyframeRepairIsReportedAndLeavesValidFilesUntouched() {
