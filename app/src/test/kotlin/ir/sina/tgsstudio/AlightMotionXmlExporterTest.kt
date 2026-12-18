@@ -925,4 +925,46 @@ class AlightMotionXmlExporterTest {
         assertEquals(expected.bottom, actual.bottom, 0.001)
     }
 
+
+    @Test
+    fun preservesNonCenteredPivotForAnimatedComplexShapeTransforms() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Animated off-center complex shape","ip":0,"op":60,
+                "ks":{
+                  "a":{"a":0,"k":[30,40,0]},
+                  "p":{"a":0,"k":[210,190,0]},
+                  "s":{"a":0,"k":[125,80,100]},
+                  "r":{"a":1,"k":[
+                    {"t":0,"s":[0],"e":[0],"o":{"x":[0.333],"y":[0.333]},"i":{"x":[0.667],"y":[0.667]}},
+                    {"t":60,"s":[90]}
+                  ]},
+                  "o":{"a":0,"k":100}
+                },
+                "shapes":[{"ty":"gr","it":[
+                  {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[120,80]},"r":{"a":0,"k":0}},
+                  {"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100}},
+                  {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},
+                    "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                ]}]
+              }]
+            }
+        """.trimIndent()
+        val source = TgsCodec.fromJson(json)
+        val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
+
+        assertTrue("Animated transforms must retain their source pivot semantics",
+            xml.contains("lottieTransform=\"true\""))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "animated pivot").document
+        val expected = SceneBoundsScanner.scan(source, 30.0, 31.0) ?: error("Source bounds missing")
+        val actual = SceneBoundsScanner.scan(imported, 30.0, 31.0) ?: error("Imported bounds missing")
+        assertEquals(expected.left, actual.left, 0.01)
+        assertEquals(expected.right, actual.right, 0.01)
+        assertEquals(expected.top, actual.top, 0.01)
+        assertEquals(expected.bottom, actual.bottom, 0.01)
+    }
+
 }
