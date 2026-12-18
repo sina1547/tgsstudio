@@ -985,10 +985,10 @@ class AlightMotionXmlImporterTest {
         val position = ks.obj("p")!!
         val anchor = ks.obj("a")!!
         assertEquals(true, position.bool("s"))
-        assertEquals(120.0, (position.obj("x")!!.obj("k") as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.000001)
+        assertEquals(120.0, (position.obj("x")!!["k"] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.000001)
         assertEquals(2, (position.obj("y")!!.arr("k")!!.items.size))
-        assertEquals(10.0, (anchor.obj("x")!!.obj("k") as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.000001)
-        assertEquals(20.0, (anchor.obj("y")!!.obj("k") as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.000001)
+        assertEquals(10.0, (anchor.obj("x")!!["k"] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.000001)
+        assertEquals(20.0, (anchor.obj("y")!!["k"] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.000001)
     }
 
     @Test
