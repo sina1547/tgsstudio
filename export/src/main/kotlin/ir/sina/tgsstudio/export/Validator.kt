@@ -75,7 +75,7 @@ object Validator {
         // features Telegram does not support
         val scene = SceneBuilder(doc)
         for (f in scene.build(doc.inPoint).unsupported) if (f !in OFFICIAL_RENDERER_NAMES) warn("unsupported", f)
-        // Track mattes remain supported; merge paths and gradient strokes are rejected above per Telegram's published requirements.
+        // Track mattes and gradient strokes are preserved by Telegram's renderer. Unsupported merge-path operations are rejected.
 
         // compressed size last (it is the slowest check); reuse the final size when already encoded.
         val bytes = encodedSize ?: TgsCodec.writeTgs(doc).size
@@ -146,7 +146,6 @@ object Validator {
                     when (v.string("ty")) {
                         "rp" -> found += "repeaters"
                         "sr" -> found += "star shapes"
-                        "gs" -> found += "gradient strokes"
                         "mm" -> if ((v.int("mm") ?: 1) != 1) found += "merge paths"
                     }
                     if (v.int("ty") != null) { // a layer: layers have a numeric type, shape items a string one
