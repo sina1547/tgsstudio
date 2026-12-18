@@ -855,7 +855,7 @@ internal object AlightMotionXmlImporter {
                         if (next != null) frame["e"] = num(next * multiplier)
                         val easing = kf.getAttribute("e").trim()
                         if (easing.equals("hold", ignoreCase = true)) frame["h"] = num(1)
-                        val match = Regex("""cubicBezier\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)""").find(easing)
+                        val match = Regex("""cubicBezier\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)""").find(easing)
                         if (match != null) {
                             val v = match.groupValues.drop(1).mapNotNull { it.toDoubleOrNull() }
                             if (v.size == 4) {
