@@ -115,7 +115,8 @@ internal object AlightMotionXmlExporter {
                     // Re-anchor the embedded scene at the clipped visible in-point. Transform,
                     // path and style tracks are sampled there so a layer that began before the
                     // root composition still has the correct pose at the first visible frame.
-                    "<embedScene " + common + " lottieSt=\"" + fmt(ip) + "\" fillType=\"intrinsic\">" +
+                    val sourcePivot = if (complexShapeSceneUsesOriginalPivot(layer.obj("ks"))) " lottieTransform=\"true\"" else ""
+                    "<embedScene " + common + " lottieSt=\"" + fmt(ip) + "\"" + sourcePivot + " fillType=\"intrinsic\">" +
                         complexShapeSceneTransformXml(layer.obj("ks"), ip, op) +
                         shapeSceneXml(shapes, fps, ip, op, sceneWidth, sceneHeight, duration) + "</embedScene>"
                 } else {
@@ -570,6 +571,18 @@ internal object AlightMotionXmlExporter {
      * to the original Lottie layer matrix. Animated transform components retain the legacy
      * centre-anchor path until their combined motion can be represented without approximation.
      */
+    private fun complexShapeSceneUsesOriginalPivot(ks: JsonObj?): Boolean {
+        if (ks == null) return false
+        val staticComponents = listOf("a", "s", "r", "sk", "sa").all { key ->
+            ks.obj(key)?.int("a") != 1
+        }
+        val anchor = (ks.obj("a")?.get("k") as? JsonArr)?.toDoubles().orEmpty()
+        // The centre-anchor compensation is exact only for a static, explicit pivot.
+        // For animated rotation/scale/skew or an implicit anchor, preserve Lottie's
+        // original pivot and let the importer retain that transform verbatim.
+        return !staticComponents || anchor.size < 2
+    }
+
     private fun complexShapeSceneTransformXml(ks: JsonObj?, ip: Double, op: Double): String {
         if (ks == null) return transformXml(null, ip, op)
         val staticComponents = listOf("a", "s", "r", "sk", "sa").all { key ->
