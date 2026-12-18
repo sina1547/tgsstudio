@@ -56,6 +56,11 @@ class TgsPrepareTest {
         assertFalse(singleClean.layers.single().shapes.single().children.any { it.typeCode == "mm" },
             "An intersect with one path operand is a no-op and must not block Telegram export")
 
+        val mergedThenIntersected = docOf("[${layerJson(1, "L", ks(), groupJson(rectJson(), rectJson(), merge, intersect, fillJson, trJson))}]")
+        val (mergedClean, _) = TgsPrepare.telegramExport(mergedThenIntersected)
+        assertFalse(mergedClean.layers.single().shapes.single().children.any { it.typeCode == "mm" },
+            "An intersect after a merge has one effective path operand and is also a no-op")
+
         val unsupported = docOf("[${layerJson(1, "L", ks(), groupJson(rectJson(), rectJson(), intersect, fillJson, trJson))}]")
         val (kept, _) = TgsPrepare.telegramExport(unsupported)
         assertTrue(kept.layers.single().shapes.single().children.any { it.typeCode == "mm" && it.raw.int("mm") == 4 },
