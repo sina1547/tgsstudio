@@ -145,6 +145,23 @@ class TgsPrepareTest {
         assertEquals(before.bottom, after.bottom, 0.000001)
     }
 
+    @Test fun telegramExportBoundsTrackMattedArtworkByItsVisibleMatte() {
+        val matte = layerJson(1, "matte", ks(pos = "[256,256,0]"), groupJson(rectJson(100, 100), fillJson, trJson), ""","td":1""")
+        val target = layerJson(2, "target", ks(pos = "[256,256,0]"), groupJson(rectJson(700, 700), fillJson, trJson), ""","tt":1""")
+        val doc = docOf("[$matte,$target]")
+
+        val bounds = assertNotNull(SceneBoundsScanner.scan(doc))
+        assertEquals(206.0, bounds.left, 0.000001)
+        assertEquals(206.0, bounds.top, 0.000001)
+        assertEquals(306.0, bounds.right, 0.000001)
+        assertEquals(306.0, bounds.bottom, 0.000001)
+
+        val (clean, _) = TgsPrepare.telegramExport(doc)
+        assertTrue(clean.precomps.isEmpty(), "Geometry hidden by its matte must not trigger an unnecessary export wrapper")
+        assertEquals(256.0, clean.layers.single().matrix.e, 0.000001)
+        assertEquals(256.0, clean.layers.single().matrix.f, 0.000001)
+    }
+
     @Test fun telegramExportClipsLayerRangesToEachParentCompositionAndKeepsBoundaryKeyframes() {
         val doc = Creator.blankDocument("nested timing")
         doc.root.putDouble("ip", 10.0)
