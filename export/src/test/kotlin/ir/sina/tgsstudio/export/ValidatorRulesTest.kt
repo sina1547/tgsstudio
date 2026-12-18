@@ -37,15 +37,35 @@ class ValidatorRulesTest {
             "time remapping" to layer(",\"tm\":{\"a\":0,\"k\":0},\"refId\":\"c\"", ty = 0),
             "repeaters" to layer("", shapes = """{"ty":"gr","it":[{"ty":"rp","c":{"a":0,"k":3}},{"ty":"tr"}]}"""),
             "star shapes" to layer("", shapes = """{"ty":"gr","it":[{"ty":"sr","sy":1},{"ty":"tr"}]}"""),
+            "merge paths" to layer("", shapes = """{"ty":"gr","it":[{"ty":"sh","ks":{"a":0,"k":{"c":true,"v":[[0,0],[10,0],[10,10]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}},{"ty":"mm","mm":5},{"ty":"fl","c":{"a":0,"k":[1,0,0,1]}},{"ty":"tr"}]}"""),
+            "gradient strokes" to layer("", shapes = """{"ty":"gr","it":[{"ty":"sh","ks":{"a":0,"k":{"c":false,"v":[[0,0],[10,0]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}}},{"ty":"gs","g":{"p":2,"k":{"a":0,"k":[0,1,0,0,1,0,0,1]}},"s":{"a":0,"k":[0,0]},"e":{"a":0,"k":[10,0]},"w":{"a":0,"k":4}},{"ty":"tr"}]}"""),
         )
         for ((name, l) in cases) assertTrue(name in prohibited(doc("[$l]")), "$name not reported; got ${prohibited(doc("[$l]"))}")
     }
 
     @Test fun telegramAcceptedVectorFeaturesAreNotFlagged() {
-        val shapes = """{"ty":"gr","it":[{"ty":"mm","mm":1},{"ty":"gs"},{"ty":"tr"}]}"""
+        val shapes = """{"ty":"gr","it":[{"ty":"mm","mm":1},{"ty":"tr"}]}"""
         val withTrackMatte = layer(""","tt":1""", shapes = shapes)
         val issues = Validator.validate(doc("[$withTrackMatte]"), asExported = false)
         assertFalse(issues.any { it.code == "prohibited" || (it.code == "unsupported" && it.detail == "track mattes") }, issues.toString())
+    }
+
+    @Test fun animatedGeometryOutsideTheStickerCanvasIsReported() {
+        val shapes = """{"ty":"gr","it":[{"ty":"rc","s":{"a":0,"k":[100,100]},"p":{"a":0,"k":[0,0]}},{"ty":"fl","c":{"a":0,"k":[1,0,0,1]}},{"ty":"tr","p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}]}"""
+        val outside = layer("", shapes = shapes).replace("[256,256,0]", "[520,256,0]")
+        val issues = Validator.validate(doc("[$outside]"), asExported = false)
+        assertTrue(issues.any { it.code == "canvas_bounds" }, "Objects outside 512×512 must not pass Telegram validation")
+    }
+
+    @Test fun strokeEnvelopeOutsideTheStickerCanvasIsReported() {
+        val shapes = """{"ty":"gr","it":[
+            {"ty":"sh","ks":{"a":0,"k":{"c":false,"v":[[200,0],[250,0]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}}},
+            {"ty":"st","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":20},"lc":2,"lj":2,"ml":4},
+            {"ty":"tr","p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+        ]}"""
+        val issues = Validator.validate(doc("[${layer("", shapes = shapes)}]"), asExported = false)
+        assertTrue(issues.any { it.code == "canvas_bounds" },
+            "Stroke width must be included in the canvas boundary check")
     }
 
     @Test fun ordinaryContentIsNotFlagged() {

@@ -133,12 +133,16 @@ internal object AlightMotionXmlImporter {
             }
         }
 
-        fun buildSceneLayers(container: Element, canvasWidth: Int, canvasHeight: Int, endMs: Double): JsonArr {
+        fun buildSceneLayers(container: Element, canvasWidth: Int, canvasHeight: Int, endMs: Double, countAsImported: Boolean = true): JsonArr {
             val result = JsonArr()
             fun collectLayerElements(parent: Element): List<Element> = parent.elements().flatMap { child ->
                 val tag = child.localTag()
                 when {
-                    tag in setOf("layers", "group", "layer") -> collectLayerElements(child)
+                    // A scene-level group is a real layer with its own transform and opacity.
+                    // Keep it intact so buildSceneLayers can turn its children into a precomp;
+                    // flattening it here discards the group transform and changes child placement.
+                    tag == "group" -> listOf(child)
+                    tag in setOf("layers", "layer") -> collectLayerElements(child)
                     // A nested color node inside a generic wrapper is styling, not a full-canvas layer.
                     tag == "color" && parent.localTag() in setOf("layer", "group") -> emptyList()
                     tag in layerTags -> listOf(child)
@@ -166,39 +170,54 @@ internal object AlightMotionXmlImporter {
                 pendingMatteType = null
                 pendingMatteSource = null
                 val tag = element.localTag()
-                val startMs = element.doubleAttr("startTime", element.doubleAttr("start", 0.0)).coerceAtLeast(0.0)
+                // Lottie layers may legitimately begin before the composition's visible in-point.
+                // Clamping negative start times to zero shifts their animation on XML round-trip.
+                val startMs = element.doubleAttr("startTime", element.doubleAttr("start", 0.0))
+                    .takeIf { it.isFinite() } ?: 0.0
                 val start = startMs * fps / 1000.0
-                val endTimeMs = element.doubleAttr("endTime", element.doubleAttr("end", endMs)).coerceAtLeast(startMs + 1.0)
+                val rawEndTimeMs = element.doubleAttr("endTime", element.doubleAttr("end", endMs))
+                    .takeIf { it.isFinite() } ?: endMs
+                val endTimeMs = rawEndTimeMs.coerceAtLeast(startMs + 1.0)
                 val end = endTimeMs * fps / 1000.0
                 val label = element.getAttribute("label").ifBlank {
                     element.getAttribute("name").ifBlank { "$tag ${index + 1}" }
                 }
                 val transformElement = element.child("transform")
-                val nestedScene = if (tag == "embedscene") element.child("scene") else null
+                val nestedScene = when (tag) {
+                    "embedscene" -> element.child("scene")
+                    "group" -> element
+                    else -> null
+                }
                 val nestedWidth = nestedScene?.intAttr("width", canvasWidth)?.coerceIn(16, 4096) ?: canvasWidth
                 val nestedHeight = nestedScene?.intAttr("height", canvasHeight)?.coerceIn(16, 4096) ?: canvasHeight
                 // Alight Motion's embedScene location is already compensated for its
-                // serialized pivot. Treating that offset as a Lottie anchor applies it twice
-                // and moves nested artwork out of its intended slot. Keep the source pivot in
-                // _amXml for lossless round-tripping, but anchor the precomp at its own centre.
-                val precompPivotCenter = if (tag == "embedscene") nestedWidth / 2.0 to nestedHeight / 2.0 else null
+                // serialized pivot. Treating that offset as a Lottie anchor applies it twice.
+                // Ordinary groups keep their own serialized pivot and transform.
+                val precompPivotCenter = if (tag == "embedscene" &&
+                    !element.getAttribute("lottieTransform").equals("true", ignoreCase = true)
+                ) nestedWidth / 2.0 to nestedHeight / 2.0 else null
                 val transform = transformElement?.toTransform(start, end, canvasWidth, canvasHeight, precompPivotCenter)
                     ?: defaultTransform(canvasWidth, canvasHeight, precompPivotCenter)
                 val layer = when {
-                    tag == "embedscene" -> {
+                    tag in setOf("embedscene", "group") -> {
                         if (nestedScene == null) {
                             skipped++
                             null
                         } else {
                             val nestedEnd = nestedScene.doubleAttr("totalTime", endTimeMs).takeIf { it > 0.0 } ?: endTimeMs
                             val assetId = uniqueAssetId(element.getAttribute("id"))
-                            val nestedLayers = buildSceneLayers(nestedScene, nestedWidth, nestedHeight, nestedEnd)
+                            val nestedLayers = buildSceneLayers(nestedScene, nestedWidth, nestedHeight, nestedEnd, countAsImported = false)
                             assets.items += obj(
                                 "id" to str(assetId), "nm" to str(label), "w" to num(nestedWidth), "h" to num(nestedHeight),
                                 "layers" to nestedLayers,
+                                "_amDurationMs" to num(nestedEnd),
                             )
                             baseLayer(index + 1, 0, label, start, end, transform).also {
                                 it.putString("refId", assetId)
+                                // Complex shape layers are embedded as a scene whose local
+                                // frame zero corresponds to the original layer in-point.
+                                element.getAttribute("lottieSt").toDoubleOrNull()
+                                    ?.takeIf { value -> value.isFinite() }?.let { value -> it.putDouble("st", value) }
                                 it.putString("_amXml", element.toXml())
                             }
                         }
@@ -220,7 +239,7 @@ internal object AlightMotionXmlImporter {
                     // If the immediate sibling cannot be imported, the source is no longer
                     // a valid track-matte source. Restore it as an ordinary visible layer.
                     sourceForThisElement?.remove("td")
-                    if (tag !in setOf("embedscene")) skipped++
+                    if (tag !in setOf("embedscene", "group")) skipped++
                 } else {
                     // The preceding AM sibling in document order is above this one. After the
                     // bottom-to-top -> top-to-bottom reversal, a mask layer is therefore the
@@ -243,6 +262,10 @@ internal object AlightMotionXmlImporter {
                     }
                     if (matteType != null) {
                         layer.putInt("td", 1)
+                        // A matte source can also carry a normal Lottie blend mode. The XML
+                        // blending attribute is reserved for the matte relation, so keep that
+                        // independent source blend in a private round-trip attribute.
+                        element.getAttribute("sinaBlend").toIntOrNull()?.let { layer.putInt("sinaBlend", it) }
                         pendingMatteType = matteType
                         pendingMatteSource = layer
                     } else {
@@ -264,7 +287,7 @@ internal object AlightMotionXmlImporter {
                     layer.putString("_amSnapshot", JsonObj(snapshotFields).toString())
                     effects += countOwnEffects(element)
                     result.items += layer
-                    imported++
+                    if (countAsImported) imported++
                 }
             }
             return result
@@ -353,27 +376,110 @@ internal object AlightMotionXmlImporter {
             ?: e.descendants().firstOrNull { it.localTag() == "color" && strokeElement == null }
         val fill = fillElement?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
         val gradient = e.descendants().firstOrNull { it.localTag() == "gradient" }
+        val evenOddFill = e.descendants().any { contour ->
+            contour.localTag() == "contour" &&
+                (contour.getAttribute("exclude").equals("true", true) || contour.getAttribute("exclude") == "1")
+        }
         if (fillType !in setOf("none", "stroke")) {
             if (gradient != null) {
-                val first = parseColor(gradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)
-                val last = parseColor(gradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
-                items += Creator.gradientFill(first, last)
+                val stops = gradient.getAttribute("stops").split(';').mapNotNull { entry ->
+                    val parts = entry.split(':', limit = 2)
+                    val position = parts.getOrNull(0)?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+                    val color = parseColor(parts.getOrNull(1)) ?: return@mapNotNull null
+                    position.coerceIn(0.0, 1.0) to color
+                }.sortedBy { it.first }.take(32)
+                val style = if (stops.size >= 2) {
+                    Creator.gradientFill(stops)
+                } else {
+                    val first = parseColor(gradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)
+                    val last = parseColor(gradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
+                    Creator.gradientFill(first, last)
+                }
+                val animatedStops = gradient.child("animatedStops")?.elements()
+                    ?.filter { it.localTag() == "kf" }.orEmpty()
+                if (animatedStops.isNotEmpty()) {
+                    val frames = animatedStops.mapNotNull { frame ->
+                        val time = frame.doubleAttr("t", Double.NaN)
+                        val values = frame.getAttribute("v").numbers()
+                        if (!time.isFinite() || values.size < 8) null else obj(
+                            "t" to num(ip + time.coerceIn(0.0, 1.0) * (op - ip)),
+                            "s" to JsonArr(values.mapTo(mutableListOf()) { JsonNum(it) }),
+                        ).also { frameObj ->
+                            val endValues = frame.getAttribute("endValue").numbers()
+                            if (endValues.isNotEmpty()) frameObj["e"] = JsonArr(endValues.mapTo(mutableListOf()) { JsonNum(it) })
+                            applyXmlKeyframeEasing(frameObj, frame)
+                        }.also { frameObj ->
+                            val endValues = frame.getAttribute("endValue").numbers()
+                            if (endValues.isNotEmpty()) frameObj["e"] = JsonArr(endValues.mapTo(mutableListOf()) { JsonNum(it) })
+                            applyXmlKeyframeEasing(frameObj, frame)
+                        }
+                    }
+                    if (frames.isNotEmpty()) {
+                        style.obj("g")!!["k"] = obj("a" to num(1), "k" to JsonArr(frames.mapTo(mutableListOf<JsonValue>()) { it }))
+                    }
+                }
+                // The XML bridge serializes the original Lottie gradient kind.
+                // Keep radial fills radial instead of silently rebuilding every gradient as linear.
+                style.putInt("t", if (gradient.getAttribute("type").equals("radial", ignoreCase = true)) 2 else 1)
+                if (evenOddFill) style.putInt("r", 2)
+                items += style
             } else if (fill != null || fillType == "color") {
-                items += Creator.fill(fill ?: Rgba(1.0, 1.0, 1.0, 1.0))
+                val style = Creator.fill(fill ?: Rgba(1.0, 1.0, 1.0, 1.0))
+                animatedColorProperty(fillElement, ip, op)?.let { style["c"] = it }
+                if (evenOddFill) style.putInt("r", 2)
+                items += style
             }
         }
         if (strokeElement != null && strokeElement.getAttribute("enabled") != "false") {
-            val color = strokeElement.descendants(includeSelf = true)
-                .firstOrNull { it.localTag() in setOf("color", "fillcolor") }
-                ?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
-                ?: parseColor(strokeElement.getAttribute("color")) ?: Rgba(0.0, 0.0, 0.0, 1.0)
             // Alight Motion exports stroke thickness as end-size, not width.
             val sizeElement = strokeElement.child("size")
             val strokeWidth = sizeElement?.getAttribute("value")?.toDoubleOrNull()
                 ?: sizeElement?.elements()?.firstOrNull { it.localTag() == "kf" }?.doubleAttr("v", 2.0)
                 ?: strokeElement.doubleAttr("width", strokeElement.doubleAttr("end-size", 2.0))
             val safeStrokeWidth = strokeWidth.coerceIn(0.1, 256.0)
-            items += Creator.stroke(color, safeStrokeWidth)
+            val strokeGradient = strokeElement.descendants(includeSelf = true).firstOrNull { it.localTag() == "gradient" }
+            if (strokeGradient != null) {
+                val stops = strokeGradient.getAttribute("stops").split(';').mapNotNull { entry ->
+                    val parts = entry.split(':', limit = 2)
+                    val position = parts.getOrNull(0)?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+                    val color = parseColor(parts.getOrNull(1)) ?: return@mapNotNull null
+                    position.coerceIn(0.0, 1.0) to color
+                }.sortedBy { it.first }.take(32)
+                val safeStops = if (stops.size >= 2) stops else listOf(
+                    0.0 to (parseColor(strokeGradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)),
+                    1.0 to (parseColor(strokeGradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)),
+                )
+                val style = Creator.gradientStroke(safeStops, safeStrokeWidth)
+                val animatedStops = strokeGradient.child("animatedStops")?.elements()
+                    ?.filter { it.localTag() == "kf" }.orEmpty()
+                if (animatedStops.isNotEmpty()) {
+                    val frames = animatedStops.mapNotNull { frame ->
+                        val time = frame.doubleAttr("t", Double.NaN)
+                        val values = frame.getAttribute("v").numbers()
+                        if (!time.isFinite() || values.size < 8) null else obj(
+                            "t" to num(ip + time.coerceIn(0.0, 1.0) * (op - ip)),
+                            "s" to JsonArr(values.mapTo(mutableListOf()) { JsonNum(it) }),
+                        )
+                    }
+                    if (frames.isNotEmpty()) {
+                        style.obj("g")!!["k"] = obj("a" to num(1), "k" to JsonArr(frames.mapTo(mutableListOf<JsonValue>()) { it }))
+                    }
+                }
+                // Match fill handling: preserve radial/linear type for gradient strokes too.
+                style.putInt("t", if (strokeGradient.getAttribute("type").equals("radial", ignoreCase = true)) 2 else 1)
+                items += style
+            } else {
+                val color = strokeElement.descendants(includeSelf = true)
+                    .firstOrNull { it.localTag() in setOf("color", "fillcolor") }
+                    ?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
+                    ?: parseColor(strokeElement.getAttribute("color")) ?: Rgba(0.0, 0.0, 0.0, 1.0)
+                val style = Creator.stroke(color, safeStrokeWidth)
+                val colorElement = strokeElement.descendants(includeSelf = true)
+                    .firstOrNull { it.localTag() in setOf("color", "fillcolor") }
+                animatedColorProperty(colorElement, ip, op)?.let { style["c"] = it }
+                sizeElement?.let { animatedNumberProperty(it, ip, op) }?.let { style["w"] = it }
+                items += style
+            }
         }
         val group = Creator.group(label, *items.toTypedArray())
         val layer = baseLayer(index, 4, label, ip, op, ks)
@@ -381,6 +487,60 @@ internal object AlightMotionXmlImporter {
         return layer
     }
 
+
+    private fun applyXmlKeyframeEasing(frame: JsonObj, element: Element) {
+        val easing = element.getAttribute("e").trim()
+        if (easing.equals("hold", ignoreCase = true)) {
+            frame["h"] = num(1)
+            return
+        }
+        val match = Regex("""cubicBezier\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)""").find(easing)
+        val values = match?.groupValues?.drop(1)?.mapNotNull { it.toDoubleOrNull() }.orEmpty()
+        if (values.size == 4) {
+            frame["o"] = obj("x" to arr(values[0]), "y" to arr(values[1]))
+            frame["i"] = obj("x" to arr(values[2]), "y" to arr(values[3]))
+        }
+    }
+
+    private fun animatedColorProperty(element: Element?, ip: Double, op: Double): JsonObj? {
+        val keyframes = element?.elements()?.filter { it.localTag() == "kf" }.orEmpty()
+        if (keyframes.isEmpty()) return null
+        val frames = keyframes.mapNotNull { frame ->
+            val t = frame.doubleAttr("t", Double.NaN)
+            val color = parseColor(frame.getAttribute("v"))
+            if (!t.isFinite() || color == null) null else obj(
+                "t" to num(ip + t.coerceIn(0.0, 1.0) * (op - ip)),
+                "s" to arr(color.r, color.g, color.b, color.a),
+            ).also { frameObj ->
+                parseColor(frame.getAttribute("endValue"))?.let { end ->
+                    frameObj["e"] = arr(end.r, end.g, end.b, end.a)
+                }
+                applyXmlKeyframeEasing(frameObj, frame)
+            }
+        }
+        return frames.takeIf { it.isNotEmpty() }?.let {
+            obj("a" to num(1), "k" to JsonArr(it.mapTo(mutableListOf<JsonValue>()) { frame -> frame }))
+        }
+    }
+
+    private fun animatedNumberProperty(element: Element, ip: Double, op: Double): JsonObj? {
+        val keyframes = element.elements().filter { it.localTag() == "kf" }
+        if (keyframes.isEmpty()) return null
+        val frames = keyframes.mapNotNull { frame ->
+            val t = frame.doubleAttr("t", Double.NaN)
+            val value = frame.getAttribute("v").toDoubleOrNull()?.takeIf { it.isFinite() }
+            if (!t.isFinite() || value == null) null else obj(
+                "t" to num(ip + t.coerceIn(0.0, 1.0) * (op - ip)),
+                "s" to arr(value),
+            ).also { frameObj ->
+                frame.getAttribute("endValue").toDoubleOrNull()?.takeIf { it.isFinite() }?.let { frameObj["e"] = arr(it) }
+                applyXmlKeyframeEasing(frameObj, frame)
+            }
+        }
+        return frames.takeIf { it.isNotEmpty() }?.let {
+            obj("a" to num(1), "k" to JsonArr(it.mapTo(mutableListOf<JsonValue>()) { frame -> frame }))
+        }
+    }
 
     /**
      * Native Alight Motion primitives that do not have a standard Lottie equivalent.
@@ -482,23 +642,52 @@ internal object AlightMotionXmlImporter {
                 .orEmpty()
 
         val knotProperties = knots.flatMap { knot -> listOf("p", "in", "out").mapNotNull { name -> knot.child(name) } }
+        fun keyframes(property: Element): List<Pair<Double, Element>> =
+            property.elements().filter { it.localTag() == "kf" }
+                .mapNotNull { frame ->
+                    frame.getAttribute("t").toDoubleOrNull()?.takeIf(Double::isFinite)?.let { it to frame }
+                }.sortedBy { it.first }
+
+        // Every knot coordinate exported from a Lottie path carries the same segment easing.
+        // When all animated p/in/out tracks share that timeline, Lottie can represent the
+        // exact cubic easing on the path keyframe itself; sampling it 7 extra times per
+        // segment only bloats TGS and needlessly increases export memory.
+        val animatedTracks = knotProperties.map(::keyframes).filter { it.size > 1 }
+        val referenceTrack = animatedTracks.firstOrNull()
+        val sharedEasing = referenceTrack != null && animatedTracks.all { track ->
+            track.size == referenceTrack.size && track.indices.all { index ->
+                kotlin.math.abs(track[index].first - referenceTrack[index].first) < 1e-8 &&
+                    track[index].second.getAttribute("e") == referenceTrack[index].second.getAttribute("e")
+            }
+        }
+        val easingPattern = Regex("""cubicBezier\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)""")
+        fun addSharedEasing(frame: JsonObj, time: Double) {
+            if (!sharedEasing) return
+            val index = referenceTrack!!.indexOfFirst { kotlin.math.abs(it.first - time) < 1e-8 }
+            if (index < 0) return
+            val values = easingPattern.find(referenceTrack[index].second.getAttribute("e"))
+                ?.groupValues?.drop(1)?.mapNotNull { it.toDoubleOrNull() }
+                ?.takeIf { it.size == 4 && it.all(Double::isFinite) } ?: return
+            frame["o"] = obj("x" to arr(values[0]), "y" to arr(values[1]))
+            frame["i"] = obj("x" to arr(values[2]), "y" to arr(values[3]))
+        }
+
         val times = knotProperties.flatMap(::propertyTimes).toMutableSet().apply {
             // Evaluate the full local window, even when endpoint keys are omitted.
             add(0.0)
             add(1.0)
-            // Path morphing has no native cubic-easing channel in Lottie's shape
-            // keyframes. Subsample eased AM intervals so the resulting path track
-            // approximates the original cubic curve instead of becoming linear.
-            knotProperties.forEach { property ->
-                val frames = property.elements().filter { it.localTag() == "kf" }
-                    .mapNotNull { frame ->
-                        frame.getAttribute("t").toDoubleOrNull()?.takeIf(Double::isFinite)?.let { it to frame }
-                    }.sortedBy { it.first }
-                frames.zipWithNext().forEach { (start, end) ->
-                    if (!start.second.getAttribute("e").contains("cubicBezier")) return@forEach
-                    val span = end.first - start.first
-                    if (span <= 0.0) return@forEach
-                    for (step in 1 until 8) add(start.first + span * step / 8.0)
+            // If individual knot coordinates use different timing curves, retain the
+            // conservative sampling path. A single Lottie path easing cannot represent
+            // independently eased vertices and tangents.
+            if (!sharedEasing) {
+                knotProperties.forEach { property ->
+                    val frames = keyframes(property)
+                    frames.zipWithNext().forEach { (start, end) ->
+                        if (!start.second.getAttribute("e").contains("cubicBezier")) return@forEach
+                        val span = end.first - start.first
+                        if (span <= 0.0) return@forEach
+                        for (step in 1 until 8) add(start.first + span * step / 8.0)
+                    }
                 }
             }
         }.sorted()
@@ -573,6 +762,7 @@ internal object AlightMotionXmlImporter {
                     "t" to num(inPoint + normalizedTime.coerceIn(0.0, 1.0) * (outPoint - inPoint)),
                     "s" to JsonArr(mutableListOf(bezierJson(path))),
                 )
+                addSharedEasing(frame, normalizedTime)
                 samples.getOrNull(index + 1)?.second?.let { next ->
                     frame["e"] = JsonArr(mutableListOf(bezierJson(next)))
                 }
@@ -655,9 +845,16 @@ internal object AlightMotionXmlImporter {
             keyframes.forEachIndexed { i, kf ->
                 val values = kf.getAttribute("v").numbers().map { it * multiplier }.toDoubleArray()
                 val frame = obj("t" to num(ip + kf.doubleAttr("t", 0.0).coerceIn(0.0, 1.0) * (op - ip)), "s" to arr(*values))
-                val next = keyframes.getOrNull(i + 1)?.getAttribute("v")?.numbers()?.map { it * multiplier }?.toDoubleArray()
+                val explicitEnd = kf.getAttribute("endValue").takeIf { it.isNotBlank() }?.numbers()?.map { it * multiplier }?.toDoubleArray()
+                val next = explicitEnd ?: keyframes.getOrNull(i + 1)?.getAttribute("v")?.numbers()?.map { it * multiplier }?.toDoubleArray()
                 if (next != null) frame["e"] = arr(*next)
-                val match = Regex("""cubicBezier\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)""").find(kf.getAttribute("e"))
+                val spatialOut = kf.getAttribute("to").numbers().map { it * multiplier }.toDoubleArray()
+                val spatialIn = kf.getAttribute("ti").numbers().map { it * multiplier }.toDoubleArray()
+                if (spatialOut.isNotEmpty()) frame["to"] = arr(*spatialOut)
+                if (spatialIn.isNotEmpty()) frame["ti"] = arr(*spatialIn)
+                val easing = kf.getAttribute("e").trim()
+                if (easing.equals("hold", ignoreCase = true)) frame["h"] = num(1)
+                val match = Regex("""cubicBezier\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)""").find(easing)
                 if (match != null) {
                     val v = match.groupValues.drop(1).mapNotNull { it.toDoubleOrNull() }
                     if (v.size == 4) {

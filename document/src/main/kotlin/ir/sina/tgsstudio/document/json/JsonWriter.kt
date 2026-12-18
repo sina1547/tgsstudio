@@ -4,7 +4,12 @@ package ir.sina.tgsstudio.document.json
 object JsonWriter {
     fun write(v: JsonValue): String = StringBuilder().also { append(it, v) }.toString()
 
-    private fun append(sb: StringBuilder, v: JsonValue) {
+    /** Writes directly to a streaming destination without building a second full JSON string. */
+    fun write(v: JsonValue, destination: Appendable) {
+        append(destination, v)
+    }
+
+    private fun append(sb: Appendable, v: JsonValue) {
         when (v) {
             JsonNull -> sb.append("null")
             is JsonBool -> sb.append(if (v.value) "true" else "false")
@@ -28,16 +33,16 @@ object JsonWriter {
         }
     }
 
-    private fun number(sb: StringBuilder, n: Number) {
+    private fun number(sb: Appendable, n: Number) {
         val d = n.toDouble()
         require(d.isFinite()) { "NaN/Infinity cannot be written as JSON" }
         if (n is Double || n is Float) {
             // Whole-valued doubles keep ".0"-free form only when they were parsed that way; Kotlin prints 5.0 as "5.0".
             sb.append(d.toString())
-        } else sb.append(n.toLong())
+        } else sb.append(n.toLong().toString())
     }
 
-    private fun string(sb: StringBuilder, s: String) {
+    private fun string(sb: Appendable, s: String) {
         sb.append('"')
         for (c in s) when {
             c == '"' -> sb.append("\\\"")

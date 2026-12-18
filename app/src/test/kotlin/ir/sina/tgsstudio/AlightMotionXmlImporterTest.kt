@@ -2,7 +2,9 @@ package ir.sina.tgsstudio
 
 import ir.sina.tgsstudio.document.DocIndex
 import ir.sina.tgsstudio.document.LayerRef
+import ir.sina.tgsstudio.document.json.JsonArr
 import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonValue
 import ir.sina.tgsstudio.editor.AnimatedProps
 import ir.sina.tgsstudio.editor.LayerTarget
 import ir.sina.tgsstudio.document.json.JsonWriter
@@ -16,6 +18,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AlightMotionXmlImporterTest {
+    @Test
+    fun preservesNegativeLayerInPointsInsteadOfDelayingThemToCompositionZero() {
+        val xml = """
+            <scene title="Negative timing" width="512" height="512" fps="60" totalTime="3000">
+              <nullobj id="1" label="Early layer" startTime="-500" endTime="1500">
+                <transform><location value="256,256,0"/></transform>
+              </nullobj>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "negative").document
+        val layer = imported.layers.single()
+
+        assertEquals(-30.0, layer.inPoint, 0.000001)
+        assertEquals(90.0, layer.outPoint, 0.000001)
+    }
+
     @Test
     fun importsSceneSizeShapeTextAndAnimatedTransform() {
         val xml = """
@@ -152,6 +171,17 @@ class AlightMotionXmlImporterTest {
             </scene>
         """.trimIndent().toByteArray()
         val imported = AlightMotionXmlImporter.parse(xml, "knot easing")
+        fun findPath(value: JsonValue): JsonObj? = when (value) {
+            is JsonObj -> if (value.string("ty") == "sh") value else value.fields.values.firstNotNullOfOrNull(::findPath)
+            is JsonArr -> value.items.firstNotNullOfOrNull(::findPath)
+            else -> null
+        }
+        val pathProperty = findPath(imported.document.root)?.obj("ks") ?: error("Imported contour path missing")
+        val pathFrames = pathProperty.arr("k")!!
+        assertEquals("Shared cubic easing must stay on the original path keyframes, not expand to 8 samples per segment", 2, pathFrames.items.size)
+        assertNotNull((pathFrames.items.first() as JsonObj).obj("o"))
+        assertNotNull((pathFrames.items.first() as JsonObj).obj("i"))
+
         val layer = SceneBuilder(imported.document).build(15.0).layers.single()
         val firstX = layer.items.flatMap { it.contours }.first().segments.first().x0
         // cubic-bezier(0.42, 0, 1, 1) at x=.5 evaluates to about .315, not .5.
@@ -539,6 +569,42 @@ class AlightMotionXmlImporterTest {
         assertEquals("Friday ", content)
     }
     @Test
+    fun preservesSceneGroupAsPrecompositionWithItsOwnTransformAndOpacity() {
+        val xml = """
+            <scene title="Group transform" width="512" height="512" fps="30" totalTime="1000">
+              <group id="group" label="Transformed group" startTime="0" endTime="1000">
+                <transform>
+                  <location value="120,140,0"/>
+                  <pivot value="0,0"/>
+                  <scale value="1,1"/>
+                  <opacity value="0.5"/>
+                </transform>
+                <layers>
+                  <shape id="child" label="Child shape" s=".rect" fillType="color">
+                    <transform><location value="30,40,0"/></transform>
+                    <fillColor value="#ffff0000"/>
+                    <property name="size" type="vec2" value="20,20"/>
+                  </shape>
+                </layers>
+              </group>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "group transform")
+        val scene = SceneBuilder(imported.document).build(0.0)
+        val group = scene.layers.single()
+        val child = group.children.single()
+        val world = group.matrix * child.matrix
+
+        assertEquals("Transformed group", group.name)
+        assertEquals(0.5, group.opacity, 0.001)
+        assertEquals("Child shape", child.name)
+        assertEquals(150.0, world.mapX(0.0, 0.0), 0.001)
+        assertEquals(180.0, world.mapY(0.0, 0.0), 0.001)
+        assertEquals(1, imported.document.precomps.size)
+    }
+
+    @Test
     fun mapsAlightMotionPrecompPivotOffsetsFromNestedSceneCentre() {
         // Transform values mirror the nested Group 1 / day-card structure in
         // "تقویم اسفند.xml": the XML pivot is relative to each nested scene centre.
@@ -811,6 +877,153 @@ class AlightMotionXmlImporterTest {
         val scene = SceneBuilder(imported.document).build(0.0)
         assertEquals(setOf("Later target", "Matte source"), scene.layers.map { it.name }.toSet())
         assertTrue(scene.layers.all { it.matte == null })
+    }
+
+
+    @Test
+    fun exportsTimelineValuesAsIntegersForNativeSceneParser() {
+        val root = ir.sina.tgsstudio.document.json.JsonParser.parse(
+            """{"v":"5.0.0","fr":60,"ip":0,"op":180,"w":512,"h":512,"layers":[{"ddd":0,"ind":1,"ty":3,"nm":"Null","sr":1,"ks":{},"ip":0,"op":180,"st":0,"bm":0}]}""",
+        ) as JsonObj
+        val document = ir.sina.tgsstudio.document.LottieDocument(root)
+        val xml = String(AlightMotionXmlExporter.export(document), Charsets.UTF_8)
+
+        // The native scene model parses fps, totalTime, startTime and endTime as integers.
+        assertTrue(xml.contains("fps=\"60\""))
+        assertTrue(xml.contains("totalTime=\"3000\""))
+        assertTrue(xml.contains("startTime=\"0\""))
+        assertTrue(xml.contains("endTime=\"3000\""))
+
+        val roundTrip = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "timeline")
+        assertEquals(60.0, roundTrip.document.frameRate, 0.001)
+        assertEquals(180.0, roundTrip.document.outPoint, 0.001)
+    }
+
+
+    @Test
+    fun exportsPrimitiveLocalPositionAndNestedGroupTransformAsPathGeometry() {
+        val root = ir.sina.tgsstudio.document.json.JsonParser.parse(
+            """{"v":"5.0.0","fr":60,"ip":0,"op":180,"w":512,"h":512,"layers":[{"ddd":0,"ind":1,"ty":4,"nm":"Primitive","ip":0,"op":180,"st":0,"ks":{},"shapes":[{"ty":"gr","nm":"Group","it":[{"ty":"rc","p":{"a":0,"k":[20,30]},"s":{"a":0,"k":[40,20]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100}},{"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[100,100]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}]}]}]}""",
+        ) as JsonObj
+        val document = ir.sina.tgsstudio.document.LottieDocument(root)
+        val xml = String(AlightMotionXmlExporter.export(document), Charsets.UTF_8)
+
+        // Local rectangle center (20,30), size (40,20), plus group offset (100,100).
+        assertTrue(xml.contains("""d="M 100.000000 120.000000"""))
+        assertTrue(xml.contains("""L 140.000000 120.000000"""))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "geometry")
+        assertEquals(1, imported.importedLayers)
+        assertTrue(imported.document.layers.single().shapes.any { it.kind == ir.sina.tgsstudio.document.ShapeKind.GROUP })
+    }
+
+
+    @Test
+    fun importsAndRetainsAllGradientColorStops() {
+        val xml = """
+            <scene title="Gradient stops" width="512" height="512" fps="60" totalTime="3000">
+              <shape id="gradient" label="Three stop gradient" s=".rect" fillType="color" startTime="0" endTime="3000">
+                <transform><location value="256,256,0"/></transform>
+                <property name="size" type="vec2" value="100,100"/>
+                <gradient type="linear" startColor="#FFFF0000" endColor="#FF0000FF"
+                  stops="0.000000:#FFFF0000;0.500000:#FF00FF00;1.000000:#FF0000FF" start="0,0" end="1,0"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+        val imported = AlightMotionXmlImporter.parse(xml, "gradient")
+        val layer = imported.document.layers.single()
+        val group = layer.raw.arr("shapes")!!.items.filterIsInstance<JsonObj>().single()
+        val gradient = group.arr("it")!!.items.filterIsInstance<JsonObj>().single { it.string("ty") == "gf" }
+        val gradientData = gradient.obj("g")!!
+        assertEquals(3, gradientData.int("p"))
+        val encoded = gradientData.obj("k")!!.arr("k")!!
+        assertEquals(18, encoded.items.size)
+        assertEquals(0.5, (encoded.items[4] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+        assertEquals(0.5, (encoded.items[14] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+        assertEquals(1.0, (encoded.items[15] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+    }
+
+
+
+    @Test
+    fun importsGradientFillWithoutTruncatingMoreThanNineStops() {
+        val stops = (0 until 12).joinToString(";") { index ->
+            val position = index / 11.0
+            val red = (index * 20).coerceAtMost(255)
+            "${"%.6f".format(java.util.Locale.ROOT, position)}:#FF${"%02X".format(red)}00FF"
+        }
+        val xml = """
+            <scene title="Many gradient stops" width="512" height="512" fps="30" totalTime="1000">
+              <shape id="gradient" label="12-stop fill" s=".rect" fillType="gradient">
+                <transform><location value="256,256,0"/></transform>
+                <gradient type="linear" startColor="#FF0000FF" endColor="#FFFF00FF" stops="$stops" start="0,0" end="1,0"/>
+                <property name="size" type="vec2" value="120,80"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "gradient stops")
+        val layer = imported.document.layers.single { it.name == "12-stop fill" }
+        val group = layer.raw.arr("shapes")!!.items.filterIsInstance<JsonObj>().single()
+        val gradient = group.arr("it")!!.items.filterIsInstance<JsonObj>().single { it.string("ty") == "gf" }
+        assertEquals(12, gradient.obj("g")!!.int("p"))
+    }
+
+    @Test
+    fun importsGradientStrokeAsEditableGradientStrokeStyle() {
+        val xml = """
+            <scene title="Gradient stroke" width="512" height="512" fps="30" totalTime="1000">
+              <shape id="stroke" label="Gradient stroke" s=".rect" fillType="none">
+                <transform><location value="256,256,0"/></transform>
+                <path-stroke direction="centered" join="round">
+                  <gradient type="linear" startColor="#FFFF0000" endColor="#FF0000FF"
+                    stops="0.000000:#FFFF0000;0.500000:#FF00FF00;1.000000:#FF0000FF"
+                    start="0,0" end="1,0"/>
+                  <size value="7"/>
+                </path-stroke>
+                <property name="size" type="vec2" value="120,80"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "gradient stroke")
+        val layer = imported.document.layers.single { it.name == "Gradient stroke" }
+        val group = layer.raw.arr("shapes")!!.items.filterIsInstance<JsonObj>().single()
+        val gradientStroke = group.arr("it")!!.items.filterIsInstance<JsonObj>().single { it.string("ty") == "gs" }
+        assertEquals(3, gradientStroke.obj("g")!!.int("p"))
+        assertEquals(7.0, gradientStroke.obj("w")!!.double("k")!!, 0.001)
+    }
+
+    @Test
+    fun importsRadialGradientFillAndStrokeWithoutConvertingThemToLinear() {
+        val xml = """
+            <scene title="Radial gradients" width="512" height="512" fps="30" totalTime="1000">
+              <shape id="radial-fill" label="Radial fill" s=".rect" fillType="color">
+                <transform><location value="256,256,0"/></transform>
+                <gradient type="radial" start="0,0" end="1,1"
+                  stops="0.000000:#FFFF0000;1.000000:#FF0000FF"/>
+                <property name="size" type="vec2" value="160,160"/>
+                <path-stroke direction="centered" end-size="6">
+                  <gradient type="radial" start="0,0" end="1,1"
+                    stops="0.000000:#FFFFFFFF;1.000000:#FF00FF00"/>
+                </path-stroke>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "radial")
+        val layer = imported.document.layers.single()
+        val group = layer.raw.arr("shapes")!!.items.filterIsInstance<JsonObj>().single()
+        val styles = group.arr("it")!!.items.filterIsInstance<JsonObj>()
+        val fill = styles.single { it.string("ty") == "gf" }
+        val stroke = styles.single { it.string("ty") == "gs" }
+
+        assertEquals("radial fill type must survive XML import", 2, fill.int("t"))
+        assertEquals("radial stroke type must survive XML import", 2, stroke.int("t"))
+
+        val scene = SceneBuilder(imported.document).build(0.0)
+        val rendered = scene.layers.single().items
+        assertTrue(rendered.any { it.paint.gradient?.radial == true })
     }
 
 }

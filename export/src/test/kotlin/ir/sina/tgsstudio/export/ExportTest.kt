@@ -9,7 +9,7 @@ import ir.sina.tgsstudio.parser.TgsCodec
 import kotlin.test.*
 
 class ExportTest {
-    private fun codes(d: LottieDocument, sev: Severity? = null) = Validator.validate(d).filter { sev == null || it.severity == sev }.map { it.code }
+    private fun codes(d: LottieDocument, sev: Severity? = null, asExported: Boolean = true) = Validator.validate(d, asExported = asExported).filter { sev == null || it.severity == sev }.map { it.code }
 
     @Test fun aFreshProjectIsValid() {
         val s = EditorSession(Creator.blankDocument("x")); s.addRect(256.0, 256.0, 200.0, 200.0); s.addStar(256.0, 256.0, 80.0)
@@ -28,10 +28,23 @@ class ExportTest {
         assertEquals(emptyList(), Validator.validate(decoded, asExported = false))
     }
 
-    @Test fun invalidTelegramCompositionCannotBeExportedAsTgs() {
-        val doc = Creator.blankDocument("not sticker sized", width = 800, height = 800)
-        val error = assertFailsWith<IllegalArgumentException> { Exporter.tgs(doc) }
-        assertTrue(error.message.orEmpty().contains("canvas_size"))
+    @Test fun oversizedAndLongSourceCompositionExportsThroughTelegramPrecompWrapper() {
+        val doc = Creator.blankDocument("large source", width = 800, height = 800)
+        doc.root.putInt("op", 240) // four seconds at 60 fps
+        val decoded = TgsCodec.read(Exporter.tgs(doc))
+
+        // Telegram-facing root must satisfy sticker limits.
+        assertEquals(512, decoded.width)
+        assertEquals(512, decoded.height)
+        assertEquals(180.0, decoded.outPoint - decoded.inPoint)
+        assertEquals(emptyList(), Validator.validate(decoded, asExported = false))
+
+        // The original composition is retained as a nested precomp, not destructively resized or clipped.
+        val source = assertNotNull(decoded.precomps.singleOrNull())
+        assertEquals(800, source.raw.int("w"))
+        assertEquals(800, source.raw.int("h"))
+        assertEquals(240.0, (source.raw.double("op") ?: 0.0) - (source.raw.double("ip") ?: 0.0))
+        assertEquals("tgs_export_source", decoded.layers.single().refId)
     }
 
     @Test
@@ -59,10 +72,10 @@ class ExportTest {
     @Test fun reportsTelegramLimits() {
         val d = Creator.blankDocument("x")
         d.root.putInt("w", 800); d.root.putInt("op", 400); d.root.putInt("fr", 24)
-        val c = codes(d, Severity.ERROR)
+        val c = codes(d, Severity.ERROR, asExported = false)
         assertTrue("canvas_size" in c && "duration" in c && "frame_rate" in c, c.toString())
         d.root.putInt("fr", 60); d.root.putInt("op", 180); d.root.putInt("w", 512)
-        assertEquals(emptyList(), codes(d))
+        assertEquals(emptyList(), codes(d, asExported = false))
     }
 
     @Test fun reportsOversizedFiles() {

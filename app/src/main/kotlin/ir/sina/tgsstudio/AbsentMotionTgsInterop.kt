@@ -1,0 +1,176 @@
+package ir.sina.tgsstudio
+
+import ir.sina.tgsstudio.parser.TgsCodec
+import ir.sina.tgsstudio.export.Severity
+import ir.sina.tgsstudio.export.Validator
+import ir.sina.tgsstudio.editor.TgsPrepare
+import ir.sina.tgsstudio.document.LayerType
+import ir.sina.tgsstudio.document.Layer
+import ir.sina.tgsstudio.document.ShapeItem
+import ir.sina.tgsstudio.document.json.*
+import ir.sina.tgsstudio.renderer.SceneBuilder
+import ir.sina.tgsstudio.renderer.SceneLayer
+
+/**
+ * Narrow, UI-free bridge between Telegram TGS/Lottie documents and AbsentMotion's
+ * project XML. The host app owns the editing experience; this adapter only converts
+ * document data in either direction.
+ */
+object AbsentMotionTgsInterop {
+    const val MAX_TGS_BYTES = 64 * 1024 * 1024
+    const val MAX_PROJECT_XML_BYTES = 32 * 1024 * 1024
+
+    data class ImportResult(
+        val projectXml: ByteArray,
+        val importedLayers: Int,
+        val skippedLayers: Int,
+        val skippedEffects: Int,
+        val skippedMedia: Int,
+        val unknownLayerTypes: Int,
+        /** Non-fatal fidelity losses; callers should surface these without rejecting the project. */
+        val warnings: List<String> = emptyList(),
+    )
+
+    data class ExportResult(
+        val tgsBytes: ByteArray,
+        val importedLayers: Int,
+        val skippedLayers: Int,
+        val skippedEffects: Int,
+        val skippedMedia: Int,
+        val fontWarnings: List<String>,
+    )
+
+    /**
+     * Convert a Telegram TGS (gzip Lottie JSON) into the XML project format
+     * understood by AbsentMotion's normal project importer.
+     */
+    fun toAbsentMotionProject(tgsBytes: ByteArray, fallbackName: String = "Telegram Sticker"): ImportResult {
+        require(tgsBytes.isNotEmpty() && tgsBytes.size <= MAX_TGS_BYTES) {
+            "TGS file must be between 1 byte and 64 MB."
+        }
+        val document = TgsCodec.read(tgsBytes)
+        if (document.name.isNullOrBlank()) document.name = fallbackName.ifBlank { "Telegram Sticker" }
+        // Image layers are not editable vector layers in the host XML format. Keep the
+        // remaining document importable and report the unsupported media instead of
+        // rejecting the entire sticker before conversion.
+        val unsupportedImages = document.layers.filter { it.type == LayerType.IMAGE }
+        val stats = document.stats()
+        val xml = AlightMotionXmlExporter.export(document)
+        require(xml.isNotEmpty() && xml.size <= MAX_PROJECT_XML_BYTES) {
+            "Converted project XML exceeds the 32 MB import limit."
+        }
+        // Do not hand the host app an apparently successful project if the XML bridge
+        // silently lost layers or converted all visible vector content into empty scenes.
+        val roundTrip = AlightMotionXmlImporter.parse(xml, document.name ?: fallbackName)
+        require(roundTrip.importedLayers > 0 || document.layers.isEmpty()) {
+            "TGS import produced no usable layers (source: ${document.layers.size}, skipped: ${roundTrip.skippedLayers})."
+        }
+        fun SceneLayer.hasDrawableContent(): Boolean {
+            if (opacity <= 1e-8) return false
+            val paintedGeometry = items.any { item ->
+                item.paint.opacity > 1e-8 && item.contours.any { it.segments.isNotEmpty() }
+            }
+            return paintedGeometry || imageData != null || imagePath != null || videoPath != null ||
+                text != null || children.any { it.hasDrawableContent() } ||
+                matte?.layer?.hasDrawableContent() == true
+        }
+        val sourceScene = SceneBuilder(document).build(document.inPoint)
+        val importedScene = SceneBuilder(roundTrip.document).build(roundTrip.document.inPoint)
+        val sourceDrawableLayers = sourceScene.layers.count { it.hasDrawableContent() }
+        val importedDrawableLayers = importedScene.layers.count { it.hasDrawableContent() }
+        val unsupportedMergeWarnings = linkedSetOf<String>()
+        fun scanShapes(items: List<ShapeItem>, owner: String) {
+            for (item in items) {
+                if (item.typeCode == "gr") {
+                    val activeModes = item.children.filter { it.typeCode == "mm" }
+                        .map { it.raw.int("mm") ?: 1 }.filter { it != 1 }
+                    if (activeModes.size > 1) {
+                        unsupportedMergeWarnings += "$owner contains multiple active Lottie merge-path operators; source paths were retained separately."
+                    }
+                }
+                if (item.typeCode == "mm") {
+                    val mode = item.raw.int("mm") ?: 1
+                    if (mode !in setOf(1, 5)) {
+                        unsupportedMergeWarnings += "$owner uses Lottie merge-path mode $mode; its source paths were retained separately because this XML bridge cannot reproduce that Boolean operation losslessly."
+                    }
+                }
+                scanShapes(item.children, owner)
+            }
+        }
+        fun scanLayers(layers: List<Layer>) {
+            for (layer in layers) scanShapes(layer.shapes, layer.name.ifBlank { "Unnamed layer" })
+        }
+        scanLayers(document.layers)
+        document.precomps.forEach { scanLayers(it.layers) }
+
+        val warnings = buildList {
+            addAll(unsupportedMergeWarnings)
+            if (roundTrip.importedLayers != document.layers.size || roundTrip.skippedLayers > 0) {
+                add("Some layers could not be represented in the editable project (source: ${document.layers.size}, imported: ${roundTrip.importedLayers}, skipped: ${roundTrip.skippedLayers}).")
+            }
+            if (sourceDrawableLayers > importedDrawableLayers) {
+                add("Some visible vector content may be missing (source drawable layers: $sourceDrawableLayers, converted: $importedDrawableLayers).")
+            }
+            if (unsupportedImages.isNotEmpty()) {
+                add("${unsupportedImages.size} image layer(s) were retained as placeholders because image layers are not editable vector content.")
+            }
+            if (stats.unknownLayerTypes > 0) {
+                add("${stats.unknownLayerTypes} unrecognized Lottie layer type(s) were preserved as placeholders where possible.")
+            }
+        }
+        return ImportResult(
+            projectXml = xml,
+            importedLayers = roundTrip.importedLayers,
+            skippedLayers = roundTrip.skippedLayers,
+            skippedEffects = roundTrip.skippedEffects,
+            skippedMedia = roundTrip.skippedMedia + unsupportedImages.size,
+            unknownLayerTypes = stats.unknownLayerTypes,
+            warnings = warnings,
+        )
+    }
+
+    /**
+     * Convert an AbsentMotion scene XML document into a Telegram-compatible TGS file.
+     * The same Alight Motion XML adapter used by TGS Studio performs the conversion;
+     * no TGS Studio editor UI is created or launched.
+     */
+    fun fromAbsentMotionProject(projectXml: ByteArray, fallbackName: String = "AbsentMotion"): ExportResult {
+        require(projectXml.isNotEmpty() && projectXml.size <= MAX_PROJECT_XML_BYTES) {
+            "Project XML must be between 1 byte and 32 MB."
+        }
+        val converted = AlightMotionXmlImporter.parse(projectXml, fallbackName)
+        require(converted.importedLayers > 0) { "No supported vector or animation layers were found to export." }
+        require(converted.skippedLayers == 0 && converted.skippedEffects == 0 && converted.skippedMedia == 0) {
+            "TGS export would omit unsupported content (layers: ${converted.skippedLayers}, effects: ${converted.skippedEffects}, media: ${converted.skippedMedia})."
+        }
+        val (prepared, _) = TgsPrepare.telegramExport(converted.document)
+        // Encode once, then validate the exact bytes that will be returned to the host app.
+        val tgs = TgsCodec.writeTgs(prepared)
+        val issues = Validator.validate(prepared, asExported = false, encodedSize = tgs.size)
+        val errors = issues.filter { it.severity == Severity.ERROR }
+        val reasons = errors.groupBy { it.code }.map { (code, grouped) ->
+            val details = grouped.map { it.detail }.filter { it.isNotBlank() }.distinct()
+            when (code) {
+                "prohibited" -> "Telegram does not support ${details.joinToString(", ")}"
+                "canvas_size" -> "Canvas must be 512×512 (found ${details.firstOrNull() ?: "unknown size"})"
+                "duration" -> "Animation must be no longer than 3 seconds (found ${details.firstOrNull() ?: "unknown duration"})"
+                "frame_rate" -> "Frame rate must be 60 fps (found ${details.firstOrNull() ?: "unknown frame rate"})"
+                "canvas_bounds" -> "Visible artwork extends outside the 512×512 canvas (${details.firstOrNull() ?: "unknown bounds"})"
+                "file_size" -> "Compressed TGS exceeds Telegram's 64 KB limit (${details.firstOrNull() ?: "unknown size"})"
+                else -> code.replace('_', ' ') + details.firstOrNull()?.let { ": $it" }.orEmpty()
+            }
+        }
+        require(errors.isEmpty()) {
+            "Telegram TGS export blocked: ${reasons.joinToString("; ")}."
+        }
+        require(tgs.isNotEmpty() && tgs.size <= MAX_TGS_BYTES) { "Generated TGS exceeds the 64 MB export limit." }
+        return ExportResult(
+            tgsBytes = tgs,
+            importedLayers = converted.importedLayers,
+            skippedLayers = converted.skippedLayers,
+            skippedEffects = converted.skippedEffects,
+            skippedMedia = converted.skippedMedia,
+            fontWarnings = converted.fontWarnings,
+        )
+    }
+}

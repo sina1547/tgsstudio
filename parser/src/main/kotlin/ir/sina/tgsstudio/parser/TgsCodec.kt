@@ -10,6 +10,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStreamWriter
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipException
@@ -41,10 +42,29 @@ object TgsCodec {
 
     fun toJson(doc: LottieDocument): String = JsonWriter.write(doc.root)
 
+    /** Compresses JSON as it is serialized, avoiding simultaneous full-size String and byte-array copies. */
     fun writeTgs(doc: LottieDocument): ByteArray {
-        val json = toJson(doc).toByteArray(Charsets.UTF_8)
-        val out = ByteArrayOutputStream(json.size / 3 + 64)
-        object : GZIPOutputStream(out) { init { def.setLevel(9) } }.use { it.write(json) }
+        val out = ByteArrayOutputStream(8 * 1024)
+        object : GZIPOutputStream(out) {
+            private var jsonBytes = 0L
+            init { def.setLevel(9) }
+
+            override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                jsonBytes += length
+                require(jsonBytes <= MAX_JSON_BYTES) { "Lottie document exceeds the TGS JSON limit" }
+                super.write(bytes, offset, length)
+            }
+
+            override fun write(value: Int) {
+                jsonBytes++
+                require(jsonBytes <= MAX_JSON_BYTES) { "Lottie document exceeds the TGS JSON limit" }
+                super.write(value)
+            }
+        }.use { gzip ->
+            val writer = OutputStreamWriter(gzip, Charsets.UTF_8)
+            JsonWriter.write(doc.root, writer)
+            writer.flush()
+        }
         return out.toByteArray()
     }
 

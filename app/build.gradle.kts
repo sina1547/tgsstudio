@@ -1,7 +1,8 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    // Keep the standalone AGP 8.x build working; AGP 9 uses built-in Kotlin.
+    id("org.jetbrains.kotlin.android") apply false
 }
 
 val signingStoreFile = System.getenv("SIGNING_STORE_FILE")
@@ -24,8 +25,8 @@ android {
         minSdk = 24
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 187
-        versionName = "0.43.6"
+        versionCode = 188
+        versionName = "0.43.7"
     }
 
     signingConfigs {
@@ -52,10 +53,18 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+}
+
+// The parent TGS Motion build uses AGP 9 built-in Kotlin. The standalone
+// TGS Studio build still uses AGP 8.7, where the Kotlin Android plugin is required.
+if (com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.substringBefore('.').toInt() < 9) {
+    pluginManager.apply("org.jetbrains.kotlin.android")
+    tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+        compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 

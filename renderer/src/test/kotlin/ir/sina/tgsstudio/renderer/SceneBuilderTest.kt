@@ -160,6 +160,15 @@ class SceneBuilderTest {
         assertTrue("rounded corners modifier" !in scene.unsupported)
     }
 
+    @Test fun excludeMergePathsWithStrokeUseLottieFallback() {
+        val source = """[{"ind":1,"ty":4,"nm":"L","ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]}},"ip":0,"op":60,"st":0,"shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]}},{"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[60,60]}},{"ty":"mm","mm":5},{"ty":"st","c":{"a":0,"k":[1,0,0,1]},"w":{"a":0,"k":2}},{"ty":"tr","p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}]}]}]"""
+        val scene = SceneBuilder(doc(source)).build(0.0)
+        assertTrue(
+            "exclude merge paths with stroke" in scene.unsupported,
+            "exclude merge path strokes require the exact Lottie boolean boundary"
+        )
+    }
+
     @Test fun mergePathsModeOneKeepsAllPathsInOnePaintOperation() {
         val merge = """{"ty":"mm","mm":1}"""
         val scene = SceneBuilder(doc("[${shapeLayer(1, "L", ks(), group(rect, rect, merge, fill, tr))}]")).build(0.0)
@@ -169,10 +178,13 @@ class SceneBuilderTest {
         assertEquals(2, scene.layers.single().items.single().contours.size)
     }
 
-    @Test fun intersectMergePathsAreReportedForLottieFallback() {
+    @Test fun excludeMergePathsUseEvenOddFillWithoutFallback() {
         val source = """[{"ind":1,"ty":4,"nm":"L","ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]}},"ip":0,"op":60,"st":0,"shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]}},{"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]}},{"ty":"mm","mm":5},{"ty":"fl","c":{"a":0,"k":[1,0,0,1]}},{"ty":"tr","p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}]}]}]"""
         val scene = SceneBuilder(doc(source)).build(0.0)
-        assertTrue("merge paths mode 5" in scene.unsupported)
+        assertTrue(scene.unsupported.isEmpty())
+        val paint = scene.layers.single().items.single()
+        assertTrue(paint.evenOdd)
+        assertEquals(2, paint.contours.size)
     }
 
     @Test fun booleanMergePathsModesRemainUnsupported() {

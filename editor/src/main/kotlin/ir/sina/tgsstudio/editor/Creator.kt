@@ -34,6 +34,37 @@ object Creator {
         "s" to staticProp(-100.0, 0.0), "e" to staticProp(100.0, 0.0),
     )
 
+    /** Creates an editable Lottie gradient fill with any supported number of color stops. */
+    fun gradientFill(stops: List<Pair<Double, Rgba>>): JsonObj {
+        val safe = stops.sortedBy { it.first }.take(32).let {
+            if (it.size >= 2) it else listOf(
+                0.0 to Rgba(0.12, 0.48, 1.0, 1.0),
+                1.0 to Rgba(0.55, 0.25, 0.95, 1.0),
+            )
+        }
+        val rgbStops = safe.flatMap { (position, color) ->
+            listOf(position, color.r, color.g, color.b)
+        }
+        val alphaStops = safe.flatMap { (position, color) -> listOf(position, color.a) }
+        val values = (rgbStops + alphaStops).toDoubleArray()
+        return obj(
+            "ty" to str("gf"), "nm" to str("Gradient Fill"),
+            "o" to staticProp(100.0), "r" to int(1), "bm" to int(0), "t" to int(1),
+            "g" to obj("p" to int(safe.size), "k" to staticProp(*values)),
+            "s" to staticProp(-100.0, 0.0), "e" to staticProp(100.0, 0.0),
+        )
+    }
+
+    /** Creates an editable Lottie gradient stroke while retaining every supported color/alpha stop. */
+    fun gradientStroke(stops: List<Pair<Double, Rgba>>, width: Double): JsonObj =
+        gradientFill(stops).also { style ->
+            style.putString("ty", "gs")
+            style.putString("nm", "Gradient Stroke")
+            style["w"] = staticProp(width.coerceAtLeast(0.1))
+            style["lc"] = int(2)
+            style["lj"] = int(2)
+        }
+
     fun stroke(c: Rgba, width: Double): JsonObj = obj(
         "ty" to str("st"), "c" to staticProp(c.r, c.g, c.b, c.a), "o" to staticProp(100.0), "w" to staticProp(width),
         "lc" to int(2), "lj" to int(2), "al" to int(0), "ml" to int(4), "nm" to str("Stroke 1"),

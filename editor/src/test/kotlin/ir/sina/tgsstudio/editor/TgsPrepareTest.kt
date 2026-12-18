@@ -2,8 +2,13 @@ package ir.sina.tgsstudio.editor
 
 import ir.sina.tgsstudio.document.LayerRef
 import ir.sina.tgsstudio.document.ShapeRef
+import ir.sina.tgsstudio.document.json.JsonArr
+import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonNum
+import ir.sina.tgsstudio.document.json.JsonValue
 import ir.sina.tgsstudio.document.json.deepCopy
 import ir.sina.tgsstudio.renderer.SceneBuilder
+import ir.sina.tgsstudio.renderer.SceneBoundsScanner
 import kotlin.test.*
 
 class TgsPrepareTest {
@@ -40,5 +45,254 @@ class TgsPrepareTest {
         assertEquals(1, TgsPrepare.repaired(bad).second.keyframeListsRepaired)
         val s = EditorSession(Creator.blankDocument("t")); s.addRect(256.0, 256.0, 50.0, 50.0)
         assertFalse(TgsPrepare.repaired(s.doc).second.any)
+    }
+
+    @Test fun telegramExportWrapsOversizedAndLongRootScenesInACompliantPrecomp() {
+        val doc = Creator.blankDocument("oversized source")
+        EditorSession(doc).addRect(540.0, 540.0, 120.0, 120.0)
+        doc.root.putDouble("w", 1080.0)
+        doc.root.putDouble("h", 1080.0)
+        doc.root.putDouble("ip", 60.0)
+        doc.root.putDouble("op", 243.0)
+        val originalLayerCount = doc.layers.size
+
+        val (clean, _) = TgsPrepare.telegramExport(doc)
+        val rootLayer = clean.layers.single()
+        val source = clean.precomps.single()
+
+        assertEquals(512, clean.width)
+        assertEquals(512, clean.height)
+        assertEquals(60.0, clean.inPoint, 0.000001)
+        assertEquals(240.0, clean.outPoint, 0.000001)
+        assertEquals(3.0, clean.durationSeconds, 0.000001)
+        assertEquals(60.0, rootLayer.inPoint, 0.000001)
+        assertEquals(240.0, rootLayer.outPoint, 0.000001)
+        assertEquals(0.0, rootLayer.startTime, 0.000001)
+        assertEquals(ir.sina.tgsstudio.document.LayerType.PRECOMP, rootLayer.type)
+        assertEquals("tgs_export_source", rootLayer.refId)
+        assertEquals(1080, source.raw.int("w"))
+        assertEquals(1080, source.raw.int("h"))
+        assertEquals(60.0, source.raw.double("ip")!!, 0.000001)
+        assertEquals(243.0, source.raw.double("op")!!, 0.000001)
+        assertEquals(originalLayerCount, source.layers.size)
+        assertEquals(1080.0, doc.width.toDouble(), 0.000001, "export must not mutate the editable source project")
+        assertEquals(3.05, doc.durationSeconds, 0.000001)
+    }
+
+    @Test fun telegramExportWrapsTheUploaded1080By1080OverThreeSecondSample() {
+        val doc = Creator.blankDocument("uploaded output.tgs")
+        EditorSession(doc).addRect(540.0, 540.0, 120.0, 120.0)
+        doc.root.putDouble("w", 1080.0)
+        doc.root.putDouble("h", 1080.0)
+        doc.root.putDouble("op", 182.0)
+
+        val (clean, _) = TgsPrepare.telegramExport(doc)
+        val wrapper = clean.layers.single()
+        val source = clean.precomps.single()
+
+        assertEquals(512, clean.width)
+        assertEquals(512, clean.height)
+        assertEquals(0.0, clean.inPoint, 0.000001)
+        assertEquals(180.0, clean.outPoint, 0.000001)
+        assertEquals(3.0, clean.durationSeconds, 0.000001)
+        assertEquals(ir.sina.tgsstudio.document.LayerType.PRECOMP, wrapper.type)
+        assertEquals(182.0, source.raw.double("op")!!, 0.000001)
+        assertEquals(1080, source.raw.int("w"))
+        assertEquals(1080, source.raw.int("h"))
+        assertEquals(3.033333, doc.durationSeconds, 0.00001)
+    }
+
+    @Test fun telegramExportKeepsArtworkThatAlreadyTouchesTheCanvasInsideItsOriginalCoordinates() {
+        val doc = Creator.blankDocument("edge-safe source")
+        EditorSession(doc).addRect(50.0, 50.0, 100.0, 100.0)
+        val before = SceneBoundsScanner.scan(doc)
+        assertNotNull(before)
+        assertTrue(before!!.inside(512.0, 512.0))
+        assertEquals(0.0, before.left, 0.000001)
+        assertEquals(0.0, before.top, 0.000001)
+
+        val (clean, _) = TgsPrepare.telegramExport(doc)
+        val after = SceneBoundsScanner.scan(clean)
+
+        assertTrue(clean.precomps.isEmpty(), "Already-valid 512×512 artwork must not be wrapped or translated")
+        assertEquals(ir.sina.tgsstudio.document.LayerType.SHAPE, clean.layers.single().type)
+        assertNotNull(after)
+        assertEquals(before.left, after!!.left, 0.000001)
+        assertEquals(before.top, after.top, 0.000001)
+        assertEquals(before.right, after.right, 0.000001)
+        assertEquals(before.bottom, after.bottom, 0.000001)
+    }
+
+    @Test fun telegramExportClipsLayerRangesToEachParentCompositionAndKeepsBoundaryKeyframes() {
+        val doc = Creator.blankDocument("nested timing")
+        doc.root.putDouble("ip", 10.0)
+        doc.root.putDouble("op", 100.0)
+
+        fun layer(index: Int, from: Double, to: Double) = JsonObj().also {
+            it.putInt("ind", index)
+            it.putInt("ty", 3)
+            it.putString("nm", "Layer $index")
+            it.putDouble("ip", from)
+            it.putDouble("op", to)
+        }
+
+        val rootLayer = layer(1, -20.0, 140.0)
+        val opacity = JsonObj().also {
+            it.putInt("a", 1)
+            it["k"] = JsonArr(mutableListOf<JsonValue>(
+                JsonObj().also { frame ->
+                    frame.putDouble("t", 0.0)
+                    frame["s"] = JsonArr(mutableListOf<JsonValue>(JsonNum(0.0)))
+                    frame["i"] = JsonObj().also { curve ->
+                        curve["x"] = JsonArr(mutableListOf<JsonValue>(JsonNum(0.833)))
+                        curve["y"] = JsonArr(mutableListOf<JsonValue>(JsonNum(0.833)))
+                    }
+                    frame["o"] = JsonObj().also { curve ->
+                        curve["x"] = JsonArr(mutableListOf<JsonValue>(JsonNum(0.167)))
+                        curve["y"] = JsonArr(mutableListOf<JsonValue>(JsonNum(0.167)))
+                    }
+                },
+                JsonObj().also { frame ->
+                    frame.putDouble("t", 100.0)
+                    frame["s"] = JsonArr(mutableListOf<JsonValue>(JsonNum(100.0)))
+                },
+            ))
+        }
+        rootLayer["ks"] = JsonObj().also { it["o"] = opacity }
+        val beforeKeyframes = opacity["k"]!!.deepCopy()
+        doc.root["layers"] = JsonArr(mutableListOf<JsonValue>(
+            rootLayer,
+            layer(2, -40.0, 0.0),
+            layer(3, 120.0, 150.0),
+        ))
+
+        val asset = JsonObj().also {
+            it.putString("id", "nested")
+            it.putDouble("ip", 20.0)
+            it.putDouble("op", 80.0)
+            it["layers"] = JsonArr(mutableListOf<JsonValue>(
+                layer(1, -10.0, 120.0),
+                layer(2, -30.0, 0.0),
+                layer(3, 90.0, 110.0),
+            ))
+        }
+        doc.root["assets"] = JsonArr(mutableListOf<JsonValue>(asset))
+
+        val (clean, _) = TgsPrepare.telegramExport(doc)
+        val rootLayers = clean.root.arr("layers")!!.items.map { it as JsonObj }
+        val nestedLayers = clean.precomps.single().raw.arr("layers")!!.items.map { it as JsonObj }
+
+        assertEquals(10.0, rootLayers[0].double("ip"))
+        assertEquals(100.0, rootLayers[0].double("op"))
+        assertEquals(10.0, rootLayers[1].double("ip"))
+        assertEquals(10.0, rootLayers[1].double("op"))
+        assertEquals(100.0, rootLayers[2].double("ip"))
+        assertEquals(100.0, rootLayers[2].double("op"))
+
+        assertEquals(20.0, nestedLayers[0].double("ip"))
+        assertEquals(80.0, nestedLayers[0].double("op"))
+        assertEquals(20.0, nestedLayers[1].double("ip"))
+        assertEquals(20.0, nestedLayers[1].double("op"))
+        assertEquals(80.0, nestedLayers[2].double("ip"))
+        assertEquals(80.0, nestedLayers[2].double("op"))
+
+        val retainedOpacity = rootLayers[0].obj("ks")!!.obj("o")!!
+        assertEquals(beforeKeyframes, retainedOpacity["k"], "Clipping must not discard the keyframe at the cut boundary")
+        assertEquals(listOf(0.0, 100.0), PropWrite.keyframesOf(retainedOpacity)!!.map { it.double("t") })
+        val originalLayer = doc.root.arr("layers")!!.items.first() as JsonObj
+        assertEquals(-20.0, originalLayer.double("ip"))
+        assertEquals(140.0, originalLayer.double("op"))
+    }
+
+    @Test fun telegramExportFitsAnimatedGeometryAndStrokeExtentsInsideTheCanvas() {
+        val doc = Creator.blankDocument("animated off-canvas source")
+        EditorSession(doc).addRect(256.0, 256.0, 100.0, 100.0)
+        val layer = doc.layers.single()
+        layer.raw.obj("ks")!!["p"] = JsonObj(linkedMapOf(
+            "a" to JsonNum(1),
+            "k" to JsonArr(mutableListOf<JsonValue>(
+                JsonObj(linkedMapOf(
+                    "t" to JsonNum(0),
+                    "s" to JsonArr(mutableListOf<JsonValue>(JsonNum(256), JsonNum(256), JsonNum(0))),
+                    "e" to JsonArr(mutableListOf<JsonValue>(JsonNum(560), JsonNum(256), JsonNum(0))),
+                )),
+                JsonObj(linkedMapOf(
+                    "t" to JsonNum(179),
+                    "s" to JsonArr(mutableListOf<JsonValue>(JsonNum(560), JsonNum(256), JsonNum(0))),
+                )),
+            )),
+        ))
+        val original = doc.root.deepCopy()
+
+        val (clean, _) = TgsPrepare.telegramExport(doc)
+        val wrapper = clean.layers.single()
+        assertEquals(ir.sina.tgsstudio.document.LayerType.PRECOMP, wrapper.type)
+        assertEquals("tgs_export_source", wrapper.refId)
+        val bounds = SceneBoundsScanner.scan(clean)
+        assertNotNull(bounds, "The normalized source must still contain drawable geometry")
+        assertTrue(
+            bounds!!.inside(512.0, 512.0, 7.9),
+            "The whole animated geometry and stroke envelope must fit inside Telegram's 512×512 canvas",
+        )
+        assertEquals(original, doc.root, "Export must not mutate the open source project")
+    }
+
+    @Test fun telegramExportPreservesVisualPrecisionWhileCompactingMetadata() {
+        val doc = Creator.blankDocument("precision")
+        doc.root.putDouble("precisionProbe", 1.234567)
+        doc.root.putDouble("fr", 60.123456)
+        val visualValues = JsonObj()
+        visualValues["p"] = JsonObj().also { it["k"] = JsonArr(mutableListOf<JsonValue>(JsonNum(123.456789))) }
+        visualValues["c"] = JsonObj().also { it["k"] = JsonArr(mutableListOf<JsonValue>(JsonNum(0.123456))) }
+        visualValues["g"] = JsonObj().also { it["k"] = JsonArr(mutableListOf<JsonValue>(JsonNum(0.654321))) }
+        visualValues["o"] = JsonObj().also { it["k"] = JsonNum(98.765432) }
+        doc.root["visualValues"] = visualValues
+        val (clean, _) = TgsPrepare.telegramExport(doc)
+        val visual = clean.root.obj("visualValues")!!
+
+        assertEquals(1.235, clean.root.double("precisionProbe")!!, 0.000001)
+        assertEquals(1.234567, doc.root.double("precisionProbe")!!, 0.000001)
+        assertEquals(60.123456, clean.root.double("fr")!!, 0.000001, "Frame rate must remain exact")
+        assertEquals(123.456789, (visual.obj("p")!!.arr("k")!!.items.single() as JsonNum).value.toDouble(), 0.000001)
+        assertEquals(0.123456, (visual.obj("c")!!.arr("k")!!.items.single() as JsonNum).value.toDouble(), 0.000001)
+        assertEquals(0.654321, (visual.obj("g")!!.arr("k")!!.items.single() as JsonNum).value.toDouble(), 0.000001)
+        assertEquals(98.765432, visual.obj("o")!!.double("k")!!, 0.000001)
+    }
+
+    @Test fun telegramExportDropsPrivateXmlSnapshotsWithoutMutatingTheProject() {
+        val doc = Creator.blankDocument("metadata")
+        EditorSession(doc).addRect(256.0, 256.0, 80.0, 80.0)
+        val layer = doc.root.arr("layers")!!.items.first() as JsonObj
+        layer.putString("_amXml", "<shape>".repeat(1000))
+        layer.putString("_amSnapshot", "{\"cached\":true}")
+        doc.root.putString("_amXmlRootAttrs", "cached root metadata")
+        val original = doc.root.deepCopy()
+
+        val (clean, _) = TgsPrepare.telegramExport(doc)
+        val cleanLayer = clean.root.arr("layers")!!.items.first() as JsonObj
+
+        assertEquals(original, doc.root, "TGS preparation must not mutate the editable project")
+        assertNull(cleanLayer["_amXml"])
+        assertNull(cleanLayer["_amSnapshot"])
+        assertNull(clean.root["_amXmlRootAttrs"])
+    }
+
+    @Test fun telegramExportRemovesRedundantLinearPathMorphSamples() {
+        val path = """{"ty":"sh","nm":"Path","ks":{"a":1,"k":[
+            {"t":0,"s":[{"c":false,"v":[[0,0],[10,0]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}]},
+            {"t":30,"s":[{"c":false,"v":[[5,0],[15,0]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}]},
+            {"t":60,"s":[{"c":false,"v":[[10,0],[20,0]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}]}
+        ]}}"""
+        val doc = docOf("[${layerJson(1, "L", ks(), groupJson(path, fillJson, trJson))}]")
+        val (clean, _) = TgsPrepare.telegramExport(doc)
+
+        fun findPath(value: JsonValue): JsonObj? = when (value) {
+            is JsonObj -> if (value.string("ty") == "sh") value else value.fields.values.firstNotNullOfOrNull(::findPath)
+            is JsonArr -> value.items.firstNotNullOfOrNull(::findPath)
+            else -> null
+        }
+        val property = findPath(clean.root)?.obj("ks") ?: error("Path shape missing")
+        assertEquals(2, PropWrite.keyframesOf(property)?.size)
+        assertEquals(3, findPath(doc.root)?.obj("ks")?.let { PropWrite.keyframesOf(it)?.size }, "the open project must keep every original keyframe")
     }
 }

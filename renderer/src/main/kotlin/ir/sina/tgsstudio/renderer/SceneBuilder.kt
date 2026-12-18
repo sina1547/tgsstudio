@@ -267,6 +267,7 @@ class SceneBuilder(private val doc: LottieDocument) {
         val groupOpacity = parentOpacity * (tr?.let { PropEval.number(it.raw.obj("o"), frame, 100.0) / 100.0 } ?: 1.0)
 
         var paths: List<Contour> = emptyList()
+        var excludeIntersections = false
         val topToBottom = ArrayList<List<PaintItem>>()
 
         for ((idx, item) in items.withIndex()) {
@@ -322,7 +323,11 @@ class SceneBuilder(private val doc: LottieDocument) {
                 ShapeKind.FILL, ShapeKind.GRADIENT_FILL -> {
                     val paint = paintOf(raw, item.kind == ShapeKind.GRADIENT_FILL, frame, groupOpacity)
                     if (paint != null && paths.isNotEmpty()) {
-                        topToBottom += listOf(PaintItem(paths, m, paint, null, (raw.int("r") ?: 1) == 2, prefix + idx))
+                        topToBottom += listOf(PaintItem(
+                            paths, m, paint, null,
+                            (raw.int("r") ?: 1) == 2 || excludeIntersections,
+                            prefix + idx,
+                        ))
                     }
                 }
                 ShapeKind.STROKE, ShapeKind.GRADIENT_STROKE -> {
@@ -337,12 +342,21 @@ class SceneBuilder(private val doc: LottieDocument) {
                 }
                 ShapeKind.REPEATER -> unsupported += "repeater"
                 ShapeKind.MERGE -> {
-                    // Lottie Merge (mm=1) concatenates the preceding paths into one paint
-                    // operation. SceneDrawer already submits those contours as one Compose Path,
-                    // so this mode is natively representable. Boolean modes still require a
-                    // geometric Path.op implementation and must stay on the Lottie renderer.
+                    // Merge mode 5 is equivalent to even-odd fill for fill-only groups.
+                    // A stroke needs the actual boolean boundary, so retain Lottie's renderer.
                     val mode = raw.int("mm") ?: 1
-                    if (mode != 1) unsupported += "merge paths mode $mode"
+                    when (mode) {
+                        1 -> Unit
+                        5 -> {
+                            excludeIntersections = true
+                            if (items.drop(idx + 1).any {
+                                    it.kind == ShapeKind.STROKE || it.kind == ShapeKind.GRADIENT_STROKE
+                                }) {
+                                unsupported += "exclude merge paths with stroke"
+                            }
+                        }
+                        else -> unsupported += "merge paths mode $mode"
+                    }
                 }
                 ShapeKind.UNKNOWN -> unsupported += "shape type \"${item.typeCode}\""
             }
