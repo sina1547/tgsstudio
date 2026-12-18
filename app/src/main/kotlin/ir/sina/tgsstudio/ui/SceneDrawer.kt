@@ -69,7 +69,17 @@ fun List<Contour>.toPath(evenOdd: Boolean = false): Path = Path().also { p ->
     }
 }
 
-private val BIG = Rect(-20000f, -20000f, 20000f, 20000f)
+/** Bound offscreen compositing to the active clip; giant fixed layers can exceed GPU texture limits. */
+internal fun offscreenLayerBounds(left: Int, top: Int, right: Int, bottom: Int): Rect? =
+    if (right <= left || bottom <= top) null
+    else Rect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
+
+private fun androidx.compose.ui.graphics.Canvas.currentLayerBounds(): Rect {
+    val clip = android.graphics.Rect()
+    return if (nativeCanvas.getClipBounds(clip)) {
+        offscreenLayerBounds(clip.left, clip.top, clip.right, clip.bottom) ?: Rect(0f, 0f, 1f, 1f)
+    } else Rect(0f, 0f, 1f, 1f)
+}
 
 /** Draws a [Scene] in document coordinates. Alpha, masks and alpha mattes use offscreen layers only where needed. */
 fun DrawScope.drawScene(scene: Scene, contentResolver: ContentResolver? = null) {
@@ -80,14 +90,14 @@ private fun DrawScope.drawSceneLayer(l: SceneLayer, contentResolver: ContentReso
     val needsLayer = l.opacity < 0.999 || l.matte != null || l.blendMode != 0
     if (!needsLayer) { drawLayerBody(l, contentResolver); return }
     drawIntoCanvas { canvas ->
-        canvas.saveLayer(BIG, Paint().apply {
+        canvas.saveLayer(canvas.currentLayerBounds(), Paint().apply {
             alpha = l.opacity.toFloat().coerceIn(0f, 1f)
             blendMode = l.blendMode.toComposeBlendMode()
         })
         drawLayerBody(l, contentResolver)
         l.matte?.let { m ->
             if (!m.luma) {
-                canvas.saveLayer(BIG, Paint().apply {
+                canvas.saveLayer(canvas.currentLayerBounds(), Paint().apply {
                     blendMode = if (m.inverted) BlendMode.DstOut else BlendMode.DstIn
                 })
                 drawSceneLayer(m.layer, contentResolver)
@@ -98,15 +108,15 @@ private fun DrawScope.drawSceneLayer(l: SceneLayer, contentResolver: ContentReso
                 // alpha in a second pass. This preserves transparent/partially-transparent
                 // matte pixels and source-layer opacity instead of accidentally treating every
                 // non-transparent matte pixel as fully opaque.
-                canvas.saveLayer(BIG, Paint().apply {
+                canvas.saveLayer(canvas.currentLayerBounds(), Paint().apply {
                     blendMode = if (m.inverted) BlendMode.DstOut else BlendMode.DstIn
                 })
-                canvas.saveLayer(BIG, Paint().apply {
+                canvas.saveLayer(canvas.currentLayerBounds(), Paint().apply {
                     colorFilter = ColorFilter.colorMatrix(ColorMatrix(MatteLuma.colorMatrix()))
                 })
                 drawSceneLayer(m.layer.withOpacity(1.0), contentResolver)
                 canvas.restore()
-                canvas.saveLayer(BIG, Paint().apply { blendMode = BlendMode.DstIn })
+                canvas.saveLayer(canvas.currentLayerBounds(), Paint().apply { blendMode = BlendMode.DstIn })
                 drawSceneLayer(m.layer, contentResolver)
                 canvas.restore()
                 canvas.restore()
