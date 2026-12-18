@@ -38,7 +38,6 @@ class ValidatorRulesTest {
             "repeaters" to layer("", shapes = """{"ty":"gr","it":[{"ty":"rp","c":{"a":0,"k":3}},{"ty":"tr"}]}"""),
             "star shapes" to layer("", shapes = """{"ty":"gr","it":[{"ty":"sr","sy":1},{"ty":"tr"}]}"""),
             "merge paths" to layer("", shapes = """{"ty":"gr","it":[{"ty":"sh","ks":{"a":0,"k":{"c":true,"v":[[0,0],[10,0],[10,10]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}},{"ty":"mm","mm":5},{"ty":"fl","c":{"a":0,"k":[1,0,0,1]}},{"ty":"tr"}]}"""),
-            "gradient strokes" to layer("", shapes = """{"ty":"gr","it":[{"ty":"sh","ks":{"a":0,"k":{"c":false,"v":[[0,0],[10,0]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}}},{"ty":"gs","g":{"p":2,"k":{"a":0,"k":[0,1,0,0,1,0,0,1]}},"s":{"a":0,"k":[0,0]},"e":{"a":0,"k":[10,0]},"w":{"a":0,"k":4}},{"ty":"tr"}]}"""),
         )
         for ((name, l) in cases) assertTrue(name in prohibited(doc("[$l]")), "$name not reported; got ${prohibited(doc("[$l]"))}")
     }
@@ -48,6 +47,16 @@ class ValidatorRulesTest {
         val withTrackMatte = layer(""","tt":1""", shapes = shapes)
         val issues = Validator.validate(doc("[$withTrackMatte]"), asExported = false)
         assertFalse(issues.any { it.code == "prohibited" || (it.code == "unsupported" && it.detail == "track mattes") }, issues.toString())
+    }
+
+    @Test fun gradientStrokesArePreservedForTelegramRenderer() {
+        val shapes = """{"ty":"gr","it":[
+            {"ty":"sh","ks":{"a":0,"k":{"c":false,"v":[[0,0],[10,0]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}}},
+            {"ty":"gs","g":{"p":2,"k":{"a":0,"k":[0,1,0,0,1,0,0,1]}},"s":{"a":0,"k":[0,0]},"e":{"a":0,"k":[10,0]},"w":{"a":0,"k":4}},
+            {"ty":"tr"}
+        ]}"""
+        val issues = Validator.validate(doc("[${layer("", shapes = shapes)}]"), asExported = false)
+        assertFalse(issues.any { it.code == "prohibited" }, issues.toString())
     }
 
     @Test fun animatedGeometryOutsideTheStickerCanvasIsReported() {
