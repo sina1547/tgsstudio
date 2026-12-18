@@ -2,6 +2,7 @@ package ir.sina.tgsstudio
 
 import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.document.json.*
+import ir.sina.tgsstudio.renderer.Transforms
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -114,7 +115,8 @@ internal object AlightMotionXmlExporter {
                     // Re-anchor the embedded scene at the clipped visible in-point. Transform,
                     // path and style tracks are sampled there so a layer that began before the
                     // root composition still has the correct pose at the first visible frame.
-                    "<embedScene " + common + " lottieSt=\"" + fmt(ip) + "\" fillType=\"intrinsic\">" + transform +
+                    "<embedScene " + common + " lottieSt=\"" + fmt(ip) + "\" fillType=\"intrinsic\">" +
+                        complexShapeSceneTransformXml(layer.obj("ks"), ip, op) +
                         shapeSceneXml(shapes, fps, ip, op, sceneWidth, sceneHeight, duration) + "</embedScene>"
                 } else {
                     val gradient = shapes.any { hasKind(it, "gf") }
@@ -148,7 +150,7 @@ internal object AlightMotionXmlExporter {
                     val sourceStartFrame = (ip.coerceAtLeast(0.0) - (layer.double("st") ?: 0.0)) /
                         (layer.double("sr")?.takeIf { it != 0.0 } ?: 1.0)
                     val sourceTimeScale = layer.double("sr")?.takeIf { it != 0.0 } ?: 1.0
-                    "<embedScene " + common + " fillType=\"intrinsic\">" + transform +
+                    "<embedScene " + common + " lottieTransform=\"true\" fillType=\"intrinsic\">" + transform +
                         sceneAssetXml(asset, fps, assets, sourceStartFrame, sourceTimeScale) + "</embedScene>"
                 }
             }
@@ -180,7 +182,14 @@ internal object AlightMotionXmlExporter {
                 style.string("ty") in setOf("gf", "gs") &&
                     (style.obj("s")?.int("a") == 1 || style.obj("e")?.int("a") == 1)
             }
-            if (directStyles > 1 || children.any { it.string("ty") in setOf("gf", "gs", "tm") } ||
+            // The compact single-style shape path only supports static paint attributes.
+            // Route animated solid colors and stroke widths through the nested style-layer
+            // representation, which serializes their full keyframe windows.
+            val animatedSolidPaint = children.any { style ->
+                style.string("ty") in setOf("fl", "st") &&
+                    (style.obj("c")?.int("a") == 1 || style.obj("w")?.int("a") == 1)
+            }
+            if (directStyles > 1 || animatedSolidPaint || children.any { it.string("ty") in setOf("gf", "gs", "tm") } ||
                 children.any { it.string("ty") == "mm" && (it.int("mm") ?: 1) != 1 } ||
                 children.any { it.string("ty") == "gr" } || animatedGradientPoints ||
                 children.any { it.string("ty") in setOf("fl", "gf", "st", "gs") && hasNonDefaultStyleOpacity(it) } ||
@@ -555,6 +564,25 @@ internal object AlightMotionXmlExporter {
         else -> null
     }
 
+    /**
+     * Complex shape scenes are re-anchored around the composition centre by the XML bridge.
+     * Compensate the source layer anchor in its location so the composed matrix remains equal
+     * to the original Lottie layer matrix. Animated transform components retain the legacy
+     * centre-anchor path until their combined motion can be represented without approximation.
+     */
+    private fun complexShapeSceneTransformXml(ks: JsonObj?, ip: Double, op: Double): String {
+        if (ks == null) return transformXml(null, ip, op)
+        val staticComponents = listOf("a", "s", "r", "sk", "sa").all { key ->
+            ks.obj(key)?.int("a") != 1
+        }
+        val anchor = (ks.obj("a")?.get("k") as? JsonArr)?.toDoubles().orEmpty()
+        if (!staticComponents || anchor.size < 2) return transformXml(ks, ip, op)
+        val matrix = Transforms.of(ks, ip)
+        val offset = -matrix.mapVectorX(anchor[0], anchor[1]) to
+            -matrix.mapVectorY(anchor[0], anchor[1])
+        return transformXml(ks, ip, op, offset)
+    }
+
     private fun transformXml(
         ks: JsonObj?,
         ip: Double,
@@ -580,8 +608,9 @@ internal object AlightMotionXmlExporter {
             val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
             val body = frames.joinToString("") { frame ->
                 val t = ((frame.double("t") ?: ip) - ip) / span
+                val endValue = frame["e"]?.let { " endValue=\"" + esc(colorHex(it)) + "\"" }.orEmpty()
                 "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" +
-                    esc(colorHex(frame["s"])) + "\"" + easingAttribute(frame) + "/>"
+                    esc(colorHex(frame["s"])) + "\"" + endValue + easingAttribute(frame) + "/>"
             }
             return "<" + tag + ">" + body + "</" + tag + ">"
         }
@@ -615,7 +644,8 @@ internal object AlightMotionXmlExporter {
             val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
             val body = frames.joinToString("") { frame ->
                 val t = ((frame.double("t") ?: ip) - ip) / span
-                "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" + esc(encode(frame["s"])) + "\"" + easingAttribute(frame) + spatialAttributes(frame, factor) + "/>"
+                val endValue = frame["e"]?.let { " endValue=\"" + esc(encode(it)) + "\"" }.orEmpty()
+                "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" + esc(encode(frame["s"])) + "\"" + endValue + easingAttribute(frame) + spatialAttributes(frame, factor) + "/>"
             }
             return "<" + tag + ">" + body + "</" + tag + ">"
         }
@@ -810,9 +840,22 @@ internal object AlightMotionXmlExporter {
         val end = gradientPoint(item.obj("e"), bounds, listOf(1.0, 0.0))
         val animatedPoints = gradientPointXml("start", item.obj("s"), bounds, ip, op) +
             gradientPointXml("end", item.obj("e"), bounds, ip, op)
+        val animatedStops = gradient?.obj("k")?.let { property ->
+            val frames = AnimationKeyframeWindow.forLayer(property, ip, op)
+            if (frames.isEmpty()) "" else {
+                val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
+                "<animatedStops>" + frames.joinToString("") { frame ->
+                    val values = (frame["s"] as? JsonArr)?.toDoubles().orEmpty()
+                    val endValues = (frame["e"] as? JsonArr)?.toDoubles().orEmpty()
+                    val endValue = if (endValues.isEmpty()) "" else " endValue=\"" + esc(endValues.joinToString(",") { fmt(it) }) + "\""
+                    val t = (((frame.double("t") ?: ip) - ip) / span).coerceIn(0.0, 1.0)
+                    "<kf t=\"" + fmt(t) + "\" v=\"" + esc(values.joinToString(",") { fmt(it) }) + "\"" + endValue + easingAttribute(frame) + "/>"
+                } + "</animatedStops>"
+            }
+        }.orEmpty()
         return "<gradient type=\"" + type + "\" startColor=\"" + first + "\" endColor=\"" + last +
             "\" stops=\"" + esc(stopsAttribute) + "\" start=\"" + fmt(start.first) + "," + fmt(start.second) +
-            "\" end=\"" + fmt(end.first) + "," + fmt(end.second) + "\">" + animatedPoints + "</gradient>"
+            "\" end=\"" + fmt(end.first) + "," + fmt(end.second) + "\">" + animatedPoints + animatedStops + "</gradient>"
     }
 
     private data class ShapeMatrix(

@@ -283,7 +283,7 @@ class AlightMotionXmlExporterTest {
         """.trimIndent()
         val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
         assertTrue("opacity must be sampled at the layer in-point, not clamped from the earlier key",
-            xml.contains("<opacity><kf t=\"0.000000\" v=\"0.500000\"/><kf t=\"1.000000\" v=\"1.000000\"/></opacity>"))
+            xml.contains("<opacity><kf t=\"0.000000\" v=\"0.500000\" endValue=\"1.000000\"/><kf t=\"1.000000\" v=\"1.000000\"/></opacity>"))
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "delayed").document
         val frames = imported.layers.single().raw.obj("ks")!!.obj("o")!!.arr("k")!!.items
             .filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>()
@@ -750,6 +750,241 @@ class AlightMotionXmlExporterTest {
         assertEquals(expected.right, actual.right, 0.001)
         assertEquals(expected.top, actual.top, 0.001)
         assertEquals(expected.bottom, actual.bottom, 0.001)
+    }
+
+    @Test
+    fun preservesAnimatedGradientColorStopsAcrossXmlRoundTrip() {
+        val first = "[0,1,0,0,1,0,0,1,0,1,1,1]"
+        val second = "[0,0,1,0,1,1,1,0,0,1,1,1]"
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Animated gradient","ip":0,"op":60,
+                "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},
+                  "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                "shapes":[{"ty":"gr","it":[
+                  {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[180,120]},"r":{"a":0,"k":0}},
+                  {"ty":"gf","t":1,"g":{"p":2,"k":{"a":1,"k":[
+                    {"t":0,"s":$first,"e":$second,"o":{"x":[0.333],"y":[0.333]},"i":{"x":[0.667],"y":[0.667]}},
+                    {"t":60,"s":$second}
+                  ]}},"s":{"a":0,"k":[-90,0]},"e":{"a":0,"k":[90,0]},"o":{"a":0,"k":100}},
+                  {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},
+                    "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                ]}]
+              }]
+            }
+        """.trimIndent()
+        val source = TgsCodec.fromJson(json)
+        val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
+        assertTrue("Animated gradient stops must be serialized as timed XML keyframes",
+            xml.contains("<animatedStops>") && xml.contains("<kf t=\"0.000000\""))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "animated gradient").document
+        fun findGradient(value: ir.sina.tgsstudio.document.json.JsonValue): JsonObj? = when (value) {
+            is JsonObj -> if (value.string("ty") == "gf") value
+                else value.fields.values.firstNotNullOfOrNull(::findGradient)
+            is ir.sina.tgsstudio.document.json.JsonArr -> value.items.firstNotNullOfOrNull(::findGradient)
+            else -> null
+        }
+        val gradient = findGradient(imported.root) ?: error("Gradient fill was lost")
+        val property = gradient.obj("g")!!.obj("k")!!
+        assertEquals(1, property.int("a"))
+        val frames = property.arr("k")!!.items.filterIsInstance<JsonObj>()
+        assertEquals("Both animated gradient stop states must survive", 2, frames.size)
+        assertEquals(0.0, frames.first().double("t")!!, 0.0001)
+        assertEquals(60.0, frames.last().double("t")!!, 0.0001)
+        assertEquals(1.0, (frames.first().arr("s")!!.items[1] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+        assertEquals(0.0, (frames.first().arr("e")!!.items[1] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+        assertEquals("Gradient stop outgoing easing must survive", true, frames.first().obj("o") != null && frames.first().obj("i") != null)
+        assertEquals(0.0, (frames.last().arr("s")!!.items[1] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+    }
+
+    @Test
+    fun preservesAnimatedSolidFillStrokeColorAndStrokeWidth() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Animated paint","ip":0,"op":60,
+                "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},
+                  "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                "shapes":[{"ty":"gr","it":[
+                  {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[160,100]},"r":{"a":0,"k":0}},
+                  {"ty":"fl","c":{"a":1,"k":[
+                    {"t":0,"s":[1,0,0,1],"e":[0,0,1,1],"o":{"x":[0.333],"y":[0.333]},"i":{"x":[0.667],"y":[0.667]}},
+                    {"t":60,"s":[0,0,1,1]}
+                  ]},"o":{"a":0,"k":100}},
+                  {"ty":"st","c":{"a":1,"k":[
+                    {"t":0,"s":[0,1,0,1],"e":[1,1,0,1],"o":{"x":[0.25],"y":[0.4]},"i":{"x":[0.75],"y":[0.6]}},
+                    {"t":60,"s":[1,1,0,1]}
+                  ]},"w":{"a":1,"k":[
+                    {"t":0,"s":[2],"e":[8],"o":{"x":[0.2],"y":[0.3]},"i":{"x":[0.8],"y":[0.7]}},
+                    {"t":60,"s":[8]}
+                  ]},"o":{"a":0,"k":100}},
+                  {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},
+                    "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                ]}]
+              }]
+            }
+        """.trimIndent()
+        val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
+        assertTrue("Animated solid fill and stroke must use the keyframed style-layer path",
+            xml.contains("<fillColor><kf") && xml.contains("<color><kf") && xml.contains("<size><kf"))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "animated paint").document
+        fun findStyles(value: ir.sina.tgsstudio.document.json.JsonValue, type: String): List<JsonObj> = when (value) {
+            is JsonObj -> (if (value.string("ty") == type) listOf(value) else emptyList()) +
+                value.fields.values.flatMap { findStyles(it, type) }
+            is ir.sina.tgsstudio.document.json.JsonArr -> value.items.flatMap { findStyles(it, type) }
+            else -> emptyList()
+        }
+        val fill = findStyles(imported.root, "fl").firstOrNull() ?: error("Animated fill was lost")
+        val stroke = findStyles(imported.root, "st").firstOrNull() ?: error("Animated stroke was lost")
+        assertEquals(1, fill.obj("c")!!.int("a"))
+        assertEquals(2, fill.obj("c")!!.arr("k")!!.items.size)
+        val fillFirst = fill.obj("c")!!.arr("k")!!.items.first() as JsonObj
+        assertEquals(1.0, (fillFirst.arr("e")!!.items[2] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+        assertTrue("Solid fill easing must survive", fillFirst.obj("o") != null && fillFirst.obj("i") != null)
+        assertEquals(1, stroke.obj("c")!!.int("a"))
+        assertEquals(2, stroke.obj("c")!!.arr("k")!!.items.size)
+        val strokeFirst = stroke.obj("c")!!.arr("k")!!.items.first() as JsonObj
+        assertEquals(1.0, (strokeFirst.arr("e")!!.items[0] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+        assertEquals(1, stroke.obj("w")!!.int("a"))
+        assertEquals(2, stroke.obj("w")!!.arr("k")!!.items.size)
+        val widthFirst = stroke.obj("w")!!.arr("k")!!.items.first() as JsonObj
+        assertEquals(8.0, (widthFirst.arr("e")!!.items[0] as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
+    }
+
+    @Test
+    fun preservesNonCenteredPivotForLottiePrecompositionLayers() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,
+              "assets":[{
+                "id":"precomp1","w":512,"h":512,"layers":[{
+                  "ty":4,"ind":1,"nm":"Precomp content","ip":0,"op":60,
+                  "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},
+                    "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                  "shapes":[{"ty":"gr","it":[
+                    {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[120,80]},"r":{"a":0,"k":0}},
+                    {"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100}},
+                    {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},
+                      "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                  ]}]
+                }]
+              }],
+              "layers":[{
+                "ty":0,"ind":1,"nm":"Off-center precomp anchor","refId":"precomp1","ip":0,"op":60,
+                "ks":{"a":{"a":0,"k":[30,40,0]},"p":{"a":0,"k":[210,190,0]},
+                  "s":{"a":0,"k":[125,80,100]},"r":{"a":0,"k":17},"o":{"a":0,"k":100}}
+              }]
+            }
+        """.trimIndent()
+        val source = TgsCodec.fromJson(json)
+        val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
+        assertTrue("Exporter must identify Lottie-origin precomp pivot semantics",
+            xml.contains("lottieTransform=\"true\""))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "pivot").document
+        val sourceMatrix = SceneBuilder(source).build(0.0).layers.single().matrix
+        val importedMatrix = SceneBuilder(imported).build(0.0).layers.single().matrix
+        assertEquals(sourceMatrix.mapX(0.0, 0.0), importedMatrix.mapX(0.0, 0.0), 0.001)
+        assertEquals(sourceMatrix.mapY(0.0, 0.0), importedMatrix.mapY(0.0, 0.0), 0.001)
+        val anchor = imported.layers.single().raw.obj("ks")!!.obj("a")!!
+        assertEquals(30.0, anchor.arr("k")!!.items[0].let { (it as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble() }, 0.001)
+    }
+
+    @Test
+    fun preservesNonCenteredPivotForComplexShapeSceneLayers() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Off-center complex shape","ip":0,"op":60,
+                "ks":{"a":{"a":0,"k":[30,40,0]},"p":{"a":0,"k":[210,190,0]},
+                  "s":{"a":0,"k":[125,80,100]},"r":{"a":0,"k":17},"o":{"a":0,"k":100}},
+                "shapes":[{"ty":"gr","it":[
+                  {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[120,80]},"r":{"a":0,"k":0}},
+                  {"ty":"gf","t":1,"g":{"p":2,"k":{"a":0,"k":[0,1,0,0,1,1,0,0,1,0,1,1]}},
+                    "s":{"a":0,"k":[-60,0]},"e":{"a":0,"k":[60,0]},"o":{"a":0,"k":100}},
+                  {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},
+                    "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                ]}]
+              }]
+            }
+        """.trimIndent()
+        val source = TgsCodec.fromJson(json)
+        val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "complex pivot").document
+        val expected = SceneBoundsScanner.scan(source, 0.0, 1.0) ?: error("Source bounds missing")
+        val actual = SceneBoundsScanner.scan(imported, 0.0, 1.0) ?: error("Imported bounds missing")
+        assertEquals(expected.left, actual.left, 0.001)
+        assertEquals(expected.right, actual.right, 0.001)
+        assertEquals(expected.top, actual.top, 0.001)
+        assertEquals(expected.bottom, actual.bottom, 0.001)
+    }
+
+    @Test
+    fun preservesParentedComplexShapeWorldTransformAcrossXmlRoundTrip() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,
+              "layers":[
+                {
+                  "ty":4,"ind":2,"parent":1,"nm":"Parented complex child","ip":0,"op":60,
+                  "ks":{"a":{"a":0,"k":[30,40,0]},"p":{"a":0,"k":[210,190,0]},
+                    "s":{"a":0,"k":[125,80,100]},"r":{"a":0,"k":17},"o":{"a":0,"k":100}},
+                  "shapes":[{"ty":"gr","it":[
+                    {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[120,80]},"r":{"a":0,"k":0}},
+                    {"ty":"gf","t":1,"g":{"p":2,"k":{"a":0,"k":[0,1,0,0,1,0,0,1,1,1,1,1]}},
+                      "s":{"a":0,"k":[-60,0]},"e":{"a":0,"k":[60,0]},"o":{"a":0,"k":100}},
+                    {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},
+                      "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                  ]}]
+                },
+                {
+                  "ty":3,"ind":1,"nm":"Animated parent transform","ip":0,"op":60,
+                  "ks":{"a":{"a":0,"k":[12,-8,0]},"p":{"a":0,"k":[220,180,0]},
+                    "s":{"a":0,"k":[110,90,100]},"r":{"a":0,"k":23},"o":{"a":0,"k":100}}
+                }
+              ]
+            }
+        """.trimIndent()
+        val source = TgsCodec.fromJson(json)
+        val xml = AlightMotionXmlExporter.export(source).toString(Charsets.UTF_8)
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "parented pivot").document
+        val expectedScene = SceneBuilder(source).build(0.0)
+        val actualScene = SceneBuilder(imported).build(0.0)
+        val expectedParent = expectedScene.layers.single { it.name == "Animated parent transform" }.matrix
+        val actualParent = actualScene.layers.single { it.name == "Animated parent transform" }.matrix
+        listOf(0.0 to 0.0, 1.0 to 0.0, 0.0 to 1.0).forEach { (x, y) ->
+            assertEquals("parent X at ($x,$y)", expectedParent.mapX(x, y), actualParent.mapX(x, y), 0.001)
+            assertEquals("parent Y at ($x,$y)", expectedParent.mapY(x, y), actualParent.mapY(x, y), 0.001)
+        }
+        val importedChild = imported.layers.single { it.name == "Parented complex child" }
+        val importedParent = imported.layers.single { it.name == "Animated parent transform" }
+        assertNotNull("parent layer index: " + importedParent.raw, importedParent.index)
+        assertNotNull("child layer index: " + importedChild.raw, importedChild.index)
+        assertNotNull("child parent index: " + importedChild.raw, importedChild.parentIndex)
+        assertTrue("parent and child indices must differ", importedParent.index != importedChild.index)
+        assertEquals("parent link: layers=" + imported.layers.map { it.raw.toString() }, importedParent.index, importedChild.parentIndex)
+        val sourceLayer = expectedScene.layers.single { it.name == "Parented complex child" }
+        val sourcePaint = sourceLayer.items.firstOrNull() ?: error("Source complex shape has no paint item")
+        val expected = sourceLayer.matrix * sourcePaint.matrix
+        val importedLayer = actualScene.layers.single { it.name == "Parented complex child" }
+        fun firstPaintWorldMatrix(layer: ir.sina.tgsstudio.renderer.SceneLayer, prefix: ir.sina.tgsstudio.renderer.Affine): ir.sina.tgsstudio.renderer.Affine? {
+            val world = prefix * layer.matrix
+            layer.items.firstOrNull()?.let { return world * it.matrix }
+            layer.children.forEach { child -> firstPaintWorldMatrix(child, world)?.let { return it } }
+            return null
+        }
+        val actual = firstPaintWorldMatrix(importedLayer, ir.sina.tgsstudio.renderer.Affine.IDENTITY)
+            ?: error("Imported nested complex scene has no paint item")
+        listOf(0.0 to 0.0, 1.0 to 0.0, 0.0 to 1.0, 100.0 to 100.0).forEach { (x, y) ->
+            assertEquals("world X at ($x,$y)", expected.mapX(x, y), actual.mapX(x, y), 0.001)
+            assertEquals("world Y at ($x,$y)", expected.mapY(x, y), actual.mapY(x, y), 0.001)
+        }
     }
 
 }
