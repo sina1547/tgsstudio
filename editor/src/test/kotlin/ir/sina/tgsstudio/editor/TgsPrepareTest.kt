@@ -92,15 +92,17 @@ class TgsPrepareTest {
     }
 
     @Test fun telegramExportRemovesOnlyStaticSelfReferentialScaleExpressions() {
-        val identityExpression = "var ${'$'}bm_rt;\\n${'$'}bm_rt = transform.scale;"
-        val identityScale = """{"a":0,"k":[32.371,36.97,100],"x":"$identityExpression"}"""
+        val identityExpression = "var ${'$'}bm_rt;\n${'$'}bm_rt = transform.scale;"
+        val identityJson = identityExpression.replace("\n", "\\n")
+        val identityScale = """{"a":0,"k":[32.371,36.97,100],"x":"$identityJson"}"""
         val transform = """{"o":${p("100")},"r":${p("0")},"p":${p("[256,256,0]")},"a":${p("[0,0,0]")},"s":$identityScale}"""
         val source = docOf("[${layerJson(1, "Expression", transform, groupJson(rectJson(), fillJson, trJson))}]")
         val (clean, _) = TgsPrepare.telegramExport(source)
         assertEquals(null, clean.layers.single().raw.obj("ks")?.obj("s")?.string("x"))
 
         val otherExpression = identityExpression.replace("transform.scale", "transform.scale * 2")
-        val otherScale = """{"a":0,"k":[32.371,36.97,100],"x":"$otherExpression"}"""
+        val otherJson = otherExpression.replace("\n", "\\n")
+        val otherScale = """{"a":0,"k":[32.371,36.97,100],"x":"$otherJson"}"""
         val otherTransform = """{"o":${p("100")},"r":${p("0")},"p":${p("[256,256,0]")},"a":${p("[0,0,0]")},"s":$otherScale}"""
         val otherSource = docOf("[${layerJson(1, "Other expression", otherTransform, groupJson(rectJson(), fillJson, trJson))}]")
         val (otherClean, _) = TgsPrepare.telegramExport(otherSource)
