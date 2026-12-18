@@ -158,8 +158,8 @@ class TgsPrepareTest {
 
         val (clean, _) = TgsPrepare.telegramExport(doc)
         assertTrue(clean.precomps.isEmpty(), "Geometry hidden by its matte must not trigger an unnecessary export wrapper")
-        assertEquals(256.0, clean.layers.single().matrix.e, 0.000001)
-        assertEquals(256.0, clean.layers.single().matrix.f, 0.000001)
+        assertEquals(256.0, SceneBuilder(clean).build(0.0).layers.single().matrix.e, 0.000001)
+        assertEquals(256.0, SceneBuilder(clean).build(0.0).layers.single().matrix.f, 0.000001)
     }
 
     @Test fun telegramExportClipsLayerRangesToEachParentCompositionAndKeepsBoundaryKeyframes() {
