@@ -43,7 +43,7 @@ class TgsPrepareTest {
     @Test fun telegramExportRemovesOnlyVisuallyRedundantMergePaths() {
         val merge = """{"ty":"mm","mm":1}"""
         val intersect = """{"ty":"mm","mm":4}"""
-        val source = docOf("[${layerJson(1, "L", ks(), groupJson(rectJson(), rectJson(), merge, fillJson, trJson))}]")
+        val source = docOf("[${layerJson(1, "L", ks(pos = "[256,256,0]"), groupJson(rectJson(), rectJson(), merge, fillJson, trJson))}]")
         val before = SceneBuilder(source).build(0.0).layers.single().items.single().contours.size
 
         val (clean, _) = TgsPrepare.telegramExport(source)
@@ -51,17 +51,17 @@ class TgsPrepareTest {
         assertFalse(shapeItems.any { it.typeCode == "mm" && (it.raw.int("mm") ?: 1) == 1 })
         assertEquals(before, SceneBuilder(clean).build(0.0).layers.single().items.single().contours.size)
 
-        val singleOperand = docOf("[${layerJson(1, "L", ks(), groupJson(rectJson(), intersect, fillJson, trJson))}]")
+        val singleOperand = docOf("[${layerJson(1, "L", ks(pos = "[256,256,0]"), groupJson(rectJson(), intersect, fillJson, trJson))}]")
         val (singleClean, _) = TgsPrepare.telegramExport(singleOperand)
         assertFalse(singleClean.layers.single().shapes.single().children.any { it.typeCode == "mm" },
             "An intersect with one path operand is a no-op and must not block Telegram export")
 
-        val mergedThenIntersected = docOf("[${layerJson(1, "L", ks(), groupJson(rectJson(), rectJson(), merge, intersect, fillJson, trJson))}]")
+        val mergedThenIntersected = docOf("[${layerJson(1, "L", ks(pos = "[256,256,0]"), groupJson(rectJson(), rectJson(), merge, intersect, fillJson, trJson))}]")
         val (mergedClean, _) = TgsPrepare.telegramExport(mergedThenIntersected)
         assertFalse(mergedClean.layers.single().shapes.single().children.any { it.typeCode == "mm" },
             "An intersect after a merge has one effective path operand and is also a no-op")
 
-        val unsupported = docOf("[${layerJson(1, "L", ks(), groupJson(rectJson(), rectJson(), intersect, fillJson, trJson))}]")
+        val unsupported = docOf("[${layerJson(1, "L", ks(pos = "[256,256,0]"), groupJson(rectJson(), rectJson(), intersect, fillJson, trJson))}]")
         val (kept, _) = TgsPrepare.telegramExport(unsupported)
         assertTrue(kept.layers.single().shapes.single().children.any { it.typeCode == "mm" && it.raw.int("mm") == 4 },
             "Boolean merge operations must not be deleted or approximated")
