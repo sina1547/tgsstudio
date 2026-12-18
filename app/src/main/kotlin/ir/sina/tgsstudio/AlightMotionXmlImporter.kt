@@ -348,7 +348,11 @@ internal object AlightMotionXmlImporter {
                 val d = contour.getAttribute("d")
                 if (d.isNotBlank()) {
                     runCatching { SvgPath.parse(d) }.getOrNull()?.forEach { parsed ->
-                        PathOps.fromContour(parsed)?.let { add(Creator.pathItem(it, "Path")) }
+                        PathOps.fromContour(parsed)?.let { path ->
+                            add(Creator.pathItem(path, "Path").also {
+                                it.putInt("_amContourExclude", if (isContourExcluded(contour)) 1 else 0)
+                            })
+                        }
                     }
                 } else {
                     contourToPathItem(contour, ip, op)?.let(::add)
@@ -767,8 +771,14 @@ internal object AlightMotionXmlImporter {
             }
             obj("a" to num(1), "k" to frames)
         }
-        return obj("ty" to str("sh"), "ks" to property, "nm" to str("Path"))
+        return obj("ty" to str("sh"), "ks" to property, "nm" to str("Path")).also {
+            it.putInt("_amContourExclude", if (isContourExcluded(contour)) 1 else 0)
+        }
     }
+
+    private fun isContourExcluded(contour: Element): Boolean =
+        contour.getAttribute("exclude").equals("true", ignoreCase = true) ||
+            contour.getAttribute("exclude") == "1"
 
     private fun makeText(e: Element, index: Int, label: String, ip: Double, op: Double, ks: JsonObj, fonts: MutableMap<String, JsonObj>, fontWarnings: MutableSet<String>): JsonObj {
         val textNodes = e.descendants(includeSelf = true)
