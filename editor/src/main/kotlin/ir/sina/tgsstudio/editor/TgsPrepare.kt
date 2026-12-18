@@ -35,6 +35,7 @@ object TgsPrepare {
         val (copy, report) = repaired(doc)
         normalizeTelegramRootComposition(copy)
         stripNoopMergePaths(copy.root)
+        stripTrivialIdentityExpressions(copy.root)
         clipCompositionLayerRanges(copy.root)
         simplifyAnimatedPaths(copy.root)
         compactFloatingPointPrecision(copy.root)
@@ -204,6 +205,27 @@ object TgsPrepare {
         }
     }
 
+
+    /**
+     * Remove only the common no-op expression emitted by Alight Motion when a static
+     * scale property is explicitly wired to itself. The static keyframe remains intact;
+     * every other expression is preserved for the validator to reject rather than guess.
+     */
+    private fun stripTrivialIdentityExpressions(value: JsonValue) {
+        when (value) {
+            is JsonObj -> {
+                val expression = value.string("x")?.replace(Regex("\\s+"), "")?.trimEnd(';')
+                if (value.int("a") == 0 && value.has("k") &&
+                    expression in setOf("var$bm_rt;$bm_rt=transform.scale", "$bm_rt=transform.scale")
+                ) {
+                    value.fields.remove("x")
+                }
+                value.fields.values.toList().forEach(::stripTrivialIdentityExpressions)
+            }
+            is JsonArr -> value.items.forEach(::stripTrivialIdentityExpressions)
+            else -> Unit
+        }
+    }
 
     /**
      * Layer in/out points are expressed in the frame space of their containing composition.
