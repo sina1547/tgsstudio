@@ -143,8 +143,17 @@ object TgsPrepare {
     private fun stripNoopMergePaths(value: JsonValue) {
         fun pathOperandCount(item: JsonObj): Int = when (item.string("ty")) {
             "sh", "rc", "el", "sr" -> 1
-            "gr" -> item.arr("it")?.items.orEmpty().sumOf { child ->
-                (child as? JsonObj)?.let(::pathOperandCount) ?: 0
+            "gr" -> {
+                var count = 0
+                for (childValue in item.arr("it")?.items.orEmpty()) {
+                    val child = childValue as? JsonObj ?: continue
+                    if (child.string("ty") == "mm") {
+                        if (count > 0) count = 1
+                    } else {
+                        count += pathOperandCount(child)
+                    }
+                }
+                count
             }
             else -> 0
         }
@@ -162,10 +171,13 @@ object TgsPrepare {
                         val shape = item as? JsonObj
                         if (shape?.string("ty") == "mm") {
                             val mode = shape.int("mm") ?: 1
-                            val isNoOp = mode == 1 || precedingPaths <= 1
-                            if (!isNoOp) {
-                                kept += item
-                                precedingPaths = 0
+                            when {
+                                mode == 1 -> if (precedingPaths > 0) precedingPaths = 1
+                                precedingPaths <= 1 -> Unit
+                                else -> {
+                                    kept += item
+                                    precedingPaths = 1
+                                }
                             }
                         } else {
                             kept += item
