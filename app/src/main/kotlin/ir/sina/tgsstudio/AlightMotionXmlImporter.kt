@@ -395,6 +395,7 @@ internal object AlightMotionXmlImporter {
                     val last = parseColor(gradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
                     Creator.gradientFill(first, last)
                 }
+                style.putInt("t", if (gradient.getAttribute("type").equals("radial", ignoreCase = true)) 2 else 1)
                 val animatedStops = gradient.child("animatedStops")?.elements()
                     ?.filter { it.localTag() == "kf" }.orEmpty()
                 if (animatedStops.isNotEmpty()) {
@@ -447,6 +448,7 @@ internal object AlightMotionXmlImporter {
                     1.0 to (parseColor(strokeGradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)),
                 )
                 val style = Creator.gradientStroke(safeStops, safeStrokeWidth)
+                style.putInt("t", if (strokeGradient.getAttribute("type").equals("radial", ignoreCase = true)) 2 else 1)
                 val animatedStops = strokeGradient.child("animatedStops")?.elements()
                     ?.filter { it.localTag() == "kf" }.orEmpty()
                 if (animatedStops.isNotEmpty()) {
@@ -831,6 +833,46 @@ internal object AlightMotionXmlImporter {
             // implicit defaults as to explicit XML values; otherwise a missing scale
             // or opacity node makes an ordinary shape render at only 1% size/opacity.
             val child = child(tag) ?: return staticProp(*fallback.map { it * multiplier }.toDoubleArray())
+            val splitX = child.elements().firstOrNull { it.localTag() == "x" }
+            val splitY = child.elements().firstOrNull { it.localTag() == "y" }
+            if (splitX != null || splitY != null) {
+                fun scalar(component: Element?, defaultValue: Double): JsonObj {
+                    if (component == null) return staticProp(defaultValue * multiplier)
+                    val frames = component.elements().filter { it.localTag() == "kf" }.sortedBy { it.doubleAttr("t", 0.0) }
+                    if (frames.isEmpty()) {
+                        val value = component.getAttribute("value").toDoubleOrNull() ?: defaultValue
+                        return staticProp(value * multiplier)
+                    }
+                    val values = frames.map { it.getAttribute("v").toDoubleOrNull() ?: defaultValue }
+                    val encoded = JsonArr()
+                    frames.forEachIndexed { index, kf ->
+                        val frame = obj(
+                            "t" to num(ip + kf.doubleAttr("t", 0.0).coerceIn(0.0, 1.0) * (op - ip)),
+                            "s" to num(values[index] * multiplier),
+                        )
+                        val explicitEnd = kf.getAttribute("endValue").toDoubleOrNull()
+                        val next = explicitEnd ?: values.getOrNull(index + 1)
+                        if (next != null) frame["e"] = num(next * multiplier)
+                        val easing = kf.getAttribute("e").trim()
+                        if (easing.equals("hold", ignoreCase = true)) frame["h"] = num(1)
+                        val match = Regex("""cubicBezier\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)""").find(easing)
+                        if (match != null) {
+                            val v = match.groupValues.drop(1).mapNotNull { it.toDoubleOrNull() }
+                            if (v.size == 4) {
+                                frame["o"] = obj("x" to arr(v[0]), "y" to arr(v[1]))
+                                frame["i"] = obj("x" to arr(v[2]), "y" to arr(v[3]))
+                            }
+                        }
+                        encoded.items += frame
+                    }
+                    return obj("a" to num(1), "k" to encoded)
+                }
+                return obj(
+                    "s" to JsonBool(true),
+                    "x" to scalar(splitX, fallback.getOrElse(0) { 0.0 }),
+                    "y" to scalar(splitY, fallback.getOrElse(1) { 0.0 }),
+                )
+            }
             val keyframes = child.elements().filter { it.tagName == "kf" }.sortedBy { it.doubleAttr("t", 0.0) }
             if (keyframes.isEmpty()) {
                 val values = child.getAttribute("value").takeIf { it.isNotBlank() }?.numbers() ?: fallback
@@ -905,6 +947,9 @@ internal object AlightMotionXmlImporter {
     }
 
     private fun normalizeVector(prop: JsonObj, size: Int, z: Double = 0.0): JsonObj {
+        // Keep Lottie's split-dimension position/anchor properties intact. Flattening
+        // x/y into a vector discards their independent animation tracks.
+        if (prop.has("x") && prop.has("y")) return JsonObj(LinkedHashMap(prop.fields))
         fun fix(value: JsonValue?): JsonValue {
             val values = when (value) {
                 is JsonArr -> value.items.mapNotNull { (it as? JsonNum)?.value?.toDouble() }.toMutableList()
