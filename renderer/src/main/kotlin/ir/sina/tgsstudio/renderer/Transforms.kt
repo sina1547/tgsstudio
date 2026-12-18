@@ -8,13 +8,13 @@ object Transforms {
     /** T(p) · R(r) · Skew · S(s) · T(-a) for a layer `ks` block or a shape `tr` item. */
     fun of(ks: JsonObj?, frame: Double): Affine {
         if (ks == null) return Affine.IDENTITY
-        val a = PropEval.values(ks.obj("a"), frame)
+        val a = position(ks.obj("a"), frame)
         val s = PropEval.values(ks.obj("s"), frame)
         val pos = position(ks.obj("p"), frame)
         val rot = PropEval.number(ks.obj("r"), frame, 0.0)
         val sk = PropEval.number(ks.obj("sk"), frame, 0.0)
         val sa = PropEval.number(ks.obj("sa"), frame, 0.0)
-        val ax = a?.getOrNull(0) ?: 0.0; val ay = a?.getOrNull(1) ?: 0.0
+        val ax = a.first; val ay = a.second
         val sx = (s?.getOrNull(0) ?: 100.0) / 100.0; val sy = (s?.getOrNull(1) ?: 100.0) / 100.0
         return Affine.translate(pos.first, pos.second) * Affine.rotate(rot) * Affine.skew(sk, sa) *
             Affine.scale(sx, sy) * Affine.translate(-ax, -ay)
