@@ -418,6 +418,9 @@ internal object AlightMotionXmlImporter {
                         style.obj("g")!!["k"] = obj("a" to num(1), "k" to JsonArr(frames.mapTo(mutableListOf<JsonValue>()) { it }))
                     }
                 }
+                // The XML bridge serializes the original Lottie gradient kind.
+                // Keep radial fills radial instead of silently rebuilding every gradient as linear.
+                style.putInt("t", if (gradient.getAttribute("type").equals("radial", ignoreCase = true)) 2 else 1)
                 if (evenOddFill) style.putInt("r", 2)
                 items += style
             } else if (fill != null || fillType == "color") {
@@ -462,6 +465,8 @@ internal object AlightMotionXmlImporter {
                         style.obj("g")!!["k"] = obj("a" to num(1), "k" to JsonArr(frames.mapTo(mutableListOf<JsonValue>()) { it }))
                     }
                 }
+                // Match fill handling: preserve radial/linear type for gradient strokes too.
+                style.putInt("t", if (strokeGradient.getAttribute("type").equals("radial", ignoreCase = true)) 2 else 1)
                 items += style
             } else {
                 val color = strokeElement.descendants(includeSelf = true)
