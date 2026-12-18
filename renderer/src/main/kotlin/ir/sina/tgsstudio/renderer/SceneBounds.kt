@@ -23,6 +23,8 @@ data class SceneBounds(
 /**
  * Samples the actual renderer scene rather than raw path coordinates. This includes layer-parent,
  * nested-group and precomposition transforms, animated geometry, and the visible stroke envelope.
+ * Non-inverted alpha/luma mattes also clip the bounds: geometry outside its matte is not visible
+ * and must not cause Telegram export to scale or translate otherwise correctly placed artwork.
  */
 object SceneBoundsScanner {
     fun scan(
@@ -51,14 +53,25 @@ object SceneBoundsScanner {
         private var maxY = Double.NEGATIVE_INFINITY
 
         fun include(scene: Scene) {
-            visit(scene.layers, Affine.IDENTITY, 1.0)
+            visit(scene.layers, Affine.IDENTITY, 1.0, null)
         }
 
-        private fun visit(layers: List<SceneLayer>, outer: Affine, inheritedOpacity: Double) {
+        private fun visit(
+            layers: List<SceneLayer>,
+            outer: Affine,
+            inheritedOpacity: Double,
+            inheritedClip: SceneBounds?,
+            applyMattes: Boolean = true,
+        ) {
             for (layer in layers) {
                 val opacity = inheritedOpacity * layer.opacity
                 if (opacity <= 1e-8) continue
                 val layerMatrix = outer * layer.matrix
+                val matteClip = if (applyMattes) layer.matte?.takeIf { !it.inverted }?.let {
+                    boundsOf(it.layer, outer)
+                } else null
+                val clip = intersect(inheritedClip, matteClip)
+
                 for (item in layer.items) {
                     if (item.paint.opacity * opacity <= 1e-8) continue
                     val matrix = layerMatrix * item.matrix
@@ -71,6 +84,7 @@ object SceneBoundsScanner {
                             it * maxScale(matrix) * miterExpansion * alignmentExpansion
                         } ?: 0.0
                     } ?: 0.0
+                    val itemBounds = PointBounds()
                     for (contour in item.contours) {
                         for (segment in contour.segments) {
                             val points = segment.flatten(16)
@@ -78,14 +92,33 @@ object SceneBoundsScanner {
                             while (index + 1 < points.size) {
                                 val x = matrix.mapX(points[index], points[index + 1])
                                 val y = matrix.mapY(points[index], points[index + 1])
-                                includePoint(x, y, strokeRadius)
+                                itemBounds.include(x, y, strokeRadius)
                                 index += 2
                             }
                         }
                     }
+                    val visible = intersect(itemBounds.result(), clip)
+                    if (visible != null) includeBounds(visible)
                 }
-                visit(layer.children, layerMatrix, opacity)
+                visit(layer.children, layerMatrix, opacity, clip, applyMattes)
             }
+        }
+
+        /** Compute a matte's geometric envelope without recursively applying its own matte. */
+        private fun boundsOf(layer: SceneLayer, outer: Affine): SceneBounds? {
+            val bounds = Accumulator()
+            bounds.visit(listOf(layer), outer, 1.0, null, applyMattes = false)
+            return bounds.result()
+        }
+
+        private fun intersect(a: SceneBounds?, b: SceneBounds?): SceneBounds? {
+            if (a == null) return b
+            if (b == null) return a
+            val left = maxOf(a.left, b.left)
+            val top = maxOf(a.top, b.top)
+            val right = minOf(a.right, b.right)
+            val bottom = minOf(a.bottom, b.bottom)
+            return if (right < left || bottom < top) null else SceneBounds(left, top, right, bottom)
         }
 
         private fun maxScale(matrix: Affine): Double {
@@ -95,7 +128,26 @@ object SceneBoundsScanner {
             return sqrt((trace + sqrt(discriminant)) / 2.0).takeIf { it.isFinite() } ?: 0.0
         }
 
-        private fun includePoint(x: Double, y: Double, radius: Double) {
+        private fun includeBounds(bounds: SceneBounds) {
+            minX = minOf(minX, bounds.left)
+            minY = minOf(minY, bounds.top)
+            maxX = maxOf(maxX, bounds.right)
+            maxY = maxOf(maxY, bounds.bottom)
+        }
+
+        fun result(): SceneBounds? =
+            if (minX.isFinite() && minY.isFinite() && maxX.isFinite() && maxY.isFinite())
+                SceneBounds(minX, minY, maxX, maxY)
+            else null
+    }
+
+    private class PointBounds {
+        private var minX = Double.POSITIVE_INFINITY
+        private var minY = Double.POSITIVE_INFINITY
+        private var maxX = Double.NEGATIVE_INFINITY
+        private var maxY = Double.NEGATIVE_INFINITY
+
+        fun include(x: Double, y: Double, radius: Double) {
             if (!x.isFinite() || !y.isFinite()) return
             minX = minOf(minX, x - radius)
             minY = minOf(minY, y - radius)
