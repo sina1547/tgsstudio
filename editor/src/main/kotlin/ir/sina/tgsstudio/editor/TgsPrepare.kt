@@ -189,7 +189,7 @@ object TgsPrepare {
                                 }
                             }
                         } else {
-                            if (excludeIntersections && shape?.string("ty") in setOf("fl", "gf")) {
+                            if (excludeIntersections && shape != null && shape.string("ty") in setOf("fl", "gf")) {
                                 shape.putInt("r", 2)
                             }
                             kept += item
