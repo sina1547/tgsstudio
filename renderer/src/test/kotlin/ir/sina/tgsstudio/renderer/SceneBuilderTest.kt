@@ -84,6 +84,15 @@ class SceneBuilderTest {
         near(100.0, m.mapX(0.0, 0.0), 1e-6); near(10.0, m.mapY(0.0, 0.0), 1e-6)
     }
 
+    @Test fun splitDimensionPositionAndAnchorAreBothApplied() {
+        val ks = JsonParser.parse(
+            """{"p":{"s":true,"x":{"a":0,"k":120},"y":{"a":0,"k":80}},"a":{"s":true,"x":{"a":0,"k":10},"y":{"a":0,"k":20}},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}}"""
+        ) as JsonObj
+        val matrix = Transforms.of(ks, 0.0)
+        near(110.0, matrix.e)
+        near(60.0, matrix.f)
+    }
+
     @Test fun layersOutsideTheirTimeRangeAreSkipped() {
         val l = shapeLayer(1, "L", ks(), group(rect, fill, tr)).replace(""""ip":0,"op":60""", """"ip":10,"op":20""")
         val b = SceneBuilder(doc("[$l]"))
