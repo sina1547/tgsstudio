@@ -395,6 +395,10 @@ internal object AlightMotionXmlImporter {
                     val last = parseColor(gradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
                     Creator.gradientFill(first, last)
                 }
+                // The XML bridge carries the source gradient geometry explicitly.
+                // Creator defaults to linear, so restore radial mode before building
+                // the native Lottie shape style.
+                style.putInt("t", if (gradient.getAttribute("type").equals("radial", ignoreCase = true)) 2 else 1)
                 val animatedStops = gradient.child("animatedStops")?.elements()
                     ?.filter { it.localTag() == "kf" }.orEmpty()
                 if (animatedStops.isNotEmpty()) {
@@ -447,6 +451,7 @@ internal object AlightMotionXmlImporter {
                     1.0 to (parseColor(strokeGradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)),
                 )
                 val style = Creator.gradientStroke(safeStops, safeStrokeWidth)
+                style.putInt("t", if (strokeGradient.getAttribute("type").equals("radial", ignoreCase = true)) 2 else 1)
                 val animatedStops = strokeGradient.child("animatedStops")?.elements()
                     ?.filter { it.localTag() == "kf" }.orEmpty()
                 if (animatedStops.isNotEmpty()) {
