@@ -67,10 +67,12 @@ object SceneBoundsScanner {
                 val opacity = inheritedOpacity * layer.opacity
                 if (opacity <= 1e-8) continue
                 val layerMatrix = outer * layer.matrix
-                val matteClip = if (applyMattes) layer.matte?.takeIf { !it.inverted }?.let {
-                    boundsOf(it.layer, outer)
-                } else null
-                val clip = intersect(inheritedClip, matteClip)
+                val hasMatteClip = applyMattes && layer.matte?.inverted == false
+                val matteClip = if (hasMatteClip) layer.matte?.let { boundsOf(it.layer, outer) } else null
+                if (hasMatteClip && matteClip == null) continue
+                val clip = if (inheritedClip != null && matteClip != null) {
+                    intersect(inheritedClip, matteClip) ?: continue
+                } else inheritedClip ?: matteClip
 
                 for (item in layer.items) {
                     if (item.paint.opacity * opacity <= 1e-8) continue
@@ -97,7 +99,8 @@ object SceneBoundsScanner {
                             }
                         }
                     }
-                    val visible = intersect(itemBounds.result(), clip)
+                    val itemResult = itemBounds.result() ?: continue
+                    val visible = if (clip == null) itemResult else intersect(itemResult, clip)
                     if (visible != null) includeBounds(visible)
                 }
                 visit(layer.children, layerMatrix, opacity, clip, applyMattes)
@@ -111,9 +114,7 @@ object SceneBoundsScanner {
             return bounds.result()
         }
 
-        private fun intersect(a: SceneBounds?, b: SceneBounds?): SceneBounds? {
-            if (a == null) return b
-            if (b == null) return a
+        private fun intersect(a: SceneBounds, b: SceneBounds): SceneBounds? {
             val left = maxOf(a.left, b.left)
             val top = maxOf(a.top, b.top)
             val right = minOf(a.right, b.right)
