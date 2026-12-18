@@ -946,6 +946,52 @@ class AlightMotionXmlImporterTest {
 
 
     @Test
+    fun importsRadialGradientTypeForFillAndStroke() {
+        val xml = """
+            <scene title="Radial gradients" width="512" height="512" fps="60" totalTime="1000">
+              <shape id="radial" label="Radial fill and stroke" s=".rect" fillType="color" startTime="0" endTime="1000">
+                <transform><location value="256,256,0"/></transform>
+                <property name="size" type="vec2" value="120,120"/>
+                <gradient type="radial" startColor="#FFFF0000" endColor="#FF0000FF"
+                  stops="0.000000:#FFFF0000;1.000000:#FF0000FF" start="0.5,0.5" end="1,0.5"/>
+                <path-stroke><size value="4"/><gradient type="radial" startColor="#FFFFFFFF" endColor="#FF000000"
+                  stops="0.000000:#FFFFFFFF;1.000000:#FF000000" start="0.5,0.5" end="1,0.5"/></path-stroke>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+        val imported = AlightMotionXmlImporter.parse(xml, "radial")
+        val group = imported.document.layers.single().raw.arr("shapes")!!.items.filterIsInstance<JsonObj>().single()
+        val styles = group.arr("it")!!.items.filterIsInstance<JsonObj>()
+        assertEquals(2, styles.single { it.string("ty") == "gf" }.int("t"))
+        assertEquals(2, styles.single { it.string("ty") == "gs" }.int("t"))
+    }
+
+    @Test
+    fun importsSplitDimensionLocationAndPivotWithoutFlatteningAnimation() {
+        val xml = """
+            <scene title="Split transform" width="512" height="512" fps="60" totalTime="1000">
+              <shape id="split" label="Split transform" s=".rect" fillType="color" startTime="0" endTime="1000">
+                <transform>
+                  <location><x value="120"/><y><kf t="0" v="80"/><kf t="1" v="180"/></y></location>
+                  <pivot><x value="10"/><y value="20"/></pivot>
+                </transform>
+                <fillColor value="#FFFF0000"/>
+                <property name="size" type="vec2" value="40,40"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+        val layer = AlightMotionXmlImporter.parse(xml, "split").document.layers.single()
+        val ks = layer.raw.obj("ks")!!
+        val position = ks.obj("p")!!
+        val anchor = ks.obj("a")!!
+        assertEquals(true, position.bool("s"))
+        assertEquals(120.0, (position.obj("x")!!.obj("k") as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.000001)
+        assertEquals(2, (position.obj("y")!!.arr("k")!!.items.size))
+        assertEquals(10.0, (anchor.obj("x")!!.obj("k") as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.000001)
+        assertEquals(20.0, (anchor.obj("y")!!.obj("k") as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.000001)
+    }
+
+    @Test
     fun importsGradientFillWithoutTruncatingMoreThanNineStops() {
         val stops = (0 until 12).joinToString(";") { index ->
             val position = index / 11.0
