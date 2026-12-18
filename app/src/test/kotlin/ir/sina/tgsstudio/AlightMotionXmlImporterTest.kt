@@ -540,8 +540,8 @@ class AlightMotionXmlImporterTest {
 
         layer.raw.putString("nm", "Mixed contours edited")
         val exported = AlightMotionXmlExporter.export(imported.document).toString(Charsets.UTF_8)
-        assertEquals(1, Regex("exclude=\\"true\\"").findAll(exported).count())
-        assertEquals(2, Regex("exclude=\\"false\\"").findAll(exported).count())
+        assertEquals(1, Regex("exclude=\"true\"").findAll(exported).count())
+        assertEquals(2, Regex("exclude=\"false\"").findAll(exported).count())
     }
 
     @Test
