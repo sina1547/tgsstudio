@@ -970,6 +970,39 @@ class AlightMotionXmlImporterTest {
     }
 
     @Test
+    fun preservesRadialGradientTypeForFillAndStroke() {
+        val xml = """
+            <scene title="Radial gradients" width="512" height="512" fps="30" totalTime="1000">
+              <shape id="radial-fill" label="Radial fill" s=".rect" fillType="gradient">
+                <transform><location value="128,128,0"/></transform>
+                <gradient type="radial" startColor="#FFFF0000" endColor="#FF0000FF"
+                  stops="0.000000:#FFFF0000;1.000000:#FF0000FF" start="0.5,0.5" end="1,0.5"/>
+                <property name="size" type="vec2" value="120,80"/>
+              </shape>
+              <shape id="radial-stroke" label="Radial stroke" s=".rect" fillType="none">
+                <transform><location value="384,384,0"/></transform>
+                <path-stroke direction="centered" join="round">
+                  <gradient type="radial" startColor="#FFFF0000" endColor="#FF0000FF"
+                    stops="0.000000:#FFFF0000;1.000000:#FF0000FF" start="0.5,0.5" end="1,0.5"/>
+                  <size value="7"/>
+                </path-stroke>
+                <property name="size" type="vec2" value="120,80"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "radial gradients")
+        fun style(layerName: String, type: String): JsonObj {
+            val layer = imported.document.layers.single { it.name == layerName }
+            val group = layer.raw.arr("shapes")!!.items.filterIsInstance<JsonObj>().single()
+            return group.arr("it")!!.items.filterIsInstance<JsonObj>().single { it.string("ty") == type }
+        }
+
+        assertEquals(2, style("Radial fill", "gf").int("t"))
+        assertEquals(2, style("Radial stroke", "gs").int("t"))
+    }
+
+    @Test
     fun importsGradientStrokeAsEditableGradientStrokeStyle() {
         val xml = """
             <scene title="Gradient stroke" width="512" height="512" fps="30" totalTime="1000">
