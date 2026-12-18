@@ -515,6 +515,36 @@ class AlightMotionXmlImporterTest {
     }
 
     @Test
+    fun preservesEachContourExcludeFlagAcrossXmlRoundTrip() {
+        val xml = """
+            <scene title="Contour exclusion" width="512" height="512" fps="60" totalTime="1000">
+              <shape id="contours" label="Mixed contours" s=".rect" fillType="color">
+                <transform><location value="256,256,0"/></transform>
+                <path>
+                  <contour d="M 0 0 L 20 0 L 20 20 Z" exclude="false"/>
+                  <contour d="M 5 5 L 15 5 L 15 15 Z" exclude="true"/>
+                  <contour d="M 30 30 L 40 30 L 40 40 Z" exclude="false"/>
+                </path>
+                <fillColor value="#ffff0000"/>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "contours")
+        val layer = imported.document.layers.single()
+        val group = layer.raw.arr("shapes")!!.items.filterIsInstance<JsonObj>().single()
+        val items = group.arr("it")!!.items.filterIsInstance<JsonObj>()
+        val paths = items.filter { it.string("ty") == "sh" }
+        assertEquals(listOf(0, 1, 0), paths.map { it.int("_amContourExclude") })
+        assertEquals(2, items.single { it.string("ty") == "fl" }.int("r"))
+
+        layer.raw.putString("nm", "Mixed contours edited")
+        val exported = AlightMotionXmlExporter.export(imported.document).toString(Charsets.UTF_8)
+        assertEquals(1, Regex("exclude=\\"true\\"").findAll(exported).count())
+        assertEquals(2, Regex("exclude=\\"false\\"").findAll(exported).count())
+    }
+
+    @Test
     fun mapsAlightMotionAddBlendModeToNativePlusAndExportsIt() {
         val xml = """
             <scene title="Add blend" width="512" height="512" fps="30" totalTime="3000">
