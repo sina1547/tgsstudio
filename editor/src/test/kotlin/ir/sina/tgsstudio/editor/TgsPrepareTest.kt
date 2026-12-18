@@ -67,6 +67,30 @@ class TgsPrepareTest {
             "Boolean merge operations must not be deleted or approximated")
     }
 
+    @Test fun telegramExportConvertsFillOnlyExcludeToEvenOddAndKeepsRequiredStrokeBooleanOps() {
+        val exclude = """{"ty":"mm","mm":5}"""
+        val stroke = """{"ty":"st","nm":"Stroke","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":2},"lc":2,"lj":2,"ml":4}"""
+        val position = ks(pos = "[256,256,0]")
+
+        val fillSource = docOf("[${layerJson(1, "Fill", position, groupJson(rectJson(), rectJson(), exclude, fillJson, trJson))}]")
+        val beforeEvenOdd = SceneBuilder(fillSource).build(0.0).layers.single().items.single().evenOdd
+        val (fillClean, _) = TgsPrepare.telegramExport(fillSource)
+        val fillGroup = fillClean.layers.single().shapes.single()
+        assertFalse(fillGroup.children.any { it.typeCode == "mm" })
+        assertEquals(2, fillGroup.children.single { it.typeCode == "fl" }.raw.int("r"))
+        assertEquals(beforeEvenOdd, SceneBuilder(fillClean).build(0.0).layers.single().items.single().evenOdd)
+
+        val strokeSource = docOf("[${layerJson(1, "Stroke", position, groupJson(rectJson(), rectJson(), exclude, stroke, trJson))}]")
+        val (strokeClean, _) = TgsPrepare.telegramExport(strokeSource)
+        assertTrue(strokeClean.layers.single().shapes.single().children.any { it.typeCode == "mm" && it.raw.int("mm") == 5 },
+            "A multi-path Exclude stroke must retain its real boolean boundary")
+
+        val singleStrokeSource = docOf("[${layerJson(1, "Single stroke", position, groupJson(rectJson(), exclude, stroke, trJson))}]")
+        val (singleStrokeClean, _) = TgsPrepare.telegramExport(singleStrokeSource)
+        assertFalse(singleStrokeClean.layers.single().shapes.single().children.any { it.typeCode == "mm" },
+            "A one-operand Exclude is a no-op even when followed by a stroke")
+    }
+
     @Test fun keyframeRepairIsReportedAndLeavesValidFilesUntouched() {
         val bad = docOf("""[{"ind":1,"ty":3,"nm":"n","ks":{"o":${p("100")},"r":${p("0")},"p":{"a":1,"k":[{"t":0,"s":[0,0,0]},{"t":60,"s":[100,0,0]}]},"a":${p("[0,0,0]")},"s":${p("[100,100,100]")}},"ip":0,"op":180}]""")
         assertEquals(1, TgsPrepare.repaired(bad).second.keyframeListsRepaired)
