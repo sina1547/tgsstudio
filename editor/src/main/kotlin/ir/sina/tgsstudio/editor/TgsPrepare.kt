@@ -134,19 +134,46 @@ object TgsPrepare {
     }
 
     /**
-     * Lottie's Merge Paths mode 1 only combines the preceding contours into one path.
-     * SceneBuilder already submits those contours together to each following fill/stroke,
-     * so the operator is visually redundant and Telegram rejects Merge Paths in TGS.
-     * Remove only this no-op mode; boolean modes (Add/Subtract/Intersect/Exclude) are
-     * deliberately retained for the validator to reject rather than silently changing art.
+     * Remove merge operators only when they cannot change the path result:
+     * - mode 1 (Merge) only concatenates paths, which this renderer already paints together;
+     * - boolean modes with zero or one preceding path operand are mathematical no-ops.
+     * Keep every multi-operand boolean operation intact for the validator; never approximate
+     * Add/Subtract/Intersect/Exclude by deleting their operator.
      */
     private fun stripNoopMergePaths(value: JsonValue) {
+        fun pathOperandCount(item: JsonObj): Int = when (item.string("ty")) {
+            "sh", "rc", "el", "sr" -> 1
+            "gr" -> item.arr("it")?.items.orEmpty().sumOf { child ->
+                (child as? JsonObj)?.let(::pathOperandCount) ?: 0
+            }
+            else -> 0
+        }
+
         when (value) {
             is JsonObj -> value.fields.values.toList().forEach(::stripNoopMergePaths)
             is JsonArr -> {
-                value.items.removeAll { item ->
-                    val shape = item as? JsonObj
-                    shape?.string("ty") == "mm" && (shape.int("mm") ?: 1) == 1
+                val containsShapeItems = value.items.any { item ->
+                    (item as? JsonObj)?.string("ty") in setOf("sh", "rc", "el", "sr", "gr", "mm", "fl", "st", "gf", "gs", "tr", "tm", "rp")
+                }
+                if (containsShapeItems) {
+                    var precedingPaths = 0
+                    val kept = ArrayList<JsonValue>(value.items.size)
+                    for (item in value.items) {
+                        val shape = item as? JsonObj
+                        if (shape?.string("ty") == "mm") {
+                            val mode = shape.int("mm") ?: 1
+                            val isNoOp = mode == 1 || precedingPaths <= 1
+                            if (!isNoOp) {
+                                kept += item
+                                precedingPaths = 0
+                            }
+                        } else {
+                            kept += item
+                            if (shape != null) precedingPaths += pathOperandCount(shape)
+                        }
+                    }
+                    value.items.clear()
+                    value.items.addAll(kept)
                 }
                 value.items.forEach(::stripNoopMergePaths)
             }
