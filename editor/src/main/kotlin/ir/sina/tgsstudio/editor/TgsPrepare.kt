@@ -141,6 +141,13 @@ object TgsPrepare {
      * Keep every multi-operand boolean operation intact for the validator; never approximate
      * Add/Subtract/Intersect/Exclude by deleting their operator.
      */
+    /**
+     * Remove only operations that are provably no-ops. In particular, Exclude (mode 5)
+     * is a Boolean path operation, not a fill-rule hint: replacing it with even-odd fill
+     * changes geometry for overlapping, nested, and self-intersecting contours. Keep all
+     * non-trivial Boolean operators intact so the Telegram validator can reject unsupported
+     * content rather than silently exporting a visually different sticker.
+     */
     private fun stripNoopMergePaths(value: JsonValue) {
         fun pathOperandCount(item: JsonObj): Int = when (item.string("ty")) {
             "sh", "rc", "el", "sr" -> 1
@@ -167,21 +174,13 @@ object TgsPrepare {
                 }
                 if (containsShapeItems) {
                     var precedingPaths = 0
-                    var excludeIntersections = false
                     val kept = ArrayList<JsonValue>(value.items.size)
-                    for ((index, item) in value.items.withIndex()) {
+                    for (item in value.items) {
                         val shape = item as? JsonObj
                         if (shape?.string("ty") == "mm") {
                             val mode = shape.int("mm") ?: 1
                             when {
-                                mode == 1 -> if (precedingPaths > 0) precedingPaths = 1
-                                mode == 5 && precedingPaths > 1 -> {
-                                    excludeIntersections = true
-                                    val hasStroke = value.items.drop(index + 1).filterIsInstance<JsonObj>()
-                                        .any { it.string("ty") in setOf("st", "gs") }
-                                    if (hasStroke) kept += item
-                                    precedingPaths = 1
-                                }
+                                mode == 1 && precedingPaths > 0 -> precedingPaths = 1
                                 precedingPaths <= 1 -> Unit
                                 else -> {
                                     kept += item
@@ -189,9 +188,6 @@ object TgsPrepare {
                                 }
                             }
                         } else {
-                            if (excludeIntersections && shape != null && shape.string("ty") in setOf("fl", "gf")) {
-                                shape.putInt("r", 2)
-                            }
                             kept += item
                             if (shape != null) precedingPaths += pathOperandCount(shape)
                         }
@@ -204,7 +200,6 @@ object TgsPrepare {
             else -> Unit
         }
     }
-
 
     /**
      * Remove only the common no-op expression emitted by Alight Motion when a static
