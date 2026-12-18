@@ -166,13 +166,24 @@ object TgsPrepare {
                 }
                 if (containsShapeItems) {
                     var precedingPaths = 0
+                    var excludeIntersections = false
                     val kept = ArrayList<JsonValue>(value.items.size)
-                    for (item in value.items) {
+                    for ((index, item) in value.items.withIndex()) {
                         val shape = item as? JsonObj
                         if (shape?.string("ty") == "mm") {
                             val mode = shape.int("mm") ?: 1
                             when {
                                 mode == 1 -> if (precedingPaths > 0) precedingPaths = 1
+                                mode == 5 && precedingPaths > 1 -> {
+                                    excludeIntersections = true
+                                    val followingItems = value.items.drop(index + 1).takeWhile { next ->
+                                        val type = (next as? JsonObj)?.string("ty")
+                                        type !in setOf("sh", "rc", "el", "sr", "gr", "mm")
+                                    }.filterIsInstance<JsonObj>()
+                                    val hasStroke = followingItems.any { it.string("ty") in setOf("st", "gs") }
+                                    if (hasStroke) kept += item
+                                    precedingPaths = 1
+                                }
                                 precedingPaths <= 1 -> Unit
                                 else -> {
                                     kept += item
@@ -180,6 +191,9 @@ object TgsPrepare {
                                 }
                             }
                         } else {
+                            if (excludeIntersections && shape?.string("ty") in setOf("fl", "gf")) {
+                                shape.putInt("r", 2)
+                            }
                             kept += item
                             if (shape != null) precedingPaths += pathOperandCount(shape)
                         }
@@ -192,6 +206,7 @@ object TgsPrepare {
             else -> Unit
         }
     }
+
 
     /**
      * Layer in/out points are expressed in the frame space of their containing composition.
