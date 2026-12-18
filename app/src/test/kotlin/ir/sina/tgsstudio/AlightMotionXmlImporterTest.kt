@@ -993,4 +993,37 @@ class AlightMotionXmlImporterTest {
         assertEquals(3, gradientStroke.obj("g")!!.int("p"))
         assertEquals(7.0, gradientStroke.obj("w")!!.double("k")!!, 0.001)
     }
+
+    @Test
+    fun importsRadialGradientFillAndStrokeWithoutConvertingThemToLinear() {
+        val xml = """
+            <scene title="Radial gradients" width="512" height="512" fps="30" totalTime="1000">
+              <shape id="radial-fill" label="Radial fill" s=".rect" fillType="color">
+                <transform><location value="256,256,0"/></transform>
+                <gradient type="radial" start="0,0" end="1,1"
+                  stops="0.000000:#FFFF0000;1.000000:#FF0000FF"/>
+                <property name="size" type="vec2" value="160,160"/>
+                <path-stroke direction="centered" end-size="6">
+                  <gradient type="radial" start="0,0" end="1,1"
+                    stops="0.000000:#FFFFFFFF;1.000000:#FF00FF00"/>
+                </path-stroke>
+              </shape>
+            </scene>
+        """.trimIndent().toByteArray()
+
+        val imported = AlightMotionXmlImporter.parse(xml, "radial")
+        val layer = imported.document.layers.single()
+        val group = layer.raw.arr("shapes")!!.items.filterIsInstance<JsonObj>().single()
+        val styles = group.arr("it")!!.items.filterIsInstance<JsonObj>()
+        val fill = styles.single { it.string("ty") == "gf" }
+        val stroke = styles.single { it.string("ty") == "gs" }
+
+        assertEquals("radial fill type must survive XML import", 2, fill.int("t"))
+        assertEquals("radial stroke type must survive XML import", 2, stroke.int("t"))
+
+        val scene = SceneBuilder(imported.document).build(0.0)
+        val rendered = scene.layers.single().items
+        assertTrue(rendered.any { it.paint.gradient?.radial == true })
+    }
+
 }
