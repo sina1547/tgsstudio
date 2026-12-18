@@ -1031,12 +1031,17 @@ internal object AlightMotionXmlExporter {
      * editable Alight Motion contours, including animated path keyframes.
      */
     private fun pathShapeXml(item: JsonObj, ip: Double, op: Double, matrix: ShapeMatrix): String {
+        val excludeAttribute = item.int("_amContourExclude")?.let {
+            if (it != 0) " exclude=\"true\"" else " exclude=\"false\""
+        }.orEmpty()
         val property = item.obj("ks") ?: return ""
         val value = property["k"]
         val staticPath = value as? JsonObj
         if (staticPath != null) {
             val d = pathData(staticPath, matrix)
-            return if (d.isBlank()) "" else "<path d=\"" + esc(d) + "\"/>"
+            return if (d.isBlank()) "" else if (excludeAttribute.isNotEmpty()) {
+                "<path><contour d=\"" + esc(d) + "\"" + excludeAttribute + "/></path>"
+            } else "<path d=\"" + esc(d) + "\"/>"
         }
 
         val sourceFrames = (value as? JsonArr)?.items?.filterIsInstance<JsonObj>().orEmpty()
@@ -1059,7 +1064,9 @@ internal object AlightMotionXmlExporter {
         if (pathFrames.isEmpty()) return ""
         if (pathFrames.size == 1) {
             val d = pathData(pathFrames.first().second, matrix)
-            return if (d.isBlank()) "" else "<path d=\"" + esc(d) + "\"/>"
+            return if (d.isBlank()) "" else if (excludeAttribute.isNotEmpty()) {
+                "<path><contour d=\"" + esc(d) + "\"" + excludeAttribute + "/></path>"
+            } else "<path d=\"" + esc(d) + "\"/>"
         }
 
         fun pairs(path: JsonObj, key: String): List<Pair<Double, Double>> {
@@ -1114,7 +1121,7 @@ internal object AlightMotionXmlExporter {
             "<knot>" + propertyXml("p", index, "v") +
                 propertyXml("in", index, "i") + propertyXml("out", index, "o") + "</knot>"
         }
-        return "<path><contour closed=\"" + closed + "\">" + knots + "</contour></path>"
+        return "<path><contour closed=\"" + closed + "\"" + excludeAttribute + ">" + knots + "</contour></path>"
     }
     private fun hasKind(item: JsonObj, kind: String): Boolean =
         item.string("ty") == kind || item.arr("it")?.items?.filterIsInstance<JsonObj>()?.any { hasKind(it, kind) } == true
