@@ -216,7 +216,7 @@ object TgsPrepare {
             is JsonObj -> {
                 val expression = value.string("x")?.replace(Regex("\\s+"), "")?.trimEnd(';')
                 if (value.int("a") == 0 && value.has("k") &&
-                    expression in setOf("var$bm_rt;$bm_rt=transform.scale", "$bm_rt=transform.scale")
+                    expression in setOf("var\$bm_rt;\$bm_rt=transform.scale", "\$bm_rt=transform.scale")
                 ) {
                     value.fields.remove("x")
                 }
