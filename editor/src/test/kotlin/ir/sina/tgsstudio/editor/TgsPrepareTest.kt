@@ -40,6 +40,23 @@ class TgsPrepareTest {
         assertEquals(0, TgsPrepare.repaired(rounded).second.starsConverted)
     }
 
+    @Test fun telegramExportRemovesOnlyVisuallyRedundantMergePaths() {
+        val merge = """{"ty":"mm","mm":1}"""
+        val intersect = """{"ty":"mm","mm":4}"""
+        val source = docOf("[${layerJson(1, \"L\", ks(), groupJson(rectJson, rectJson, merge, fillJson, trJson))}]")
+        val before = SceneBuilder(source).build(0.0).layers.single().items.single().contours.size
+
+        val (clean, _) = TgsPrepare.telegramExport(source)
+        val shapeItems = clean.layers.single().shapes.single().children
+        assertFalse(shapeItems.any { it.typeCode == "mm" && (it.raw.int("mm") ?: 1) == 1 })
+        assertEquals(before, SceneBuilder(clean).build(0.0).layers.single().items.single().contours.size)
+
+        val unsupported = docOf("[${layerJson(1, \"L\", ks(), groupJson(rectJson, rectJson, intersect, fillJson, trJson))}]")
+        val (kept, _) = TgsPrepare.telegramExport(unsupported)
+        assertTrue(kept.layers.single().shapes.single().children.any { it.typeCode == "mm" && it.raw.int("mm") == 4 },
+            "Boolean merge operations must not be deleted or approximated")
+    }
+
     @Test fun keyframeRepairIsReportedAndLeavesValidFilesUntouched() {
         val bad = docOf("""[{"ind":1,"ty":3,"nm":"n","ks":{"o":${p("100")},"r":${p("0")},"p":{"a":1,"k":[{"t":0,"s":[0,0,0]},{"t":60,"s":[100,0,0]}]},"a":${p("[0,0,0]")},"s":${p("[100,100,100]")}},"ip":0,"op":180}]""")
         assertEquals(1, TgsPrepare.repaired(bad).second.keyframeListsRepaired)
