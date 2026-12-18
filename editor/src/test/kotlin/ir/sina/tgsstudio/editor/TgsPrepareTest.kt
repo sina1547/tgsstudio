@@ -67,28 +67,27 @@ class TgsPrepareTest {
             "Boolean merge operations must not be deleted or approximated")
     }
 
-    @Test fun telegramExportConvertsFillOnlyExcludeToEvenOddAndKeepsRequiredStrokeBooleanOps() {
+    @Test fun telegramExportPreservesExcludeInsteadOfApproximatingItAsEvenOddFill() {
         val exclude = """{"ty":"mm","mm":5}"""
-        val stroke = """{"ty":"st","nm":"Stroke","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":2},"lc":2,"lj":2,"ml":4}"""
         val position = ks(pos = "[256,256,0]")
-
         val fillSource = docOf("[${layerJson(1, "Fill", position, groupJson(rectJson(), rectJson(), exclude, fillJson, trJson))}]")
-        val beforeEvenOdd = SceneBuilder(fillSource).build(0.0).layers.single().items.single().evenOdd
         val (fillClean, _) = TgsPrepare.telegramExport(fillSource)
         val fillGroup = fillClean.layers.single().shapes.single()
-        assertFalse(fillGroup.children.any { it.typeCode == "mm" })
-        assertEquals(2, fillGroup.children.single { it.typeCode == "fl" }.raw.int("r"))
-        assertEquals(beforeEvenOdd, SceneBuilder(fillClean).build(0.0).layers.single().items.single().evenOdd)
+        assertTrue(
+            fillGroup.children.any { it.typeCode == "mm" && it.raw.int("mm") == 5 },
+            "Exclude must remain a Boolean operation; even-odd fill is not an equivalent replacement",
+        )
+        assertEquals(null, fillGroup.children.single { it.typeCode == "fl" }.raw.int("r"))
 
+        val stroke = """{"ty":"st","nm":"Stroke","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":2},"lc":2,"lj":2,"ml":4}"""
         val strokeSource = docOf("[${layerJson(1, "Stroke", position, groupJson(rectJson(), rectJson(), exclude, stroke, trJson))}]")
         val (strokeClean, _) = TgsPrepare.telegramExport(strokeSource)
-        assertTrue(strokeClean.layers.single().shapes.single().children.any { it.typeCode == "mm" && it.raw.int("mm") == 5 },
-            "A multi-path Exclude stroke must retain its real boolean boundary")
+        assertTrue(strokeClean.layers.single().shapes.single().children.any { it.typeCode == "mm" && it.raw.int("mm") == 5 })
 
-        val singleStrokeSource = docOf("[${layerJson(1, "Single stroke", position, groupJson(rectJson(), exclude, stroke, trJson))}]")
-        val (singleStrokeClean, _) = TgsPrepare.telegramExport(singleStrokeSource)
-        assertFalse(singleStrokeClean.layers.single().shapes.single().children.any { it.typeCode == "mm" },
-            "A one-operand Exclude is a no-op even when followed by a stroke")
+        val singleOperand = docOf("[${layerJson(1, "Single", position, groupJson(rectJson(), exclude, fillJson, trJson))}]")
+        val (singleClean, _) = TgsPrepare.telegramExport(singleOperand)
+        assertFalse(singleClean.layers.single().shapes.single().children.any { it.typeCode == "mm" },
+            "A one-operand Exclude is a mathematical no-op")
     }
 
     @Test fun telegramExportRemovesOnlyStaticSelfReferentialScaleExpressions() {
