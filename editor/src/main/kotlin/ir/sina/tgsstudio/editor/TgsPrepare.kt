@@ -34,6 +34,7 @@ object TgsPrepare {
     fun telegramExport(doc: LottieDocument): Pair<LottieDocument, RepairReport> {
         val (copy, report) = repaired(doc)
         normalizeTelegramRootComposition(copy)
+        stripNoopMergePaths(copy.root)
         clipCompositionLayerRanges(copy.root)
         simplifyAnimatedPaths(copy.root)
         compactFloatingPointPrecision(copy.root)
@@ -130,6 +131,27 @@ object TgsPrepare {
         root["ip"] = JsonNum(sourceIp)
         root["op"] = JsonNum(telegramOutPoint)
         root["layers"] = JsonArr(mutableListOf(wrapperLayer))
+    }
+
+    /**
+     * Lottie's Merge Paths mode 1 only combines the preceding contours into one path.
+     * SceneBuilder already submits those contours together to each following fill/stroke,
+     * so the operator is visually redundant and Telegram rejects Merge Paths in TGS.
+     * Remove only this no-op mode; boolean modes (Add/Subtract/Intersect/Exclude) are
+     * deliberately retained for the validator to reject rather than silently changing art.
+     */
+    private fun stripNoopMergePaths(value: JsonValue) {
+        when (value) {
+            is JsonObj -> value.fields.values.toList().forEach(::stripNoopMergePaths)
+            is JsonArr -> {
+                value.items.removeAll { item ->
+                    val shape = item as? JsonObj
+                    shape?.string("ty") == "mm" && (shape.int("mm") ?: 1) == 1
+                }
+                value.items.forEach(::stripNoopMergePaths)
+            }
+            else -> Unit
+        }
     }
 
     /**
