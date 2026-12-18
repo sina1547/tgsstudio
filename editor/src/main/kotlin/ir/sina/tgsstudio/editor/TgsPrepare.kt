@@ -176,11 +176,8 @@ object TgsPrepare {
                                 mode == 1 -> if (precedingPaths > 0) precedingPaths = 1
                                 mode == 5 && precedingPaths > 1 -> {
                                     excludeIntersections = true
-                                    val followingItems = value.items.drop(index + 1).takeWhile { next ->
-                                        val type = (next as? JsonObj)?.string("ty")
-                                        type !in setOf("sh", "rc", "el", "sr", "gr", "mm")
-                                    }.filterIsInstance<JsonObj>()
-                                    val hasStroke = followingItems.any { it.string("ty") in setOf("st", "gs") }
+                                    val hasStroke = value.items.drop(index + 1).filterIsInstance<JsonObj>()
+                                        .any { it.string("ty") in setOf("st", "gs") }
                                     if (hasStroke) kept += item
                                     precedingPaths = 1
                                 }
