@@ -77,7 +77,7 @@ class AlightMotionXmlExporterTest {
         val xml = AlightMotionXmlExporter.export(document).toString(Charsets.UTF_8)
         assertTrue("Radial gradient type must survive XML export", xml.contains("type=\"radial\""))
         assertTrue("All three color stops must be serialized", xml.contains("stopCount=\"3\""))
-        assertTrue("Gradient start and end geometry must be serialized", xml.contains("start=\"12,24\"") && xml.contains("end=\"90,24\""))
+        assertTrue("Gradient start and end geometry must be serialized", xml.contains("start=\"12.000000,24.000000\"") && xml.contains("end=\"90.000000,24.000000\""))
 
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "fallback")
         val rendered = SceneBuilder(imported.document).build(0.0)
@@ -107,7 +107,7 @@ class AlightMotionXmlExporterTest {
         """.trimIndent()
         val document = TgsCodec.fromJson(json)
         val xml = AlightMotionXmlExporter.export(document).toString(Charsets.UTF_8)
-        assertTrue("Primitive must be exported as transformed contour geometry", xml.contains("d=\"M 40 50 L 120 50 L 120 70 L 40 70 Z\""))
+        assertTrue("Primitive must be exported as transformed contour geometry", xml.contains("d=\"M 40.000000 50.000000 L 120.000000 50.000000 L 120.000000 70.000000 L 40.000000 70.000000 Z\""))
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "fallback")
         val rendered = SceneBuilder(imported.document).build(0.0)
         assertTrue("Pivot-transformed primitive must remain renderable",
