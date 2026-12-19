@@ -56,4 +56,61 @@ class AlightMotionXmlExporterTest {
             assertTrue("$name must have renderable contour geometry", layer.items.any { item -> item.contours.isNotEmpty() })
         }
     }
+
+    @Test
+    fun roundTripsRadialGradientTypeGeometryAndAllColorStops() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":180,"w":512,"h":512,"nm":"Radial gradient regression",
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Radial","ip":0,"op":180,
+                "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                "shapes":[{"ty":"gr","it":[
+                  {"ty":"sh","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"v":[[-40,-40],[40,-40],[0,40]],"c":true}}},
+                  {"ty":"gf","t":2,"r":1,"o":{"a":0,"k":100},"g":{"p":3,"k":{"a":0,"k":[0,1,0,0,1,0.5,0,1,0,1,0,0,1]}},"s":{"a":0,"k":[12,24]},"e":{"a":0,"k":[90,24]},"h":{"a":0,"k":0},"a":{"a":0,"k":0}},
+                  {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                ]}]
+              }]
+            }
+        """.trimIndent()
+        val document = TgsCodec.fromJson(json)
+        val xml = AlightMotionXmlExporter.export(document).toString(Charsets.UTF_8)
+        assertTrue("Radial gradient type must survive XML export", xml.contains("type=\"radial\""))
+        assertTrue("All three color stops must be serialized", xml.contains("stopCount=\"3\""))
+        assertTrue("Gradient start and end geometry must be serialized", xml.contains("start=\"12,24\"") && xml.contains("end=\"90,24\""))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "fallback")
+        val rendered = SceneBuilder(imported.document).build(0.0)
+        val gradient = rendered.layers.single { it.name == "Radial" }.items
+            .first { it.paint.gradient != null }.paint.gradient!!
+        assertTrue("Imported gradient must remain radial", gradient.radial)
+        assertTrue("All three gradient stops must remain editable/renderable", gradient.stops.size == 3)
+        assertTrue("Radial gradient start point must be retained", kotlin.math.abs(gradient.x0 - 12.0) < 0.001 && kotlin.math.abs(gradient.y0 - 24.0) < 0.001)
+        assertTrue("Radial gradient end point must be retained", kotlin.math.abs(gradient.x1 - 90.0) < 0.001 && kotlin.math.abs(gradient.y1 - 24.0) < 0.001)
+    }
+
+    @Test
+    fun exportsPrimitiveGeometryWithItsGroupPivotTransformApplied() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":180,"w":512,"h":512,"nm":"Primitive pivot regression",
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Pivoted rectangle","ip":0,"op":180,
+                "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                "shapes":[{"ty":"gr","it":[
+                  {"ty":"rc","s":{"a":0,"k":[40,20]},"p":{"a":0,"k":[0,0]},"r":{"a":0,"k":0}},
+                  {"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100},"r":1},
+                  {"ty":"tr","a":{"a":0,"k":[10,20]},"p":{"a":0,"k":[100,80]},"s":{"a":0,"k":[200,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                ]}]
+              }]
+            }
+        """.trimIndent()
+        val document = TgsCodec.fromJson(json)
+        val xml = AlightMotionXmlExporter.export(document).toString(Charsets.UTF_8)
+        assertTrue("Primitive must be exported as transformed contour geometry", xml.contains("d=\"M 40 50 L 120 50 L 120 70 L 40 70 Z\""))
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "fallback")
+        val rendered = SceneBuilder(imported.document).build(0.0)
+        assertTrue("Pivot-transformed primitive must remain renderable",
+            rendered.layers.single { it.name == "Pivoted rectangle" }.items.any { it.contours.isNotEmpty() })
+    }
 }
