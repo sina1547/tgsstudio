@@ -3,6 +3,7 @@ package ir.sina.tgsstudio
 import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.document.json.*
 import java.util.Locale
+import kotlin.math.ceil
 
 /** Loss-aware Alight Motion XML export. Unchanged imported layers retain their source XML subtree. */
 internal object AlightMotionXmlExporter {
@@ -16,7 +17,7 @@ internal object AlightMotionXmlExporter {
         attrs["exportWidth"] = document.width.toString()
         attrs["exportHeight"] = document.height.toString()
         attrs["fps"] = fmt(document.frameRate)
-        attrs["totalTime"] = fmt(document.durationSeconds * 1000.0)
+        attrs["totalTime"] = timeEndMs(document.durationFrames, document.frameRate).toString()
         if (attrs["bgcolor"].isNullOrBlank()) attrs["bgcolor"] = "#00000000"
         val header = attrs.entries.joinToString(" ") { it.key + "=\"" + esc(it.value) + "\"" }
         val assets = root.arr("assets")
@@ -39,8 +40,8 @@ internal object AlightMotionXmlExporter {
         val parentAttribute = layer.int("parent")?.let { " parent=\"" + it + "\"" }.orEmpty()
         val hiddenAttribute = if (layer.bool("hd") == true) " hidden=\"true\"" else ""
         val common = "id=\"" + id + "\" label=\"" + esc(name) + "\" startTime=\"" +
-            fmt(ip * 1000.0 / fps.coerceAtLeast(1.0)) + "\" endTime=\"" +
-            fmt(op * 1000.0 / fps.coerceAtLeast(1.0)) + "\"" + parentAttribute + hiddenAttribute + blendAttribute
+            timeStartMs(ip, fps).toString() + "\" endTime=\"" +
+            timeEndMs(op, fps).toString() + "\"" + parentAttribute + hiddenAttribute + blendAttribute
         val transform = transformXml(layer.obj("ks"), ip, op)
         return when (type) {
             4 -> {
@@ -80,8 +81,9 @@ internal object AlightMotionXmlExporter {
         val layers = asset.arr("layers")?.items?.filterIsInstance<JsonObj>()?.asReversed()?.joinToString("\n") {
             layerXml(it, fps, assets)
         }.orEmpty()
+        val endFrame = asset.arr("layers")?.items?.filterIsInstance<JsonObj>()?.maxOfOrNull { it.double("op") ?: 0.0 } ?: fps * 3.0
         return "<scene title=\"" + esc(asset.string("nm") ?: "") + "\" width=\"" + w +
-            "\" height=\"" + h + "\" fps=\"" + fmt(fps) + "\" totalTime=\"3000\">" + layers + "</scene>"
+            "\" height=\"" + h + "\" fps=\"" + fmt(fps) + "\" totalTime=\"" + timeEndMs(endFrame, fps) + "\">" + layers + "</scene>"
     }
 
     private fun blendName(mode: Int): String? = when (mode) {
@@ -454,6 +456,13 @@ internal object AlightMotionXmlExporter {
             else -> emptyList()
         }
     }
+    /** Native AbsentMotion scene times are inclusive integer milliseconds; Lottie out-points are exclusive. */
+    private fun timeStartMs(frame: Double, fps: Double): Long =
+        ceil(frame.coerceAtLeast(0.0) * 1000.0 / fps.coerceAtLeast(1.0)).toLong()
+
+    private fun timeEndMs(outFrame: Double, fps: Double): Long =
+        (timeStartMs(outFrame, fps) - 1L).coerceAtLeast(0L)
+
     private fun fmt(v: Double): String = String.format(Locale.US, "%.6f", v)
     private fun esc(s: String): String = s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "&apos;")
 }
