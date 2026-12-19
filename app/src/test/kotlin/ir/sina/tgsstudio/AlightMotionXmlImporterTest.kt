@@ -6,6 +6,7 @@ import ir.sina.tgsstudio.document.json.JsonObj
 import ir.sina.tgsstudio.editor.AnimatedProps
 import ir.sina.tgsstudio.editor.LayerTarget
 import ir.sina.tgsstudio.document.json.JsonWriter
+import ir.sina.tgsstudio.parser.TgsCodec
 import java.util.zip.GZIPInputStream
 import ir.sina.tgsstudio.renderer.SceneBuilder
 import ir.sina.tgsstudio.renderer.hasDrawableContent
@@ -811,6 +812,28 @@ class AlightMotionXmlImporterTest {
         val scene = SceneBuilder(imported.document).build(0.0)
         assertEquals(setOf("Later target", "Matte source"), scene.layers.map { it.name }.toSet())
         assertTrue(scene.layers.all { it.matte == null })
+    }
+
+
+    @Test
+    fun exportsExclusiveLottieOutPointAsInclusiveIntegerMillisecondTimeline() {
+        val document = TgsCodec.fromJson("""
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":180,"w":512,"h":512,
+              "layers":[
+                {"ty":3,"ind":1,"nm":"Timeline layer","ip":0,"op":180,
+                 "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},
+                       "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}}
+              ]
+            }
+        """.trimIndent())
+        val xml = AlightMotionXmlExporter.export(document).toString(Charsets.UTF_8)
+        assertTrue("Three seconds at 60 fps must end at inclusive millisecond 2999",
+            xml.contains("totalTime=\"2999\""))
+        assertTrue("The layer out-point must also be converted to an inclusive endpoint",
+            xml.contains("endTime=\"2999\""))
+        assertTrue("Timeline attributes must not be decimal strings",
+            !Regex("(?:totalTime|startTime|endTime)=\"[0-9]+\\.[0-9]+\"").containsMatchIn(xml))
     }
 
 }
