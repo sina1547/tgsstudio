@@ -171,7 +171,7 @@ internal object AlightMotionXmlExporter {
             val gradient = item.obj("g")
             val nums = (gradient?.obj("k")?.get("k") as? JsonArr)?.toDoubles().orEmpty()
             val colorCount = gradient?.int("p") ?: (nums.size / 4).coerceAtLeast(2)
-            val a = if (nums.size >= 4) colorHex(nums.subList(1, 4) + (nums.getOrNull(4) ?: 1.0)) else "#FF1F7AFF"
+            val a = if (nums.size >= 4) colorHex(nums.subList(1, 4) + 1.0) else "#FF1F7AFF"
             val lastOffset = ((colorCount - 1).coerceAtLeast(0) * 4)
             val b = if (nums.size >= lastOffset + 4) colorHex(nums.subList(lastOffset + 1, lastOffset + 4) + (nums.getOrNull(lastOffset + 4) ?: 1.0)) else "#FF8C40F0"
             val type = if ((item.int("t") ?: 1) == 2) "radial" else "linear"
