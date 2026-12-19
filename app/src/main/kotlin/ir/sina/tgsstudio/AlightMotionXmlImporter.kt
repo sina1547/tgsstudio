@@ -355,9 +355,29 @@ internal object AlightMotionXmlImporter {
         val gradient = e.descendants().firstOrNull { it.localTag() == "gradient" }
         if (fillType !in setOf("none", "stroke")) {
             if (gradient != null) {
-                val first = parseColor(gradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)
-                val last = parseColor(gradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
-                items += Creator.gradientFill(first, last)
+                val fallbackFirst = parseColor(gradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)
+                val fallbackLast = parseColor(gradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
+                val encodedStops = gradient.getAttribute("stops").numbers()
+                val colorStopCount = gradient.getAttribute("stopCount").toIntOrNull()
+                    ?.coerceIn(2, 64) ?: 2
+                val stopValues = if (encodedStops.size >= colorStopCount * 4) encodedStops else doubleArrayOf(
+                    0.0, fallbackFirst.r, fallbackFirst.g, fallbackFirst.b,
+                    1.0, fallbackLast.r, fallbackLast.g, fallbackLast.b,
+                )
+                val start = gradient.getAttribute("start").takeIf { it.isNotBlank() }?.numbers()
+                    ?.takeIf { it.size >= 2 } ?: doubleArrayOf(0.0, 0.0)
+                val end = gradient.getAttribute("end").takeIf { it.isNotBlank() }?.numbers()
+                    ?.takeIf { it.size >= 2 } ?: doubleArrayOf(100.0, 0.0)
+                val type = if (gradient.getAttribute("type").trim().equals("radial", ignoreCase = true)) 2.0 else 1.0
+                val highlight = gradient.getAttribute("highlight").toDoubleOrNull() ?: 0.0
+                val angle = gradient.getAttribute("angle").toDoubleOrNull() ?: 0.0
+                items += obj(
+                    "ty" to str("gf"), "nm" to str("Gradient Fill"),
+                    "o" to staticProp(100.0), "r" to num(1), "bm" to num(0), "t" to num(type),
+                    "g" to obj("p" to num(colorStopCount), "k" to staticProp(*stopValues)),
+                    "s" to staticProp(start[0], start[1]), "e" to staticProp(end[0], end[1]),
+                    "h" to staticProp(highlight), "a" to staticProp(angle),
+                )
             } else if (fill != null || fillType == "color") {
                 items += Creator.fill(fill ?: Rgba(1.0, 1.0, 1.0, 1.0))
             }
