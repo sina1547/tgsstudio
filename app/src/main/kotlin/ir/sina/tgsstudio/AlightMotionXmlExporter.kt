@@ -168,12 +168,22 @@ internal object AlightMotionXmlExporter {
         "sh" -> pathShapeXml(item, ip, op, parentMatrix)
         "fl" -> "<fillColor value=\"" + colorHex(item.obj("c")?.get("k")) + "\"/>"
         "gf" -> {
-            val values = item.obj("g")?.obj("k")?.obj("k")?.arr("unused")?.toDoubles().orEmpty()
-            val stops = item.obj("g")?.obj("k")?.get("k") as? JsonArr
-            val nums = stops?.toDoubles().orEmpty()
-            val a = if (nums.size >= 8) colorHex(nums.subList(1, 5)) else "#FF1F7AFF"
-            val b = if (nums.size >= 8) colorHex(nums.takeLast(4)) else "#FF8C40F0"
-            "<gradient type=\"linear\" startColor=\"" + a + "\" endColor=\"" + b + "\" start=\"0,0\" end=\"1,0\"/>"
+            val gradient = item.obj("g")
+            val nums = (gradient?.obj("k")?.get("k") as? JsonArr)?.toDoubles().orEmpty()
+            val colorCount = gradient?.int("p") ?: (nums.size / 4).coerceAtLeast(2)
+            val a = if (nums.size >= 4) colorHex(nums.subList(1, 4) + (nums.getOrNull(4) ?: 1.0)) else "#FF1F7AFF"
+            val lastOffset = ((colorCount - 1).coerceAtLeast(0) * 4)
+            val b = if (nums.size >= lastOffset + 4) colorHex(nums.subList(lastOffset + 1, lastOffset + 4) + (nums.getOrNull(lastOffset + 4) ?: 1.0)) else "#FF8C40F0"
+            val type = if ((item.int("t") ?: 1) == 2) "radial" else "linear"
+            val start = valueString(item.obj("s")?.get("k"))
+            val end = valueString(item.obj("e")?.get("k"))
+            val highlight = valueString(item.obj("h")?.get("k") ?: JsonNum(0.0))
+            val angle = valueString(item.obj("a")?.get("k") ?: JsonNum(0.0))
+            val stops = nums.joinToString(",") { fmt(it) }
+            "<gradient type=\"" + type + "\" startColor=\"" + a + "\" endColor=\"" + b +
+                "\" start=\"" + esc(start) + "\" end=\"" + esc(end) + "\" stopCount=\"" +
+                colorCount + "\" stops=\"" + esc(stops) + "\" highlight=\"" + esc(highlight) +
+                "\" angle=\"" + esc(angle) + "\"/>"
         }
         "st" -> "<path-stroke direction=\"centered\" join=\"round\"><color value=\"" +
             colorHex(item.obj("c")?.get("k")) + "\"/><size value=\"" +
@@ -182,23 +192,75 @@ internal object AlightMotionXmlExporter {
             esc(valueString(item.obj("s")?.get("k"))) + "\"/><property name=\"cornerRadius\" type=\"float\" value=\"" +
             esc(valueString(item.obj("r")?.get("k"))) + "\"/>"
         "el" -> "<property name=\"size\" type=\"vec2\" value=\"" + esc(valueString(item.obj("s")?.get("k"))) + "\"/>"
-        "sr" -> {
-            val star = (item.int("sy") ?: 1) == 1
-            val properties = if (star) listOf(
-                "pointCount" to item.obj("pt")?.get("k"),
-                "outerRadius" to item.obj("or")?.get("k"),
-                "innerRadius" to item.obj("ir")?.get("k"),
-                "offsetAngle" to item.obj("r")?.get("k"),
-            ) else listOf(
-                "sideCount" to item.obj("pt")?.get("k"),
-                "radius" to item.obj("or")?.get("k"),
-                "offsetAngle" to item.obj("r")?.get("k"),
-            )
-            properties.filter { it.second != null }.joinToString("") { (name, value) ->
-                "<property name=\"" + name + "\" type=\"float\" value=\"" + esc(valueString(value)) + "\"/>"
+        "rc", "el", "sr" -> primitivePathXml(item, parentMatrix)
+        else -> ""
+    }
+
+    private fun primitivePathXml(item: JsonObj, parentMatrix: ShapeMatrix): String {
+        fun values(key: String, fallback: List<Double>): List<Double> {
+            val raw = item.obj(key)?.get("k") ?: return fallback
+            val sample = if (raw is JsonArr && raw.items.firstOrNull() is JsonObj) (raw.items.first() as JsonObj)["s"] else raw
+            return when (sample) {
+                is JsonArr -> sample.toDoubles()
+                is JsonNum -> listOf(sample.value.toDouble())
+                else -> fallback
             }
         }
-        else -> ""
+        val position = values("p", listOf(0.0, 0.0))
+        val matrix = parentMatrix * ShapeMatrix(1.0, 0.0, 0.0, 1.0,
+            position.getOrElse(0) { 0.0 }, position.getOrElse(1) { 0.0 })
+        fun point(x: Double, y: Double): String {
+            val p = matrix.point(x, y)
+            return fmt(p.first) + " " + fmt(p.second)
+        }
+        val d = when (item.string("ty")) {
+            "rc" -> {
+                val size = values("s", listOf(100.0, 100.0))
+                val w = size.getOrElse(0) { 100.0 }.coerceAtLeast(0.0) / 2.0
+                val h = size.getOrElse(1) { w * 2.0 }.coerceAtLeast(0.0) / 2.0
+                val radius = values("r", listOf(0.0)).firstOrNull()?.coerceIn(0.0, minOf(w, h)) ?: 0.0
+                if (radius <= 0.0) "M " + point(-w, -h) + " L " + point(w, -h) + " L " +
+                    point(w, h) + " L " + point(-w, h) + " Z"
+                else {
+                    val k = 0.5522847498307936
+                    "M " + point(-w + radius, -h) + " L " + point(w - radius, -h) +
+                    " C " + point(w - radius + k * radius, -h) + " " + point(w, -h + radius - k * radius) +
+                    " " + point(w, -h + radius) + " L " + point(w, h - radius) +
+                    " C " + point(w, h - radius + k * radius) + " " + point(w - radius + k * radius, h) +
+                    " " + point(w - radius, h) + " L " + point(-w + radius, h) +
+                    " C " + point(-w + radius - k * radius, h) + " " + point(-w, h - radius + k * radius) +
+                    " " + point(-w, h - radius) + " L " + point(-w, -h + radius) +
+                    " C " + point(-w, -h + radius - k * radius) + " " + point(-w + radius - k * radius, -h) +
+                    " " + point(-w + radius, -h) + " Z"
+                }
+            }
+            "el" -> {
+                val size = values("s", listOf(100.0, 100.0))
+                val rx = size.getOrElse(0) { 100.0 } / 2.0
+                val ry = size.getOrElse(1) { size.getOrElse(0) { 100.0 } } / 2.0
+                val k = 0.5522847498307936
+                "M " + point(0.0, -ry) + " C " + point(k * rx, -ry) + " " + point(rx, -k * ry) +
+                    " " + point(rx, 0.0) + " C " + point(rx, k * ry) + " " + point(k * rx, ry) +
+                    " " + point(0.0, ry) + " C " + point(-k * rx, ry) + " " + point(-rx, k * ry) +
+                    " " + point(-rx, 0.0) + " C " + point(-rx, -k * ry) + " " + point(-k * rx, -ry) +
+                    " " + point(0.0, -ry) + " Z"
+            }
+            "sr" -> {
+                val count = values("pt", listOf(5.0)).firstOrNull()?.toInt()?.coerceIn(3, 64) ?: 5
+                val star = (item.int("sy") ?: 1) == 1
+                val outer = values("or", listOf(100.0)).firstOrNull() ?: 100.0
+                val inner = values("ir", listOf(outer / 2.0)).firstOrNull() ?: outer / 2.0
+                val rotation = Math.toRadians(values("r", listOf(0.0)).firstOrNull() ?: 0.0) - Math.PI / 2.0
+                val vertices = if (star) count * 2 else count
+                (0 until vertices).joinToString(" ") { i ->
+                    val radius = if (star && i % 2 == 1) inner else outer
+                    val angle = rotation + 2.0 * Math.PI * i / vertices
+                    (if (i == 0) "M " else "L ") + point(kotlin.math.cos(angle) * radius, kotlin.math.sin(angle) * radius)
+                } + " Z"
+            }
+            else -> ""
+        }
+        return if (d.isBlank()) "" else "<path d=\"" + esc(d) + "\"/>"
     }
 
     private data class ShapeMatrix(
