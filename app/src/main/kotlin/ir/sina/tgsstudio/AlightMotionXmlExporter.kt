@@ -190,10 +190,6 @@ internal object AlightMotionXmlExporter {
         "st" -> "<path-stroke direction=\"centered\" join=\"round\"><color value=\"" +
             colorHex(item.obj("c")?.get("k")) + "\"/><size value=\"" +
             esc(valueString(item.obj("w")?.get("k"))) + "\"/></path-stroke>"
-        "rc" -> "<property name=\"size\" type=\"vec2\" value=\"" +
-            esc(valueString(item.obj("s")?.get("k"))) + "\"/><property name=\"cornerRadius\" type=\"float\" value=\"" +
-            esc(valueString(item.obj("r")?.get("k"))) + "\"/>"
-        "el" -> "<property name=\"size\" type=\"vec2\" value=\"" + esc(valueString(item.obj("s")?.get("k"))) + "\"/>"
         "rc", "el", "sr" -> primitivePathXml(item, parentMatrix)
         else -> ""
     }
