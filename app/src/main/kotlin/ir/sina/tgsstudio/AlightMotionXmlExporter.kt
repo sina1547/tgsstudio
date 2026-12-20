@@ -268,7 +268,11 @@ internal object AlightMotionXmlExporter {
             children.filter { it.string("ty") != "tr" }.joinToString("") { shapeXml(it, ip, op, matrix) }
         }
         "sh" -> pathShapeXml(item, ip, op, parentMatrix)
-        "fl" -> "<fillColor value=\"" + colorHex(item.obj("c")?.get("k")) + "\"/>"
+        "fl" -> {
+            val opacity = combinedOpacityProperty(parentMatrix.opacityTracks, item.obj("o"), ip, op)
+            "<fillColor value=\"" + colorHex(item.obj("c")?.get("k")) + "\">" +
+                propXml("opacity", opacity, ip, op, 0.01) + "</fillColor>"
+        }
         "gf" -> {
             val gradient = item.obj("g")
             val nums = gradient?.obj("k")?.get("k")?.let(::sampleGradientValues).orEmpty()
@@ -279,20 +283,53 @@ internal object AlightMotionXmlExporter {
             val type = if ((item.int("t") ?: 1) == 2) "radial" else "linear"
             val startValues = item.obj("s")?.get("k")?.let(::sampleGradientValues).orEmpty()
             val endValues = item.obj("e")?.get("k")?.let(::sampleGradientValues).orEmpty()
-            val start = if (startValues.isNotEmpty()) startValues.joinToString(",") { fmt(it) } else valueString(item.obj("s")?.get("k"))
-            val end = if (endValues.isNotEmpty()) endValues.joinToString(",") { fmt(it) } else valueString(item.obj("e")?.get("k"))
+            val transformedStart = if (startValues.size >= 2) parentMatrix.point(startValues[0], startValues[1]).let { listOf(it.first, it.second) + startValues.drop(2) } else startValues
+            val transformedEnd = if (endValues.size >= 2) parentMatrix.point(endValues[0], endValues[1]).let { listOf(it.first, it.second) + endValues.drop(2) } else endValues
+            val start = if (transformedStart.isNotEmpty()) transformedStart.joinToString(",") { fmt(it) } else valueString(item.obj("s")?.get("k"))
+            val end = if (transformedEnd.isNotEmpty()) transformedEnd.joinToString(",") { fmt(it) } else valueString(item.obj("e")?.get("k"))
             val highlight = valueString(item.obj("h")?.get("k") ?: JsonNum(0.0))
             val angle = valueString(item.obj("a")?.get("k") ?: JsonNum(0.0))
             val stops = nums.joinToString(",") { fmt(it) }
+            val opacity = combinedOpacityProperty(parentMatrix.opacityTracks, item.obj("o"), ip, op)
             val native = "<gradient type=\"" + type + "\" startColor=\"" + first + "\" endColor=\"" + last +
                 "\" start=\"" + esc(start) + "\" end=\"" + esc(end) + "\" stopCount=\"" +
                 colorCount + "\" stops=\"" + esc(stops) + "\" highlight=\"" + esc(highlight) +
-                "\" angle=\"" + esc(angle) + "\"/>"
-            native + multiColorGradientEffect(nums, colorCount, startValues, endValues)
+                "\" angle=\"" + esc(angle) + "\">" + propXml("opacity", opacity, ip, op, 0.01) + "</gradient>"
+            native + multiColorGradientEffect(nums, colorCount, transformedStart, transformedEnd)
         }
-        "st" -> "<path-stroke direction=\"centered\" join=\"round\"><color value=\"" +
-            colorHex(item.obj("c")?.get("k")) + "\"/><size value=\"" +
-            esc(valueString(item.obj("w")?.get("k"))) + "\"/></path-stroke>"
+        "st" -> {
+            val opacity = combinedOpacityProperty(parentMatrix.opacityTracks, item.obj("o"), ip, op)
+            "<path-stroke direction=\"centered\" join=\"round\"><color value=\"" +
+                colorHex(item.obj("c")?.get("k")) + "\"/><size value=\"" +
+                esc(valueString(item.obj("w")?.get("k"))) + "\"/>" +
+                propXml("opacity", opacity, ip, op, 0.01) + "</path-stroke>"
+        }
+        "gs" -> {
+            val gradient = item.obj("g")
+            val nums = gradient?.obj("k")?.get("k")?.let(::sampleGradientValues).orEmpty()
+            val colorCount = (gradient?.int("p") ?: (nums.size / 4).coerceAtLeast(2)).coerceIn(2, 64)
+            val first = if (nums.size >= 4) gradientStopColor(nums, colorCount, 0) else "#FF1F7AFF"
+            val lastOffset = (colorCount - 1) * 4
+            val last = if (nums.size >= lastOffset + 4) gradientStopColor(nums, colorCount, colorCount - 1) else "#FF8C40F0"
+            val type = if ((item.int("t") ?: 1) == 2) "radial" else "linear"
+            val startValues = item.obj("s")?.get("k")?.let(::sampleGradientValues).orEmpty()
+            val endValues = item.obj("e")?.get("k")?.let(::sampleGradientValues).orEmpty()
+            val transformedStart = if (startValues.size >= 2) parentMatrix.point(startValues[0], startValues[1]).let { listOf(it.first, it.second) + startValues.drop(2) } else startValues
+            val transformedEnd = if (endValues.size >= 2) parentMatrix.point(endValues[0], endValues[1]).let { listOf(it.first, it.second) + endValues.drop(2) } else endValues
+            val start = if (transformedStart.isNotEmpty()) transformedStart.joinToString(",") { fmt(it) } else valueString(item.obj("s")?.get("k"))
+            val end = if (transformedEnd.isNotEmpty()) transformedEnd.joinToString(",") { fmt(it) } else valueString(item.obj("e")?.get("k"))
+            val highlight = valueString(item.obj("h")?.get("k") ?: JsonNum(0.0))
+            val angle = valueString(item.obj("a")?.get("k") ?: JsonNum(0.0))
+            val stops = nums.joinToString(",") { fmt(it) }
+            val opacity = combinedOpacityProperty(parentMatrix.opacityTracks, item.obj("o"), ip, op)
+            val width = propXml("size", item.obj("w"), ip, op)
+            val opacityXml = propXml("opacity", opacity, ip, op, 0.01)
+            val gradientXml = "<gradient type=\"" + type + "\" startColor=\"" + first + "\" endColor=\"" + last +
+                "\" start=\"" + esc(start) + "\" end=\"" + esc(end) + "\" stopCount=\"" +
+                colorCount + "\" stops=\"" + esc(stops) + "\" highlight=\"" + esc(highlight) +
+                "\" angle=\"" + esc(angle) + "\"/>"
+            "<path-stroke direction=\"centered\" join=\"round\">" + width + opacityXml + gradientXml + "</path-stroke>"
+        }
         "rc", "el", "sr" -> primitivePathXml(item, parentMatrix)
         else -> ""
     }
@@ -366,6 +403,7 @@ internal object AlightMotionXmlExporter {
 
     private data class ShapeMatrix(
         val a: Double, val b: Double, val c: Double, val d: Double, val tx: Double, val ty: Double,
+        val opacityTracks: List<JsonObj> = emptyList(),
     ) {
         fun point(x: Double, y: Double): Pair<Double, Double> = (a * x + c * y + tx) to (b * x + d * y + ty)
         fun vector(x: Double, y: Double): Pair<Double, Double> = (a * x + c * y) to (b * x + d * y)
@@ -373,6 +411,7 @@ internal object AlightMotionXmlExporter {
             a * other.a + c * other.b, b * other.a + d * other.b,
             a * other.c + c * other.d, b * other.c + d * other.d,
             a * other.tx + c * other.ty + tx, b * other.tx + d * other.ty + ty,
+            opacityTracks + other.opacityTracks,
         )
         companion object { val Identity = ShapeMatrix(1.0, 0.0, 0.0, 1.0, 0.0, 0.0) }
     }
@@ -406,7 +445,23 @@ internal object AlightMotionXmlExporter {
         val ay = anchor.getOrElse(1) { 0.0 }
         return ShapeMatrix(a, b, c, d,
             position.getOrElse(0) { 0.0 } - a * ax - c * ay,
-            position.getOrElse(1) { 0.0 } - b * ax - d * ay)
+            position.getOrElse(1) { 0.0 } - b * ax - d * ay,
+            listOfNotNull(transform.obj("o")))
+    }
+
+    /** Combine nested shape-group opacity tracks with the style's own opacity. */
+    private fun combinedOpacityProperty(tracks: List<JsonObj>, own: JsonObj?, ip: Double, op: Double): JsonObj? {
+        val properties = tracks + listOfNotNull(own)
+        if (properties.isEmpty()) return null
+        fun opacityAt(frame: Double): Double = properties.fold(100.0) { total, property ->
+            total * (propertyValuesAt(property, frame, listOf(100.0)).firstOrNull() ?: 100.0) / 100.0
+        }
+        if (properties.none(::hasAnimatedProperty)) return obj("k" to num(opacityAt(ip)))
+        val times = (properties.flatMap { propertyKeyframes(it).mapNotNull { frame -> frame.double("t") } } +
+            listOf(ip, op)).filter { it >= ip && it <= op }.distinct().sorted()
+        val frames = JsonArr()
+        times.forEach { frame -> frames.items += obj("t" to num(frame), "s" to arr(opacityAt(frame))) }
+        return obj("a" to num(1), "k" to frames)
     }
 
     /**
