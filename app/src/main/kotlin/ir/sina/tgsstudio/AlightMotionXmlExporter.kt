@@ -459,7 +459,7 @@ internal object AlightMotionXmlExporter {
         fun opacityAt(frame: Double): Double = properties.fold(100.0) { total, property ->
             total * (propertyValuesAt(property, frame, listOf(100.0)).firstOrNull() ?: 100.0) / 100.0
         }
-        if (properties.none(::hasAnimatedProperty)) return obj("k" to num(opacityAt(ip)))
+        if (properties.none(::hasAnimatedProperty)) return JsonObj(linkedMapOf("k" to JsonNum(opacityAt(ip))))
         val times = (properties.flatMap { propertyKeyframes(it).mapNotNull { frame -> frame.double("t") } } +
             listOf(ip, op)).filter { it >= ip && it <= op }.distinct().sorted()
         fun jNum(value: Double) = JsonNum(value)
