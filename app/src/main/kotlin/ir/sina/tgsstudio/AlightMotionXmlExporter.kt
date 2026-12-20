@@ -43,7 +43,13 @@ internal object AlightMotionXmlExporter {
         val common = "id=\"" + id + "\" label=\"" + esc(name) + "\" startTime=\"" +
             timeStartMs(ip, fps).toString() + "\" endTime=\"" +
             timeEndMs(op, fps).toString() + "\"" + pivotModeAttribute + parentAttribute + hiddenAttribute + blendAttribute
-        val transform = transformXml(layer.obj("ks"), ip, op)
+        val precompAsset = if (type == 0) {
+            val ref = layer.string("refId")
+            assets?.items?.filterIsInstance<JsonObj>()?.firstOrNull { it.string("id") == ref && it.arr("layers") != null }
+        } else null
+        val transform = if (precompAsset != null) {
+            embedSceneTransformXml(layer.obj("ks"), ip, op, precompAsset.int("w") ?: 512, precompAsset.int("h") ?: 512)
+        } else transformXml(layer.obj("ks"), ip, op)
         return when (type) {
             4 -> {
                 val shapes = layer.arr("shapes")?.items?.filterIsInstance<JsonObj>().orEmpty()
@@ -66,8 +72,7 @@ internal object AlightMotionXmlExporter {
             3 -> "<nullobj " + common + " type=\"null\">" + transform + "</nullobj>"
             6 -> "<audio " + common + " src=\"" + esc(layer.string("_amAudioSource") ?: "") + "\"/>"
             0 -> {
-                val ref = layer.string("refId")
-                val asset = assets?.items?.filterIsInstance<JsonObj>()?.firstOrNull { it.string("id") == ref }
+                val asset = precompAsset
                 if (asset == null) raw ?: "<nullobj " + common + " type=\"null\"/>"
                 else "<embedScene " + common + " fillType=\"intrinsic\">" + transform +
                     sceneAssetXml(asset, fps, assets) + "</embedScene>"
@@ -106,6 +111,100 @@ internal object AlightMotionXmlExporter {
         15 -> "luminosity"
         16 -> "add"
         else -> null
+    }
+
+    /**
+     * Alight Motion embedScene coordinates are centred on the nested canvas.
+     * Convert Lottie's anchor/position pair to that convention before writing
+     * XML, otherwise a non-centre Lottie anchor shifts the whole precomp.
+     */
+    private fun embedSceneTransformXml(ks: JsonObj?, ip: Double, op: Double, width: Int, height: Int): String {
+        if (ks == null) return "<transform><location value=\"${width / 2.0},${height / 2.0},0.000000\"/></transform>"
+        val anchor = propertyValuesAt(ks.obj("a"), ip, listOf(0.0, 0.0))
+        val position = propertyValuesAt(ks.obj("p"), ip, listOf(width / 2.0, height / 2.0))
+        val scale = propertyValuesAt(ks.obj("s"), ip, listOf(100.0, 100.0))
+        val rotation = propertyValuesAt(ks.obj("r"), ip, listOf(0.0)).firstOrNull() ?: 0.0
+        val sx = scale.getOrElse(0) { 100.0 } / 100.0
+        val sy = scale.getOrElse(1) { 100.0 } / 100.0
+        val radians = Math.toRadians(rotation)
+        val dx = width / 2.0 - anchor.getOrElse(0) { 0.0 }
+        val dy = height / 2.0 - anchor.getOrElse(1) { 0.0 }
+        val compensatedX = position.getOrElse(0) { width / 2.0 } +
+            kotlin.math.cos(radians) * sx * dx - kotlin.math.sin(radians) * sy * dy
+        val compensatedY = position.getOrElse(1) { height / 2.0 } +
+            kotlin.math.sin(radians) * sx * dx + kotlin.math.cos(radians) * sy * dy
+        val out = StringBuilder("<transform>")
+        out.append("<pivot value=\"").append(fmt(width / 2.0)).append(",").append(fmt(height / 2.0)).append("\"/>")
+        val animated = listOf("a", "p", "s", "r").any { hasAnimatedProperty(ks.obj(it)) }
+        if (!animated) {
+            out.append("<location value=\"").append(fmt(compensatedX)).append(",").append(fmt(compensatedY)).append(",0.000000\"/>")
+        } else {
+            val frames = (listOf("a", "p", "s", "r").flatMap { propertyKeyframes(ks.obj(it)).mapNotNull { frame -> frame.double("t") } } +
+                listOf(ip, op)).filter { it >= ip && it <= op }.distinct().sorted()
+            out.append("<location>")
+            frames.forEach { frame ->
+                val a = propertyValuesAt(ks.obj("a"), frame, listOf(0.0, 0.0))
+                val p = propertyValuesAt(ks.obj("p"), frame, listOf(width / 2.0, height / 2.0))
+                val s = propertyValuesAt(ks.obj("s"), frame, listOf(100.0, 100.0))
+                val r = propertyValuesAt(ks.obj("r"), frame, listOf(0.0)).firstOrNull() ?: 0.0
+                val sxAt = s.getOrElse(0) { 100.0 } / 100.0
+                val syAt = s.getOrElse(1) { 100.0 } / 100.0
+                val rad = Math.toRadians(r)
+                val ox = width / 2.0 - a.getOrElse(0) { 0.0 }
+                val oy = height / 2.0 - a.getOrElse(1) { 0.0 }
+                val x = p.getOrElse(0) { width / 2.0 } + kotlin.math.cos(rad) * sxAt * ox - kotlin.math.sin(rad) * syAt * oy
+                val y = p.getOrElse(1) { height / 2.0 } + kotlin.math.sin(rad) * sxAt * ox + kotlin.math.cos(rad) * syAt * oy
+                val t = ((frame - ip) / (op - ip).coerceAtLeast(1.0)).coerceIn(0.0, 1.0)
+                out.append("<kf t=\"").append(fmt(t)).append("\" v=\"").append(fmt(x)).append(",").append(fmt(y)).append(",0.000000\"/>")
+            }
+            out.append("</location>")
+        }
+        out.append(propXml("scale", ks.obj("s"), ip, op, 0.01))
+        out.append(propXml("rotation", ks.obj("r"), ip, op))
+        out.append(propXml("opacity", ks.obj("o"), ip, op, 0.01))
+        out.append("</transform>")
+        return out.toString()
+    }
+
+    private fun hasAnimatedProperty(prop: JsonObj?): Boolean =
+        prop?.get("k") is JsonArr && propertyKeyframes(prop).isNotEmpty()
+
+    private fun propertyKeyframes(prop: JsonObj?): List<JsonObj> =
+        (prop?.get("k") as? JsonArr)?.items?.filterIsInstance<JsonObj>()?.filter { it.has("t") }.orEmpty()
+
+    private fun propertyValuesAt(prop: JsonObj?, frame: Double, fallback: List<Double>): List<Double> {
+        if (prop == null) return fallback
+        val raw = prop["k"] ?: return fallback
+        val keyframes = propertyKeyframes(prop)
+        if (keyframes.isEmpty()) return when (raw) {
+            is JsonArr -> raw.toDoubles().ifEmpty { fallback }
+            is JsonNum -> listOf(raw.value.toDouble())
+            else -> fallback
+        }
+        fun values(value: JsonValue?): List<Double> = when (value) {
+            is JsonArr -> value.toDoubles()
+            is JsonNum -> listOf(value.value.toDouble())
+            else -> emptyList()
+        }
+        val first = keyframes.first()
+        if (frame <= (first.double("t") ?: frame)) return values(first["s"] ?: first["e"]).ifEmpty { fallback }
+        for (index in 0 until keyframes.size - 1) {
+            val current = keyframes[index]
+            val next = keyframes[index + 1]
+            val t0 = current.double("t") ?: continue
+            val t1 = next.double("t") ?: continue
+            if (frame <= t1) {
+                val start = values(current["s"] ?: current["e"]).ifEmpty { fallback }
+                val end = values(current["e"] ?: next["s"]).ifEmpty { start }
+                val fraction = if (t1 > t0) ((frame - t0) / (t1 - t0)).coerceIn(0.0, 1.0) else 0.0
+                return (0 until maxOf(start.size, end.size)).map { i ->
+                    val a = start.getOrElse(i) { start.lastOrNull() ?: 0.0 }
+                    val b = end.getOrElse(i) { a }
+                    a + (b - a) * fraction
+                }
+            }
+        }
+        return values(keyframes.last()["s"] ?: keyframes.last()["e"]).ifEmpty { fallback }
     }
 
     private fun transformXml(ks: JsonObj?, ip: Double, op: Double): String {
