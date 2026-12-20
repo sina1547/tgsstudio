@@ -181,7 +181,7 @@ internal object AlightMotionXmlImporter {
                 // serialized pivot. Treating that offset as a Lottie anchor applies it twice
                 // and moves nested artwork out of its intended slot. Keep the source pivot in
                 // _amXml for lossless round-tripping, but anchor the precomp at its own centre.
-                val precompPivotCenter = if (tag == "embedscene") nestedWidth / 2.0 to nestedHeight / 2.0 else null
+                val precompPivotCenter = if (tag == "embedscene" && element.getAttribute("tgsPivotMode") != "lottieAnchor") nestedWidth / 2.0 to nestedHeight / 2.0 else null
                 val transform = transformElement?.toTransform(start, end, canvasWidth, canvasHeight, precompPivotCenter)
                     ?: defaultTransform(canvasWidth, canvasHeight, precompPivotCenter)
                 val layer = when {
