@@ -21,13 +21,13 @@ internal object AlightMotionXmlExporter {
         val header = attrs.entries.joinToString(" ") { it.key + "=\"" + esc(it.value) + "\"" }
         val assets = root.arr("assets")
         val body = root.arr("layers")?.items?.filterIsInstance<JsonObj>()?.asReversed()?.joinToString("\n") {
-            layerXml(it, document.frameRate, assets)
+            layerXml(it, document.frameRate, assets, document.width.toDouble(), document.height.toDouble())
         }.orEmpty()
         return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<scene " + header + ">\n" + body + "\n</scene>")
             .toByteArray(Charsets.UTF_8)
     }
 
-    private fun layerXml(layer: JsonObj, fps: Double, assets: JsonArr?): String {
+    private fun layerXml(layer: JsonObj, fps: Double, assets: JsonArr?, canvasWidth: Double, canvasHeight: Double): String {
         val raw = layer.string("_amXml")
         if (!raw.isNullOrBlank() && snapshot(layer) == layer.string("_amSnapshot")) return raw
         val type = layer.int("ty") ?: -1
@@ -48,7 +48,7 @@ internal object AlightMotionXmlExporter {
                 val fill = shapes.any { hasKind(it, "fl") || hasKind(it, "gf") }
                 val style = shapeStyle(shapes)?.let { " s=\"" + it + "\"" }.orEmpty()
                 "<shape " + common + style + " fillType=\"" + (if (fill) "color" else "none") +
-                    "\" mediaFillMode=\"fill\">" + transform + shapes.joinToString("") { shapeXml(it, ip, op, ShapeMatrix.Identity) } + "</shape>"
+                    "\" mediaFillMode=\"fill\">" + transform + shapes.joinToString("") { shapeXml(it, ip, op, ShapeMatrix.Identity, canvasWidth, canvasHeight) } + "</shape>"
             }
             5 -> {
                 val style = layer.obj("t")?.obj("d")?.arr("k")?.items?.firstOrNull().let { it as? JsonObj }?.obj("s")
@@ -78,7 +78,7 @@ internal object AlightMotionXmlExporter {
         val w = asset.int("w") ?: 512
         val h = asset.int("h") ?: 512
         val layers = asset.arr("layers")?.items?.filterIsInstance<JsonObj>()?.asReversed()?.joinToString("\n") {
-            layerXml(it, fps, assets)
+            layerXml(it, fps, assets, w.toDouble(), h.toDouble())
         }.orEmpty()
         return "<scene title=\"" + esc(asset.string("nm") ?: "") + "\" width=\"" + w +
             "\" height=\"" + h + "\" fps=\"" + fmt(fps) + "\" totalTime=\"3000\">" + layers + "</scene>"
@@ -158,12 +158,12 @@ internal object AlightMotionXmlExporter {
         else -> null
     }
 
-    private fun shapeXml(item: JsonObj, ip: Double, op: Double, parentMatrix: ShapeMatrix): String = when (item.string("ty")) {
+    private fun shapeXml(item: JsonObj, ip: Double, op: Double, parentMatrix: ShapeMatrix, canvasWidth: Double, canvasHeight: Double): String = when (item.string("ty")) {
         "gr" -> {
             val children = item.arr("it")?.items?.filterIsInstance<JsonObj>().orEmpty()
             val transform = children.firstOrNull { it.string("ty") == "tr" }
             val matrix = transform?.let { parentMatrix * groupMatrix(it) } ?: parentMatrix
-            children.filter { it.string("ty") != "tr" }.joinToString("") { shapeXml(it, ip, op, matrix) }
+            children.filter { it.string("ty") != "tr" }.joinToString("") { shapeXml(it, ip, op, matrix, canvasWidth, canvasHeight) }
         }
         "sh" -> pathShapeXml(item, ip, op, parentMatrix)
         "fl" -> "<fillColor value=\"" + colorHex(item.obj("c")?.get("k")) + "\"/>"
@@ -194,13 +194,20 @@ internal object AlightMotionXmlExporter {
             val opacityXml = opacityStops.joinToString("") { pair ->
                 "<opacityStop offset=\"" + fmt(pair[0]) + "\" opacity=\"" + fmt(pair[1]) + "\"/>"
             }
-            val start = valueString(item.obj("s")?.get("k")).ifBlank { "-100,0" }
-            val end = valueString(item.obj("e")?.get("k")).ifBlank { "100,0" }
+            fun transformedPoint(raw: String, fallback: Pair<Double, Double>): String {
+                val parts = raw.split(',').mapNotNull { it.trim().toDoubleOrNull() }
+                val local = (parts.getOrNull(0) ?: fallback.first) to (parts.getOrNull(1) ?: fallback.second)
+                val point = parentMatrix.point(local.first, local.second)
+                return fmt(point.first) + "," + fmt(point.second)
+            }
+            val start = transformedPoint(valueString(item.obj("s")?.get("k")), 0.0 to 0.0)
+            val end = transformedPoint(valueString(item.obj("e")?.get("k")), 100.0 to 0.0)
             val type = if ((item.int("t") ?: 1) == 2) "radial" else "linear"
             val highlight = item.obj("h")?.get("k")?.let { valueString(it) }.orEmpty()
             val angle = item.obj("a")?.get("k")?.let { valueString(it) }.orEmpty()
             val opacity = item.obj("o")?.get("k")?.let { valueString(it) }.orEmpty().ifBlank { "100" }
-            "<gradient type=\"" + type + "\" start=\"" + esc(start) + "\" end=\"" + esc(end) +
+            "<gradient type=\"" + type + "\" coordinateSpace=\"layer\" canvasSize=\"" +
+                fmt(canvasWidth) + "," + fmt(canvasHeight) + "\" start=\"" + esc(start) + "\" end=\"" + esc(end) +
                 "\" highlight=\"" + esc(highlight) + "\" angle=\"" + esc(angle) +
                 "\" opacity=\"" + esc(opacity) + "\">" +
                 stopXml + opacityXml + "</gradient>"
