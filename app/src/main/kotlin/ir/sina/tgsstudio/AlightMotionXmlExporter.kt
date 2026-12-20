@@ -168,12 +168,40 @@ internal object AlightMotionXmlExporter {
         "sh" -> pathShapeXml(item, ip, op, parentMatrix)
         "fl" -> "<fillColor value=\"" + colorHex(item.obj("c")?.get("k")) + "\"/>"
         "gf" -> {
-            val values = item.obj("g")?.obj("k")?.obj("k")?.arr("unused")?.toDoubles().orEmpty()
-            val stops = item.obj("g")?.obj("k")?.get("k") as? JsonArr
-            val nums = stops?.toDoubles().orEmpty()
-            val a = if (nums.size >= 8) colorHex(nums.subList(1, 5)) else "#FF1F7AFF"
-            val b = if (nums.size >= 8) colorHex(nums.takeLast(4)) else "#FF8C40F0"
-            "<gradient type=\"linear\" startColor=\"" + a + "\" endColor=\"" + b + "\" start=\"0,0\" end=\"1,0\"/>"
+            val gradient = item.obj("g")
+            val colorCount = (gradient?.int("p") ?: 2).coerceIn(2, 64)
+            val values = gradient?.obj("k")?.get("k")?.let { value ->
+                when (value) {
+                    is JsonArr -> value.toDoubles()
+                    is JsonObj -> value.arr("k")?.toDoubles().orEmpty()
+                    else -> emptyList()
+                }
+            }.orEmpty()
+            val colorStops = (0 until colorCount).mapNotNull { index ->
+                val offset = index * 4
+                if (values.size < offset + 4) null else {
+                    val position = values[offset].coerceIn(0.0, 1.0)
+                    val color = colorHex(values.subList(offset + 1, offset + 4) + 1.0)
+                    position to color
+                }
+            }
+            val stops = if (colorStops.size >= 2) colorStops else listOf(0.0 to "#FF1F7AFF", 1.0 to "#FF8C40F0")
+            val opacityValues = values.drop(colorCount * 4)
+            val opacityStops = opacityValues.chunked(2).filter { it.size == 2 }
+            val stopXml = stops.joinToString("") { (position, color) ->
+                "<stop offset=\"" + fmt(position) + "\" color=\"" + color + "\"/>"
+            }
+            val opacityXml = opacityStops.joinToString("") { pair ->
+                "<opacityStop offset=\"" + fmt(pair[0]) + "\" opacity=\"" + fmt(pair[1]) + "\"/>"
+            }
+            val start = valueString(item.obj("s")?.get("k")).ifBlank { "-100,0" }
+            val end = valueString(item.obj("e")?.get("k")).ifBlank { "100,0" }
+            val type = if ((item.int("t") ?: 1) == 2) "radial" else "linear"
+            val highlight = item.obj("h")?.get("k")?.let(::valueString).orEmpty()
+            val angle = item.obj("a")?.get("k")?.let(::valueString).orEmpty()
+            "<gradient type=\"" + type + "\" start=\"" + esc(start) + "\" end=\"" + esc(end) +
+                "\" highlight=\"" + esc(highlight) + "\" angle=\"" + esc(angle) + "\">" +
+                stopXml + opacityXml + "</gradient>"
         }
         "st" -> "<path-stroke direction=\"centered\" join=\"round\"><color value=\"" +
             colorHex(item.obj("c")?.get("k")) + "\"/><size value=\"" +
