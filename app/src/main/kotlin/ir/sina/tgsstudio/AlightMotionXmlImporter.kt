@@ -287,6 +287,47 @@ internal object AlightMotionXmlImporter {
         return AlightXmlImportResult(doc, imported, skipped, effects, media, fontWarnings.toList())
     }
 
+    /** Rebuilds every Lottie color/opacity stop and the original gradient geometry from XML. */
+    private fun gradientFillFromXml(element: Element): JsonObj {
+        fun offset(raw: String): Double {
+            val percent = raw.trim().endsWith("%")
+            val value = raw.trim().removeSuffix("%").toDoubleOrNull() ?: 0.0
+            return (if (percent) value / 100.0 else value).coerceIn(0.0, 1.0)
+        }
+        val colors = element.elements().filter { it.localTag() == "stop" }.mapNotNull { stop ->
+            val color = parseColor(stop.getAttribute("color")) ?: return@mapNotNull null
+            listOf(offset(stop.getAttribute("offset")), color.r, color.g, color.b)
+        }
+        val fallbackFirst = parseColor(element.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)
+        val fallbackLast = parseColor(element.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
+        val stops = if (colors.size >= 2) colors else listOf(
+            listOf(0.0, fallbackFirst.r, fallbackFirst.g, fallbackFirst.b),
+            listOf(1.0, fallbackLast.r, fallbackLast.g, fallbackLast.b),
+        )
+        val opacityStops = element.elements().filter { it.localTag() == "opacitystop" }.map { stop ->
+            val opacity = stop.getAttribute("opacity").toDoubleOrNull() ?: 1.0
+            offset(stop.getAttribute("offset")) to (if (opacity > 1.0) opacity / 100.0 else opacity).coerceIn(0.0, 1.0)
+        }
+        val packed = stops.flatten().toMutableList()
+        opacityStops.forEach { (position, opacity) -> packed += position; packed += opacity }
+        val first = Rgba(stops.first()[1], stops.first()[2], stops.first()[3], 1.0)
+        val last = Rgba(stops.last()[1], stops.last()[2], stops.last()[3], 1.0)
+        val result = Creator.gradientFill(first, last)
+        val gradient = result.obj("g")!!
+        gradient.putInt("p", stops.size)
+        gradient.obj("k")!!["k"] = JsonArr(packed.mapTo(mutableListOf()) { JsonNum(it) })
+        result.putInt("t", if (element.getAttribute("type").equals("radial", true)) 2 else 1)
+        fun vector(name: String, fallback: DoubleArray): JsonObj {
+            val values = element.getAttribute(name).takeIf { it.isNotBlank() }?.numbers() ?: fallback
+            return staticProp(*values.take(2).let { if (it.size >= 2) it else fallback.toList() }.toDoubleArray())
+        }
+        result["s"] = vector("start", doubleArrayOf(-100.0, 0.0))
+        result["e"] = vector("end", doubleArrayOf(100.0, 0.0))
+        element.getAttribute("highlight").toDoubleOrNull()?.let { result["h"] = staticProp(it) }
+        element.getAttribute("angle").toDoubleOrNull()?.let { result["a"] = staticProp(it) }
+        return result
+    }
+
     private fun DocumentBuilderFactory.safeSetFeature(name: String, value: Boolean) {
         runCatching { setFeature(name, value) }
     }
@@ -355,9 +396,7 @@ internal object AlightMotionXmlImporter {
         val gradient = e.descendants().firstOrNull { it.localTag() == "gradient" }
         if (fillType !in setOf("none", "stroke")) {
             if (gradient != null) {
-                val first = parseColor(gradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)
-                val last = parseColor(gradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
-                items += Creator.gradientFill(first, last)
+                items += gradientFillFromXml(gradient)
             } else if (fill != null || fillType == "color") {
                 items += Creator.fill(fill ?: Rgba(1.0, 1.0, 1.0, 1.0))
             }
