@@ -113,4 +113,57 @@ class AlightMotionXmlExporterTest {
         assertTrue("Pivot-transformed primitive must remain renderable",
             rendered.layers.single { it.name == "Pivoted rectangle" }.items.any { it.contours.isNotEmpty() })
     }
+    @Test
+    fun preservesAnimatedThreeStopGradientColorsInNativeXmlEffect() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":180,"w":512,"h":512,"nm":"Animated gradient regression",
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Three stop gradient","ip":0,"op":180,
+                "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                "shapes":[{"ty":"gr","it":[
+                  {"ty":"sh","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"v":[[-40,-40],[40,-40],[0,40]],"c":true}}},
+                  {"ty":"gf","t":1,"r":1,"o":{"a":0,"k":100},
+                   "g":{"p":3,"k":{"a":1,"k":[{"t":0,"s":[0,1,0,0,0.5,0,1,0,1,0,0,1],"e":[0,1,0,0,0.5,0,1,0,1,0,0,1]}]}},
+                   "s":{"a":0,"k":[0,0]},"e":{"a":0,"k":[100,0]}},
+                  {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                ]}]
+              }]
+            }
+        """.trimIndent()
+        val document = TgsCodec.fromJson(json)
+        val xml = AlightMotionXmlExporter.export(document).toString(Charsets.UTF_8)
+        assertTrue("All three stops must remain in the XML payload", xml.contains("stopCount=\"3\"") &&
+            xml.contains("0.000000,1.000000,0.000000,0.000000,0.500000,0.000000,1.000000,0.000000,1.000000,0.000000,0.000000,1.000000"))
+        assertTrue("Three-stop gradients must also use the native Alight Motion effect instead of collapsing to endpoints",
+            xml.contains("com.alightcreative.3colorgrad"))
+        assertTrue("The middle stop position must be retained", xml.contains("name=\"progressa\" type=\"float\" value=\"0.500000\""))
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "fallback")
+        val gradient = SceneBuilder(imported.document).build(0.0).layers.single { it.name == "Three stop gradient" }.items
+            .first { it.paint.gradient != null }.paint.gradient!!
+        assertTrue("TGS Studio round-trip must retain all three editable stops", gradient.stops.size == 3)
+    }
+
+    @Test
+    fun exportedPrecompKeepsItsOriginalLottieAnchor() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":180,"w":512,"h":512,"nm":"Precomp pivot regression",
+              "assets":[{"id":"precomp_1","nm":"Nested","w":512,"h":512,"layers":[
+                {"ty":3,"ind":1,"nm":"Nested null","ip":0,"op":180,
+                 "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}}
+              ]}],
+              "layers":[{"ty":0,"ind":1,"nm":"Precomp","refId":"precomp_1","ip":0,"op":180,
+                "ks":{"a":{"a":0,"k":[40,60]},"p":{"a":0,"k":[210,180]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}}]
+            }
+        """.trimIndent()
+        val document = TgsCodec.fromJson(json)
+        val xml = AlightMotionXmlExporter.export(document).toString(Charsets.UTF_8)
+        assertTrue("Exported precomp must identify its Lottie anchor convention", xml.contains("tgsPivotMode=\"lottieAnchor\""))
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "fallback").document
+        val anchor = imported.layers.single().raw.obj("ks")?.obj("a")?.get("k") as? ir.sina.tgsstudio.document.json.JsonArr
+        assertTrue("Precomp anchor must not be replaced with the nested canvas centre",
+            anchor?.items?.take(2)?.mapNotNull { (it as? ir.sina.tgsstudio.document.json.JsonNum)?.value?.toDouble() } == listOf(40.0, 60.0))
+    }
+
 }
