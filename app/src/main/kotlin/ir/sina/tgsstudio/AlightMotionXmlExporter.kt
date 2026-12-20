@@ -291,7 +291,7 @@ internal object AlightMotionXmlExporter {
             val angle = valueString(item.obj("a")?.get("k") ?: JsonNum(0.0))
             val stops = nums.joinToString(",") { fmt(it) }
             val opacity = combinedOpacityProperty(parentMatrix.opacityTracks, item.obj("o"), ip, op)
-            val native = "<gradient coordMode=\"absolute\" type=\"" + type + "\" startColor=\"" + first + "\" endColor=\"" + last +
+            val native = "<gradient coordMode=\"" + gradientCoordMode(transformedStart, transformedEnd) + "\" type=\"" + type + "\" startColor=\"" + first + "\" endColor=\"" + last +
                 "\" start=\"" + esc(start) + "\" end=\"" + esc(end) + "\" stopCount=\"" +
                 colorCount + "\" stops=\"" + esc(stops) + "\" highlight=\"" + esc(highlight) +
                 "\" angle=\"" + esc(angle) + "\">" + propXml("opacity", opacity, ip, op, 0.01) + "</gradient>"
@@ -324,7 +324,7 @@ internal object AlightMotionXmlExporter {
             val opacity = combinedOpacityProperty(parentMatrix.opacityTracks, item.obj("o"), ip, op)
             val width = propXml("size", item.obj("w"), ip, op)
             val opacityXml = propXml("opacity", opacity, ip, op, 0.01)
-            val gradientXml = "<gradient coordMode=\"absolute\" type=\"" + type + "\" startColor=\"" + first + "\" endColor=\"" + last +
+            val gradientXml = "<gradient coordMode=\"" + gradientCoordMode(transformedStart, transformedEnd) + "\" type=\"" + type + "\" startColor=\"" + first + "\" endColor=\"" + last +
                 "\" start=\"" + esc(start) + "\" end=\"" + esc(end) + "\" stopCount=\"" +
                 colorCount + "\" stops=\"" + esc(stops) + "\" highlight=\"" + esc(highlight) +
                 "\" angle=\"" + esc(angle) + "\"/>"
@@ -448,6 +448,9 @@ internal object AlightMotionXmlExporter {
             position.getOrElse(1) { 0.0 } - b * ax - d * ay,
             listOfNotNull(transform.obj("o")))
     }
+
+    private fun gradientCoordMode(start: List<Double>, end: List<Double>): String =
+        if ((start.take(2) + end.take(2)).all { it in -1.0..1.0 }) "normalized" else "absolute"
 
     /** Combine nested shape-group opacity tracks with the style's own opacity. */
     private fun combinedOpacityProperty(tracks: List<JsonObj>, own: JsonObj?, ip: Double, op: Double): JsonObj? {
