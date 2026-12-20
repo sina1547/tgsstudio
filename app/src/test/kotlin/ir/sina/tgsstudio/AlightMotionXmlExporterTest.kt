@@ -1,5 +1,7 @@
 package ir.sina.tgsstudio
 
+import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonNum
 import ir.sina.tgsstudio.parser.TgsCodec
 import ir.sina.tgsstudio.renderer.SceneBuilder
 import org.junit.Assert.assertTrue
@@ -170,6 +172,43 @@ class AlightMotionXmlExporterTest {
             anchor?.items?.take(2)?.mapNotNull { (it as? ir.sina.tgsstudio.document.json.JsonNum)?.value?.toDouble() } == listOf(256.0, 256.0))
         assertTrue("The compensated location must be preserved through import",
             position?.items?.take(2)?.mapNotNull { (it as? ir.sina.tgsstudio.document.json.JsonNum)?.value?.toDouble() } == listOf(426.0, 376.0))
+    }
+
+
+    @Test
+    fun roundTripsGradientStrokeStopsAndNestedGroupOpacity() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":180,"w":512,"h":512,"nm":"Gradient stroke opacity regression",
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Gradient stroke","ip":0,"op":180,
+                "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                "shapes":[{"ty":"gr","nm":"Opacity group","it":[
+                  {"ty":"sh","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]],"v":[[-50,-50],[50,-50],[50,50],[-50,50]],"c":true}}},
+                  {"ty":"gs","o":{"a":0,"k":52},"w":{"a":0,"k":8},"lc":2,"lj":2,"bm":0,"t":1,
+                   "g":{"p":3,"k":{"a":0,"k":[0,1,0,0,0.5,0,1,0,1,0,0,1]}},
+                   "s":{"a":0,"k":[-50,-50]},"e":{"a":0,"k":[50,50]},"h":{"a":0,"k":0},"a":{"a":0,"k":0}},
+                  {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},
+                   "o":{"a":1,"k":[{"t":0,"s":[0],"e":[100]},{"t":90,"s":[100]}]}}
+                ]}]
+              }]
+            }
+        """.trimIndent()
+        val document = TgsCodec.fromJson(json)
+        val xml = AlightMotionXmlExporter.export(document).toString(Charsets.UTF_8)
+        assertTrue("Gradient stroke must be emitted as an editable path-stroke", xml.contains("<path-stroke"))
+        assertTrue("Gradient stroke must keep all three stops", xml.contains("stopCount=\"3\""))
+        assertTrue("Nested group opacity must be serialized as keyframes", xml.contains("<opacity><kf"))
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "fallback")
+        val layer = imported.document.root.arr("layers")!!.items.single() as JsonObj
+        val group = layer.arr("shapes")!!.items.single() as JsonObj
+        val stroke = group.arr("it")!!.items.filterIsInstance<JsonObj>().single { it.string("ty") == "gs" }
+        assertTrue("Gradient stroke must remain three-stop", stroke.obj("g")?.int("p") == 3)
+        val frames = stroke.obj("o")?.arr("k")?.items.orEmpty()
+        assertTrue("Combined group and stroke opacity keyframes must survive import", frames.size >= 2)
+        val firstOpacity = ((frames.first() as JsonObj).arr("s")!!.items.first() as JsonNum).value.toDouble()
+        assertTrue("The group starts transparent", firstOpacity == 0.0)
     }
 
 }
