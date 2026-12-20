@@ -56,4 +56,42 @@ class AlightMotionXmlExporterTest {
             assertTrue("$name must have renderable contour geometry", layer.items.any { item -> item.contours.isNotEmpty() })
         }
     }
+
+    @Test
+    fun roundTripsRadialGradientWithEveryColorAndOpacityStop() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":180,"w":512,"h":512,"nm":"Gradient round trip",
+              "layers":[{"ty":4,"ind":1,"nm":"Gradient shape","ip":0,"op":180,
+                "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                "shapes":[{"ty":"gr","it":[
+                  {"ty":"rc","s":{"a":0,"k":[200,160]},"p":{"a":0,"k":[0,0]},"r":{"a":0,"k":0}},
+                  {"ty":"gf","t":2,"h":{"a":0,"k":25},"a":{"a":0,"k":45},
+                    "s":{"a":0,"k":[-80,10]},"e":{"a":0,"k":[90,120]},"o":{"a":0,"k":100},
+                    "g":{"p":3,"k":{"a":0,"k":[0,1,0,0,0.5,0,1,0,1,0,0,1,0,1,0.4,0.3,1,0.9]}}},
+                  {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                ]}]}]
+            }
+        """.trimIndent()
+        val document = TgsCodec.fromJson(json)
+        val xml = AlightMotionXmlExporter.export(document).toString(Charsets.UTF_8)
+        assertTrue("Radial gradient type must be preserved", xml.contains("type=\"radial\""))
+        assertTrue("All three color stops must be exported", Regex("<stop ").findAll(xml).count() == 3)
+        assertTrue("Opacity stops must be exported independently", Regex("<opacityStop ").findAll(xml).count() == 2)
+
+        val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "fallback")
+        val layer = imported.document.root.arr("layers")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().single()
+        val group = layer.arr("shapes")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().single()
+        val gradient = group.arr("it")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().single { it.string("ty") == "gf" }
+        assertEquals(2, gradient.int("t"))
+        val gradientData = gradient.obj("g")!!
+        assertEquals(3, gradientData.int("p"))
+        val packed = gradientData.obj("k")!!.arr("k")!!.toDoubles()
+        assertEquals(18, packed.size)
+        assertEquals(listOf(0.0, 0.5, 1.0), listOf(packed[0], packed[4], packed[8]))
+        assertEquals(0.4, packed[13], 0.0001)
+        assertEquals(0.3, packed[14], 0.0001)
+        assertEquals(listOf(-80.0, 10.0), gradient.obj("s")!!.arr("k")!!.toDoubles())
+        assertEquals(listOf(90.0, 120.0), gradient.obj("e")!!.arr("k")!!.toDoubles())
+    }
 }
