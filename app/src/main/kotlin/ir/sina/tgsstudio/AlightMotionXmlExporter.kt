@@ -221,15 +221,16 @@ internal object AlightMotionXmlExporter {
         return "<path d=\"" + esc(commands.joinToString(" ")) + "\"/>"
     }
 
-    private fun shapeXml(item: JsonObj, ip: Double, op: Double, parentMatrix: ShapeMatrix, canvasWidth: Double, canvasHeight: Double): String = when (item.string("ty")) {
+    private fun shapeXml(item: JsonObj, ip: Double, op: Double, parentMatrix: ShapeMatrix, canvasWidth: Double, canvasHeight: Double, groupOpacity: Double = 1.0): String = when (item.string("ty")) {
         "gr" -> {
             val children = item.arr("it")?.items?.filterIsInstance<JsonObj>().orEmpty()
             val transform = children.firstOrNull { it.string("ty") == "tr" }
             val matrix = transform?.let { parentMatrix * groupMatrix(it) } ?: parentMatrix
-            children.filter { it.string("ty") != "tr" }.joinToString("") { shapeXml(it, ip, op, matrix, canvasWidth, canvasHeight) }
+            val localOpacity = ((numberValue(transform?.obj("o")?.get("k")) ?: 100.0) / 100.0).coerceIn(0.0, 1.0)
+            children.filter { it.string("ty") != "tr" }.joinToString("") { shapeXml(it, ip, op, matrix, canvasWidth, canvasHeight, groupOpacity * localOpacity) }
         }
         "sh" -> pathShapeXml(item, ip, op, parentMatrix)
-        "fl" -> "<fillColor value=\"" + colorHex(item.obj("c")?.get("k")) + "\"/>"
+        "fl" -> "<fillColor value=\"" + applyOpacity(colorHex(item.obj("c")?.get("k")), groupOpacity * ((numberValue(item.obj("o")?.get("k")) ?: 100.0) / 100.0)) + "\"/>"
         "gf" -> {
             val gradient = item.obj("g")
             val colorCount = (gradient?.int("p") ?: 2).coerceIn(2, 64)
@@ -285,7 +286,7 @@ internal object AlightMotionXmlExporter {
             val type = if ((item.int("t") ?: 1) == 2) "radial" else "linear"
             val highlight = item.obj("h")?.get("k")?.let { valueString(it) }.orEmpty()
             val angle = item.obj("a")?.get("k")?.let { valueString(it) }.orEmpty()
-            val opacity = item.obj("o")?.get("k")?.let { valueString(it) }.orEmpty().ifBlank { "100" }
+            val opacity = fmt(((numberValue(item.obj("o")?.get("k")) ?: 100.0) * groupOpacity).coerceIn(0.0, 100.0))
             "<gradient type=\"" + type + "\" coordinateSpace=\"layer\" canvasSize=\"" +
                 fmt(canvasWidth) + "," + fmt(canvasHeight) + "\" start=\"" + esc(start) + "\" end=\"" + esc(end) +
                 "\" highlight=\"" + esc(highlight) + "\" angle=\"" + esc(angle) +
@@ -293,7 +294,7 @@ internal object AlightMotionXmlExporter {
                 stopXml + opacityXml + "</gradient>"
         }
         "st" -> "<path-stroke direction=\"centered\" join=\"round\"><color value=\"" +
-            colorHex(item.obj("c")?.get("k")) + "\"/><size value=\"" +
+            applyOpacity(colorHex(item.obj("c")?.get("k")), groupOpacity * ((numberValue(item.obj("o")?.get("k")) ?: 100.0) / 100.0)) + "\"/><size value=\"" +
             esc(valueString(item.obj("w")?.get("k"))) + "\"/></path-stroke>"
         "rc" -> primitiveShapeXml(item, parentMatrix, rounded = true)
         "el" -> primitiveShapeXml(item, parentMatrix, rounded = false)
@@ -490,6 +491,12 @@ internal object AlightMotionXmlExporter {
         val b = (values[2] * 255).toInt().coerceIn(0,255)
         val a = (values.getOrElse(3) { 1.0 } * 255).toInt().coerceIn(0,255)
         return String.format(Locale.US, "#%02X%02X%02X%02X", a, r, g, b)
+    }
+
+    private fun applyOpacity(color: String, multiplier: Double): String {
+        val alpha = color.drop(1).take(2).toIntOrNull(16) ?: 255
+        val adjusted = (alpha * multiplier.coerceIn(0.0, 1.0)).let { kotlin.math.roundToInt(it) }.coerceIn(0, 255)
+        return "#" + String.format(Locale.US, "%02X", adjusted) + color.drop(3)
     }
 
     private fun colorHex(values: List<Double>): String {
