@@ -145,7 +145,7 @@ class AlightMotionXmlExporterTest {
     }
 
     @Test
-    fun exportedPrecompKeepsItsOriginalLottieAnchor() {
+    fun exportedPrecompUsesCompensatedCentrePivotCoordinates() {
         val json = """
             {
               "v":"5.7.0","fr":60,"ip":0,"op":180,"w":512,"h":512,"nm":"Precomp pivot regression",
@@ -159,11 +159,17 @@ class AlightMotionXmlExporterTest {
         """.trimIndent()
         val document = TgsCodec.fromJson(json)
         val xml = AlightMotionXmlExporter.export(document).toString(Charsets.UTF_8)
-        assertTrue("Exported precomp must identify its Lottie anchor convention", xml.contains("tgsPivotMode=\"lottieAnchor\""))
+        assertTrue("Exported precomp must identify its centred embedScene convention", xml.contains("tgsPivotMode=\"amCentered\""))
+        assertTrue("A 512x512 precomp must use its canvas centre as pivot", xml.contains("<pivot value=\"256.000000,256.000000\"/>"))
+        assertTrue("The location must compensate for the source non-centre anchor", xml.contains("<location value=\"426.000000,376.000000,0.000000\"/>"))
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "fallback").document
-        val anchor = imported.layers.single().raw.obj("ks")?.obj("a")?.get("k") as? ir.sina.tgsstudio.document.json.JsonArr
-        assertTrue("Precomp anchor must not be replaced with the nested canvas centre",
-            anchor?.items?.take(2)?.mapNotNull { (it as? ir.sina.tgsstudio.document.json.JsonNum)?.value?.toDouble() } == listOf(40.0, 60.0))
+        val transform = imported.layers.single().raw.obj("ks")
+        val anchor = transform?.obj("a")?.get("k") as? ir.sina.tgsstudio.document.json.JsonArr
+        val position = transform?.obj("p")?.get("k") as? ir.sina.tgsstudio.document.json.JsonArr
+        assertTrue("The imported anchor must remain at the nested canvas centre",
+            anchor?.items?.take(2)?.mapNotNull { (it as? ir.sina.tgsstudio.document.json.JsonNum)?.value?.toDouble() } == listOf(256.0, 256.0))
+        assertTrue("The compensated location must be preserved through import",
+            position?.items?.take(2)?.mapNotNull { (it as? ir.sina.tgsstudio.document.json.JsonNum)?.value?.toDouble() } == listOf(426.0, 376.0))
     }
 
 }
