@@ -462,9 +462,14 @@ internal object AlightMotionXmlExporter {
         if (properties.none(::hasAnimatedProperty)) return obj("k" to num(opacityAt(ip)))
         val times = (properties.flatMap { propertyKeyframes(it).mapNotNull { frame -> frame.double("t") } } +
             listOf(ip, op)).filter { it >= ip && it <= op }.distinct().sorted()
+        fun jNum(value: Double) = JsonNum(value)
+        fun jArr(value: Double) = JsonArr(mutableListOf<JsonValue>(jNum(value)))
+        fun jObj(vararg values: Pair<String, JsonValue>) = JsonObj(linkedMapOf(*values))
         val frames = JsonArr()
-        times.forEach { frame -> frames.items += obj("t" to num(frame), "s" to arr(opacityAt(frame))) }
-        return obj("a" to num(1), "k" to frames)
+        times.forEach { frame ->
+            frames.items += jObj("t" to jNum(frame), "s" to jArr(opacityAt(frame)))
+        }
+        return jObj("a" to jNum(1.0), "k" to frames)
     }
 
     /**
