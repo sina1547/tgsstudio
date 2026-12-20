@@ -325,6 +325,7 @@ internal object AlightMotionXmlImporter {
         result["e"] = vector("end", doubleArrayOf(100.0, 0.0))
         element.getAttribute("highlight").toDoubleOrNull()?.let { result["h"] = staticProp(it) }
         element.getAttribute("angle").toDoubleOrNull()?.let { result["a"] = staticProp(it) }
+        element.getAttribute("opacity").toDoubleOrNull()?.let { result["o"] = staticProp(it) }
         return result
     }
 
