@@ -68,7 +68,7 @@ class AlightMotionXmlExporterTest {
                 "shapes":[{"ty":"gr","it":[
                   {"ty":"rc","s":{"a":0,"k":[200,160]},"p":{"a":0,"k":[0,0]},"r":{"a":0,"k":0}},
                   {"ty":"gf","t":2,"h":{"a":0,"k":25},"a":{"a":0,"k":45},
-                    "s":{"a":0,"k":[-80,10]},"e":{"a":0,"k":[90,120]},"o":{"a":0,"k":100},
+                    "s":{"a":0,"k":[-80,10]},"e":{"a":0,"k":[90,120]},"o":{"a":0,"k":65},
                     "g":{"p":3,"k":{"a":0,"k":[0,1,0,0,0.5,0,1,0,1,0,0,1,0,1,0.4,0.3,1,0.9]}}},
                   {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
                 ]}]}]
@@ -85,6 +85,7 @@ class AlightMotionXmlExporterTest {
         val group = layer.arr("shapes")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().single()
         val gradient = group.arr("it")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().single { it.string("ty") == "gf" }
         assertEquals(2, gradient.int("t"))
+        assertEquals(65.0, (gradient.obj("o")!!.arr("k")!!.items.single() as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble(), 0.0001)
         val gradientData = gradient.obj("g")!!
         assertEquals(3, gradientData.int("p"))
         val packed = gradientData.obj("k")!!.arr("k")!!.items.map { (it as ir.sina.tgsstudio.document.json.JsonNum).value.toDouble() }
