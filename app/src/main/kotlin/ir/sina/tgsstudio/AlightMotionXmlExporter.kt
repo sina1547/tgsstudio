@@ -495,7 +495,7 @@ internal object AlightMotionXmlExporter {
 
     private fun applyOpacity(color: String, multiplier: Double): String {
         val alpha = color.drop(1).take(2).toIntOrNull(16) ?: 255
-        val adjusted = (alpha * multiplier.coerceIn(0.0, 1.0)).let { kotlin.math.roundToInt(it) }.coerceIn(0, 255)
+        val adjusted = (alpha * multiplier.coerceIn(0.0, 1.0)).toInt().coerceIn(0, 255)
         return "#" + String.format(Locale.US, "%02X", adjusted) + color.drop(3)
     }
 
