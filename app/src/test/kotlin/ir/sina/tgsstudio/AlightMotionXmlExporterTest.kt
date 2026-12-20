@@ -119,4 +119,30 @@ class AlightMotionXmlExporterTest {
         assertTrue("The middle stop colour must come from the source keyframe", xml.contains("#FF00FF00"))
         assertTrue("The final stop colour must come from the source keyframe", xml.contains("#FF0000FF"))
     }
+
+    @Test
+    fun appliesNestedGroupPivotAndTransformToRectangleAndEllipseGeometry() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":180,"w":512,"h":512,"nm":"Primitive group transform",
+              "layers":[{"ty":4,"ind":1,"nm":"Transformed primitives","ip":0,"op":180,
+                "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                "shapes":[
+                  {"ty":"gr","it":[
+                    {"ty":"rc","s":{"a":0,"k":[100,50]},"p":{"a":0,"k":[0,0]},"r":{"a":0,"k":0}},
+                    {"ty":"tr","a":{"a":0,"k":[10,5]},"p":{"a":0,"k":[100,50]},"s":{"a":0,"k":[200,200]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                  ]},
+                  {"ty":"gr","it":[
+                    {"ty":"el","s":{"a":0,"k":[40,20]},"p":{"a":0,"k":[0,0]}},
+                    {"ty":"tr","a":{"a":0,"k":[10,5]},"p":{"a":0,"k":[100,50]},"s":{"a":0,"k":[200,200]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                  ]}
+                ]}]}
+        """.trimIndent()
+        val document = TgsCodec.fromJson(json)
+        val xml = AlightMotionXmlExporter.export(document).toString(Charsets.UTF_8)
+        assertTrue("Rectangle geometry must include the transformed top-left pivot coordinate", xml.contains("M 30.000000,15.000000"))
+        assertTrue("Ellipse geometry must include the transformed top-center coordinate", xml.contains("M 80.000000,30.000000"))
+        assertEquals("Both primitives must be exported as transformed paths", 2, Regex("<path d=").findAll(xml).count())
+    }
+
 }
