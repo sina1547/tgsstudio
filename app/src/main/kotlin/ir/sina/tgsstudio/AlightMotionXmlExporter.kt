@@ -173,9 +173,26 @@ internal object AlightMotionXmlExporter {
             val gradient = item.obj("g")
             val colorCount = (gradient?.int("p") ?: 2).coerceIn(2, 64)
             val values = gradient?.obj("k")?.get("k")?.let { value ->
+                // Animated Lottie gradients store stop data in each keyframe's s/e
+                // arrays. Use the first complete frame instead of falling back to
+                // two synthetic colours when the top-level value is keyframed.
                 when (value) {
-                    is JsonArr -> value.toDoubles()
-                    is JsonObj -> value.arr("k")?.toDoubles().orEmpty()
+                    is JsonArr -> {
+                        val direct = value.toDoubles()
+                        if (direct.size >= colorCount * 4) direct else {
+                            val first = value.items.filterIsInstance<JsonObj>().firstOrNull()
+                            first?.arr("s")?.toDoubles()?.takeIf { it.size >= colorCount * 4 }
+                                ?: first?.arr("e")?.toDoubles().orEmpty()
+                        }
+                    }
+                    is JsonObj -> {
+                        val direct = value.arr("k")?.toDoubles().orEmpty()
+                        if (direct.size >= colorCount * 4) direct else {
+                            val first = value.arr("k")?.items?.filterIsInstance<JsonObj>()?.firstOrNull()
+                            first?.arr("s")?.toDoubles()?.takeIf { it.size >= colorCount * 4 }
+                                ?: first?.arr("e")?.toDoubles().orEmpty()
+                        }
+                    }
                     else -> emptyList()
                 }
             }.orEmpty()
