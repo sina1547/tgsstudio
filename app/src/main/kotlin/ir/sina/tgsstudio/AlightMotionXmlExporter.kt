@@ -160,6 +160,67 @@ internal object AlightMotionXmlExporter {
         else -> null
     }
 
+    /** Convert native Lottie primitives to path geometry after applying every parent group transform. */
+    private fun primitiveShapeXml(item: JsonObj, matrix: ShapeMatrix, rounded: Boolean): String {
+        fun vector(name: String, fallback: Pair<Double, Double>): Pair<Double, Double> {
+            val raw = item.obj(name)?.get("k") ?: return fallback
+            val sample = if (raw is JsonArr && raw.items.firstOrNull() is JsonObj) {
+                (raw.items.first() as JsonObj)["s"]
+            } else raw
+            val values = when (sample) {
+                is JsonArr -> sample.toDoubles()
+                is JsonObj -> sample.arr("k")?.toDoubles().orEmpty()
+                else -> emptyList()
+            }
+            return (values.getOrNull(0) ?: fallback.first) to (values.getOrNull(1) ?: fallback.second)
+        }
+        val center = vector("p", 0.0 to 0.0)
+        val size = vector("s", 0.0 to 0.0)
+        val rx = kotlin.math.abs(size.first) / 2.0
+        val ry = kotlin.math.abs(size.second) / 2.0
+        if (rx <= 0.0 || ry <= 0.0) return ""
+        fun xy(x: Double, y: Double): String {
+            val point = matrix.point(center.first + x, center.second + y)
+            return fmt(point.first) + "," + fmt(point.second)
+        }
+        val commands = if (!rounded) {
+            val k = 0.5522847498307936
+            listOf(
+                "M " + xy(0.0, -ry),
+                "C " + xy(k * rx, -ry) + " " + xy(rx, -k * ry) + " " + xy(rx, 0.0),
+                "C " + xy(rx, k * ry) + " " + xy(k * rx, ry) + " " + xy(0.0, ry),
+                "C " + xy(-k * rx, ry) + " " + xy(-rx, k * ry) + " " + xy(-rx, 0.0),
+                "C " + xy(-rx, -k * ry) + " " + xy(-k * rx, -ry) + " " + xy(0.0, -ry),
+                "Z",
+            )
+        } else {
+            val rawRadius = numberValue(item.obj("r")?.get("k")) ?: 0.0
+            val radius = rawRadius.coerceIn(0.0, minOf(rx, ry))
+            if (radius <= 0.0) {
+                listOf(
+                    "M " + xy(-rx, -ry), "L " + xy(rx, -ry), "L " + xy(rx, ry),
+                    "L " + xy(-rx, ry), "Z",
+                )
+            } else {
+                val k = 0.5522847498307936
+                val c = radius * k
+                listOf(
+                    "M " + xy(-rx + radius, -ry),
+                    "L " + xy(rx - radius, -ry),
+                    "C " + xy(rx - radius + c, -ry) + " " + xy(rx, -ry + radius - c) + " " + xy(rx, -ry + radius),
+                    "L " + xy(rx, ry - radius),
+                    "C " + xy(rx, ry - radius + c) + " " + xy(rx - radius + c, ry) + " " + xy(rx - radius, ry),
+                    "L " + xy(-rx + radius, ry),
+                    "C " + xy(-rx + radius - c, ry) + " " + xy(-rx, ry - radius + c) + " " + xy(-rx, ry - radius),
+                    "L " + xy(-rx, -ry + radius),
+                    "C " + xy(-rx, -ry + radius - c) + " " + xy(-rx + radius - c, -ry) + " " + xy(-rx + radius, -ry),
+                    "Z",
+                )
+            }
+        }
+        return "<path d=\"" + esc(commands.joinToString(" ")) + "\"/>"
+    }
+
     private fun shapeXml(item: JsonObj, ip: Double, op: Double, parentMatrix: ShapeMatrix, canvasWidth: Double, canvasHeight: Double): String = when (item.string("ty")) {
         "gr" -> {
             val children = item.arr("it")?.items?.filterIsInstance<JsonObj>().orEmpty()
@@ -234,10 +295,8 @@ internal object AlightMotionXmlExporter {
         "st" -> "<path-stroke direction=\"centered\" join=\"round\"><color value=\"" +
             colorHex(item.obj("c")?.get("k")) + "\"/><size value=\"" +
             esc(valueString(item.obj("w")?.get("k"))) + "\"/></path-stroke>"
-        "rc" -> "<property name=\"size\" type=\"vec2\" value=\"" +
-            esc(valueString(item.obj("s")?.get("k"))) + "\"/><property name=\"cornerRadius\" type=\"float\" value=\"" +
-            esc(valueString(item.obj("r")?.get("k"))) + "\"/>"
-        "el" -> "<property name=\"size\" type=\"vec2\" value=\"" + esc(valueString(item.obj("s")?.get("k"))) + "\"/>"
+        "rc" -> primitiveShapeXml(item, parentMatrix, rounded = true)
+        "el" -> primitiveShapeXml(item, parentMatrix, rounded = false)
         "sr" -> {
             val star = (item.int("sy") ?: 1) == 1
             val properties = if (star) listOf(
