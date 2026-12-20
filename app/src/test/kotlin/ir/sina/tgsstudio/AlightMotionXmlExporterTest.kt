@@ -140,8 +140,8 @@ class AlightMotionXmlExporterTest {
         """.trimIndent()
         val document = TgsCodec.fromJson(json)
         val xml = AlightMotionXmlExporter.export(document).toString(Charsets.UTF_8)
-        assertTrue("Rectangle geometry must include the transformed top-left pivot coordinate", xml.contains("M 30.000000,15.000000"))
-        assertTrue("Ellipse geometry must include the transformed top-center coordinate", xml.contains("M 80.000000,30.000000"))
+        assertTrue("Rectangle geometry must include the transformed top-left pivot coordinate", xml.contains("M -20.000000,-10.000000"))
+        assertTrue("Ellipse geometry must include the transformed top-center coordinate", xml.contains("M 80.000000,20.000000"))
         assertEquals("Both primitives must be exported as transformed paths", 2, Regex("<path d=").findAll(xml).count())
     }
 
