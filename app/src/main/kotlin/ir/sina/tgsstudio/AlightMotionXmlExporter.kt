@@ -39,9 +39,10 @@ internal object AlightMotionXmlExporter {
         val blendAttribute = blendName(layer.int("sinaBlend") ?: layer.int("bm") ?: 0)?.let { " blending=\"" + it + "\"" }.orEmpty()
         val parentAttribute = layer.int("parent")?.let { " parent=\"" + it + "\"" }.orEmpty()
         val hiddenAttribute = if (layer.bool("hd") == true) " hidden=\"true\"" else ""
+        val pivotModeAttribute = if (type == 0) " tgsPivotMode=\"lottieAnchor\"" else ""
         val common = "id=\"" + id + "\" label=\"" + esc(name) + "\" startTime=\"" +
             timeStartMs(ip, fps).toString() + "\" endTime=\"" +
-            timeEndMs(op, fps).toString() + "\"" + parentAttribute + hiddenAttribute + blendAttribute
+            timeEndMs(op, fps).toString() + "\"" + pivotModeAttribute + parentAttribute + hiddenAttribute + blendAttribute
         val transform = transformXml(layer.obj("ks"), ip, op)
         return when (type) {
             4 -> {
@@ -171,21 +172,24 @@ internal object AlightMotionXmlExporter {
         "fl" -> "<fillColor value=\"" + colorHex(item.obj("c")?.get("k")) + "\"/>"
         "gf" -> {
             val gradient = item.obj("g")
-            val nums = (gradient?.obj("k")?.get("k") as? JsonArr)?.toDoubles().orEmpty()
-            val colorCount = gradient?.int("p") ?: (nums.size / 4).coerceAtLeast(2)
-            val a = if (nums.size >= 4) colorHex(nums.subList(1, 4) + 1.0) else "#FF1F7AFF"
-            val lastOffset = ((colorCount - 1).coerceAtLeast(0) * 4)
-            val b = if (nums.size >= lastOffset + 4) colorHex(nums.subList(lastOffset + 1, lastOffset + 4) + (nums.getOrNull(lastOffset + 4) ?: 1.0)) else "#FF8C40F0"
+            val nums = gradient?.obj("k")?.get("k")?.let(::sampleGradientValues).orEmpty()
+            val colorCount = (gradient?.int("p") ?: (nums.size / 4).coerceAtLeast(2)).coerceIn(2, 64)
+            val first = if (nums.size >= 4) colorHex(nums.subList(1, 4) + 1.0) else "#FF1F7AFF"
+            val lastOffset = (colorCount - 1) * 4
+            val last = if (nums.size >= lastOffset + 4) colorHex(nums.subList(lastOffset + 1, lastOffset + 4) + 1.0) else "#FF8C40F0"
             val type = if ((item.int("t") ?: 1) == 2) "radial" else "linear"
-            val start = valueString(item.obj("s")?.get("k"))
-            val end = valueString(item.obj("e")?.get("k"))
+            val startValues = item.obj("s")?.get("k")?.let(::sampleGradientValues).orEmpty()
+            val endValues = item.obj("e")?.get("k")?.let(::sampleGradientValues).orEmpty()
+            val start = if (startValues.isNotEmpty()) startValues.joinToString(",") { fmt(it) } else valueString(item.obj("s")?.get("k"))
+            val end = if (endValues.isNotEmpty()) endValues.joinToString(",") { fmt(it) } else valueString(item.obj("e")?.get("k"))
             val highlight = valueString(item.obj("h")?.get("k") ?: JsonNum(0.0))
             val angle = valueString(item.obj("a")?.get("k") ?: JsonNum(0.0))
             val stops = nums.joinToString(",") { fmt(it) }
-            "<gradient type=\"" + type + "\" startColor=\"" + a + "\" endColor=\"" + b +
+            val native = "<gradient type=\"" + type + "\" startColor=\"" + first + "\" endColor=\"" + last +
                 "\" start=\"" + esc(start) + "\" end=\"" + esc(end) + "\" stopCount=\"" +
                 colorCount + "\" stops=\"" + esc(stops) + "\" highlight=\"" + esc(highlight) +
                 "\" angle=\"" + esc(angle) + "\"/>"
+            native + multiColorGradientEffect(nums, colorCount, startValues, endValues)
         }
         "st" -> "<path-stroke direction=\"centered\" join=\"round\"><color value=\"" +
             colorHex(item.obj("c")?.get("k")) + "\"/><size value=\"" +
@@ -406,6 +410,68 @@ internal object AlightMotionXmlExporter {
         }
         if (closed) b.append(" Z")
         return b.toString()
+    }
+
+    /** Read static or animated Lottie property values without collapsing a gradient to its endpoints. */
+    private fun sampleGradientValues(value: JsonValue?): List<Double> = when (value) {
+        is JsonArr -> {
+            val first = value.items.firstOrNull()
+            if (first is JsonObj && first.has("t")) {
+                sampleGradientValues(first["s"] ?: first["e"])
+            } else value.toDoubles()
+        }
+        is JsonObj -> sampleGradientValues(value["k"])
+        else -> emptyList()
+    }
+
+    /** AM's native gradient node renders two endpoints; retain 3/4-stop artwork with its native gradient effects too. */
+    private fun multiColorGradientEffect(
+        values: List<Double>,
+        colorCount: Int,
+        start: List<Double>,
+        end: List<Double>,
+    ): String {
+        if (colorCount !in 3..4 || values.size < colorCount * 4) return ""
+        val colors = List(colorCount) { index ->
+            val offset = index * 4
+            colorHex(values.subList(offset + 1, offset + 4) + 1.0)
+        }
+        val offsets = List(colorCount) { values[it * 4].coerceIn(0.0, 1.0) }
+        val sx = start.getOrElse(0) { 0.0 }
+        val sy = start.getOrElse(1) { 0.0 }
+        val ex = end.getOrElse(0) { 100.0 }
+        val ey = end.getOrElse(1) { 0.0 }
+        val angle = Math.toDegrees(kotlin.math.atan2(ey - sy, ex - sx))
+        val scale = (kotlin.math.hypot(ex - sx, ey - sy) / 100.0).coerceAtLeast(0.01)
+        return if (colorCount == 3) {
+            """<effect id="com.alightcreative.3colorgrad" locallyApplied="true">
+                <property name="color1" type="color" value="${colors[0]}"/>
+                <property name="color2" type="color" value="${colors[1]}"/>
+                <property name="color3" type="color" value="${colors[2]}"/>
+                <property name="progressa" type="float" value="${fmt(offsets[1])}"/>
+                <property name="progressb" type="float" value="${fmt(offsets[2])}"/>
+                <property name="offsetx" type="float" value="0.000000"/>
+                <property name="scale" type="float" value="${fmt(scale)}"/>
+                <property name="alpha" type="float" value="1.000000"/>
+                <property name="angle" type="float" value="${fmt(angle)}"/>
+                <property name="bright" type="float" value="1.000000"/>
+                <property name="blendMode" type="int" value="0"/>
+                <property name="alphab" type="float" value="1.000000"/>
+            </effect>"""
+        } else {
+            """<effect id="com.alightcreative.fourcolorgradient" locallyApplied="true">
+                <property name="color1" type="color" value="${colors[0]}"/>
+                <property name="offset1" type="vec2" value="${fmt(sx)},${fmt(sy)}"/>
+                <property name="color2" type="color" value="${colors[1]}"/>
+                <property name="offset2" type="vec2" value="${fmt(ex)},${fmt(sy)}"/>
+                <property name="color3" type="color" value="${colors[2]}"/>
+                <property name="offset3" type="vec2" value="${fmt(sx)},${fmt(ey)}"/>
+                <property name="color4" type="color" value="${colors[3]}"/>
+                <property name="blend" type="float" value="1.000000"/>
+                <property name="alpha" type="float" value="1.000000"/>
+                <property name="blendMode" type="int" value="0"/>
+            </effect>"""
+        }
     }
 
     private fun snapshot(layer: JsonObj): String {
