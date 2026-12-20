@@ -197,8 +197,8 @@ internal object AlightMotionXmlExporter {
             val start = valueString(item.obj("s")?.get("k")).ifBlank { "-100,0" }
             val end = valueString(item.obj("e")?.get("k")).ifBlank { "100,0" }
             val type = if ((item.int("t") ?: 1) == 2) "radial" else "linear"
-            val highlight = item.obj("h")?.get("k")?.let(::valueString).orEmpty()
-            val angle = item.obj("a")?.get("k")?.let(::valueString).orEmpty()
+            val highlight = item.obj("h")?.get("k")?.let { valueString(it) }.orEmpty()
+            val angle = item.obj("a")?.get("k")?.let { valueString(it) }.orEmpty()
             "<gradient type=\"" + type + "\" start=\"" + esc(start) + "\" end=\"" + esc(end) +
                 "\" highlight=\"" + esc(highlight) + "\" angle=\"" + esc(angle) + "\">" +
                 stopXml + opacityXml + "</gradient>"
