@@ -78,7 +78,7 @@ class AlightMotionXmlExporterTest {
         val xml = AlightMotionXmlExporter.export(document).toString(Charsets.UTF_8)
         assertTrue("Radial gradient type must be preserved", xml.contains("type=\"radial\""))
         assertTrue("All three color stops must be exported", Regex("<stop ").findAll(xml).count() == 3)
-        assertTrue("Opacity stops must be exported independently", Regex("<opacityStop ").findAll(xml).count() == 2)
+        assertTrue("Opacity stops must be exported independently", Regex("<opacityStop ").findAll(xml).count() == 3)
 
         val imported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "fallback")
         val layer = imported.document.root.arr("layers")!!.items.filterIsInstance<ir.sina.tgsstudio.document.json.JsonObj>().single()
