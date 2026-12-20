@@ -45,7 +45,7 @@ class AlightMotionXmlExporterTest {
             }
         """.trimIndent()
         val document = TgsCodec.fromJson(json)
-        val xml = AlightMotionXmlExporter.export(document).toString(Charsets.UTF_8)
+        val xml = String(AlightMotionXmlExporter.export(document), Charsets.UTF_8)
 
         assertTrue("Rectangle style must be preserved", xml.contains("s=\".rect\""))
         assertTrue("Ellipse style must be preserved", xml.contains("s=\".circle\""))
