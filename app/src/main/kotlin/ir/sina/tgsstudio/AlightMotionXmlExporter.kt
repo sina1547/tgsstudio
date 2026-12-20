@@ -273,9 +273,9 @@ internal object AlightMotionXmlExporter {
             val gradient = item.obj("g")
             val nums = gradient?.obj("k")?.get("k")?.let(::sampleGradientValues).orEmpty()
             val colorCount = (gradient?.int("p") ?: (nums.size / 4).coerceAtLeast(2)).coerceIn(2, 64)
-            val first = if (nums.size >= 4) colorHex(nums.subList(1, 4) + 1.0) else "#FF1F7AFF"
+            val first = if (nums.size >= 4) gradientStopColor(nums, colorCount, 0) else "#FF1F7AFF"
             val lastOffset = (colorCount - 1) * 4
-            val last = if (nums.size >= lastOffset + 4) colorHex(nums.subList(lastOffset + 1, lastOffset + 4) + 1.0) else "#FF8C40F0"
+            val last = if (nums.size >= lastOffset + 4) gradientStopColor(nums, colorCount, colorCount - 1) else "#FF8C40F0"
             val type = if ((item.int("t") ?: 1) == 2) "radial" else "linear"
             val startValues = item.obj("s")?.get("k")?.let(::sampleGradientValues).orEmpty()
             val endValues = item.obj("e")?.get("k")?.let(::sampleGradientValues).orEmpty()
@@ -523,6 +523,26 @@ internal object AlightMotionXmlExporter {
         else -> emptyList()
     }
 
+    private fun gradientStopColor(values: List<Double>, colorCount: Int, index: Int): String {
+        val offset = index * 4
+        if (values.size < offset + 4) return "#FFFFFFFF"
+        val position = values[offset]
+        val alphaStops = values.drop(colorCount * 4).chunked(2)
+            .filter { it.size == 2 }.map { it[0] to it[1] }.sortedBy { it.first }
+        val alpha = when {
+            alphaStops.isEmpty() -> 1.0
+            position <= alphaStops.first().first -> alphaStops.first().second
+            position >= alphaStops.last().first -> alphaStops.last().second
+            else -> {
+                val pair = alphaStops.zipWithNext().firstOrNull { (a, b) -> position >= a.first && position <= b.first }
+                if (pair == null || pair.second.first <= pair.first.first) pair?.second?.second ?: 1.0
+                else pair.first.second + (pair.second.second - pair.first.second) *
+                    ((position - pair.first.first) / (pair.second.first - pair.first.first))
+            }
+        }
+        return colorHex(listOf(values[offset + 1], values[offset + 2], values[offset + 3], alpha.coerceIn(0.0, 1.0)))
+    }
+
     /** AM's native gradient node renders two endpoints; retain 3/4-stop artwork with its native gradient effects too. */
     private fun multiColorGradientEffect(
         values: List<Double>,
@@ -531,10 +551,7 @@ internal object AlightMotionXmlExporter {
         end: List<Double>,
     ): String {
         if (colorCount !in 3..4 || values.size < colorCount * 4) return ""
-        val colors = List(colorCount) { index ->
-            val offset = index * 4
-            colorHex(values.subList(offset + 1, offset + 4) + 1.0)
-        }
+        val colors = List(colorCount) { index -> gradientStopColor(values, colorCount, index) }
         val offsets = List(colorCount) { values[it * 4].coerceIn(0.0, 1.0) }
         val sx = start.getOrElse(0) { 0.0 }
         val sy = start.getOrElse(1) { 0.0 }
@@ -548,7 +565,7 @@ internal object AlightMotionXmlExporter {
                 <property name="color2" type="color" value="${colors[1]}"/>
                 <property name="color3" type="color" value="${colors[2]}"/>
                 <property name="progressa" type="float" value="${fmt(offsets[1])}"/>
-                <property name="progressb" type="float" value="${fmt(offsets[2])}"/>
+                <property name="progressb" type="float" value="${fmt(maxOf(offsets[1], offsets[2]))}"/>
                 <property name="offsetx" type="float" value="0.000000"/>
                 <property name="scale" type="float" value="${fmt(scale)}"/>
                 <property name="alpha" type="float" value="1.000000"/>
