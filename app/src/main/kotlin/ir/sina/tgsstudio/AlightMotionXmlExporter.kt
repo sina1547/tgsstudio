@@ -39,7 +39,7 @@ internal object AlightMotionXmlExporter {
         val blendAttribute = blendName(layer.int("sinaBlend") ?: layer.int("bm") ?: 0)?.let { " blending=\"" + it + "\"" }.orEmpty()
         val parentAttribute = layer.int("parent")?.let { " parent=\"" + it + "\"" }.orEmpty()
         val hiddenAttribute = if (layer.bool("hd") == true) " hidden=\"true\"" else ""
-        val pivotModeAttribute = if (type == 0) " tgsPivotMode=\"lottieAnchor\"" else ""
+        val pivotModeAttribute = if (type == 0) " tgsPivotMode=\"amCentered\"" else ""
         val common = "id=\"" + id + "\" label=\"" + esc(name) + "\" startTime=\"" +
             timeStartMs(ip, fps).toString() + "\" endTime=\"" +
             timeEndMs(op, fps).toString() + "\"" + pivotModeAttribute + parentAttribute + hiddenAttribute + blendAttribute
