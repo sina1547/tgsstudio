@@ -291,6 +291,34 @@ internal object AlightMotionXmlImporter {
         runCatching { setFeature(name, value) }
     }
 
+    private fun Element.toLottieOpacity(ip: Double, op: Double): JsonObj {
+        val keyframes = elements().filter { it.localTag() == "kf" }.sortedBy { it.doubleAttr("t", 0.0) }
+        if (keyframes.isEmpty()) {
+            val value = getAttribute("value").toDoubleOrNull() ?: 1.0
+            return staticProp(value * 100.0)
+        }
+        val frames = JsonArr()
+        keyframes.forEachIndexed { index, kf ->
+            val value = kf.getAttribute("v").numbers().firstOrNull() ?: 1.0
+            val frame = obj(
+                "t" to num(ip + kf.doubleAttr("t", 0.0).coerceIn(0.0, 1.0) * (op - ip)),
+                "s" to arr(value * 100.0),
+            )
+            val next = keyframes.getOrNull(index + 1)?.getAttribute("v")?.numbers()?.firstOrNull()
+            if (next != null) frame["e"] = arr(next * 100.0)
+            val match = Regex("""cubicBezier\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)""").find(kf.getAttribute("e"))
+            if (match != null) {
+                val v = match.groupValues.drop(1).mapNotNull { it.toDoubleOrNull() }
+                if (v.size == 4) {
+                    frame["o"] = obj("x" to arr(v[0]), "y" to arr(v[1]))
+                    frame["i"] = obj("x" to arr(v[2]), "y" to arr(v[3]))
+                }
+            }
+            frames.items += frame
+        }
+        return obj("a" to num(1), "k" to frames)
+    }
+
     private fun makeShape(e: Element, index: Int, label: String, ip: Double, op: Double, ks: JsonObj): JsonObj? {
         val shape = e.getAttribute("s").ifBlank {
             e.getAttribute("type").ifBlank { e.getAttribute("shape") }
@@ -345,21 +373,20 @@ internal object AlightMotionXmlImporter {
         val items = mutableListOf<JsonObj>()
         if (pathItems.isNotEmpty()) items += pathItems else geometry?.let { items += it }
         items.forEachIndexed { i, item -> if (item.string("nm") == "Path") item.putString("nm", "Path ${i + 1}") }
-        // In native Alight Motion XML, a stroke's <color> is nested below
-        // <path-stroke>. It must never be mistaken for the shape's fill color.
+        // A gradient nested in path-stroke is a stroke style, never the shape's fill.
         val strokeElement = e.descendants().firstOrNull { it.localTag() in setOf("path-stroke", "stroke", "border") }
+        val strokeGradient = strokeElement?.child("gradient")
         val fillType = e.getAttribute("fillType").trim().lowercase()
         val fillElement = e.descendants().firstOrNull { it.localTag() in setOf("fillcolor", "fill") }
             ?: e.descendants().firstOrNull { it.localTag() == "color" && strokeElement == null }
         val fill = fillElement?.let { parseColor(it.getAttribute("value").ifBlank { it.getAttribute("color") }) }
-        val gradient = e.descendants().firstOrNull { it.localTag() == "gradient" }
+        val gradient = e.descendants().firstOrNull { it.localTag() == "gradient" && it !== strokeGradient }
         if (fillType !in setOf("none", "stroke")) {
             if (gradient != null) {
                 val fallbackFirst = parseColor(gradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)
                 val fallbackLast = parseColor(gradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
                 val encodedStops = gradient.getAttribute("stops").numbers()
-                val colorStopCount = gradient.getAttribute("stopCount").toIntOrNull()
-                    ?.coerceIn(2, 64) ?: 2
+                val colorStopCount = gradient.getAttribute("stopCount").toIntOrNull()?.coerceIn(2, 64) ?: 2
                 val stopValues = if (encodedStops.size >= colorStopCount * 4) encodedStops else doubleArrayOf(
                     0.0, fallbackFirst.r, fallbackFirst.g, fallbackFirst.b,
                     1.0, fallbackLast.r, fallbackLast.g, fallbackLast.b,
@@ -373,13 +400,16 @@ internal object AlightMotionXmlImporter {
                 val angle = gradient.getAttribute("angle").toDoubleOrNull() ?: 0.0
                 items += obj(
                     "ty" to str("gf"), "nm" to str("Gradient Fill"),
-                    "o" to staticProp(100.0), "r" to num(1), "bm" to num(0), "t" to num(type),
+                    "o" to (gradient.child("opacity")?.toLottieOpacity(ip, op) ?: staticProp(100.0)),
+                    "r" to num(1), "bm" to num(0), "t" to num(type),
                     "g" to obj("p" to num(colorStopCount), "k" to staticProp(*stopValues)),
                     "s" to staticProp(start[0], start[1]), "e" to staticProp(end[0], end[1]),
                     "h" to staticProp(highlight), "a" to staticProp(angle),
                 )
             } else if (fill != null || fillType == "color") {
-                items += Creator.fill(fill ?: Rgba(1.0, 1.0, 1.0, 1.0))
+                val fillItem = Creator.fill(fill ?: Rgba(1.0, 1.0, 1.0, 1.0))
+                fillItem["o"] = fillElement?.child("opacity")?.toLottieOpacity(ip, op) ?: staticProp(100.0)
+                items += fillItem
             }
         }
         if (strokeElement != null && strokeElement.getAttribute("enabled") != "false") {
@@ -393,7 +423,35 @@ internal object AlightMotionXmlImporter {
                 ?: sizeElement?.elements()?.firstOrNull { it.localTag() == "kf" }?.doubleAttr("v", 2.0)
                 ?: strokeElement.doubleAttr("width", strokeElement.doubleAttr("end-size", 2.0))
             val safeStrokeWidth = strokeWidth.coerceIn(0.1, 256.0)
-            items += Creator.stroke(color, safeStrokeWidth)
+            if (strokeGradient != null) {
+                val fallbackFirst = parseColor(strokeGradient.getAttribute("startColor")) ?: Rgba(0.1, 0.4, 1.0, 1.0)
+                val fallbackLast = parseColor(strokeGradient.getAttribute("endColor")) ?: Rgba(0.7, 0.2, 0.9, 1.0)
+                val encodedStops = strokeGradient.getAttribute("stops").numbers()
+                val colorStopCount = strokeGradient.getAttribute("stopCount").toIntOrNull()?.coerceIn(2, 64) ?: 2
+                val stopValues = if (encodedStops.size >= colorStopCount * 4) encodedStops else doubleArrayOf(
+                    0.0, fallbackFirst.r, fallbackFirst.g, fallbackFirst.b,
+                    1.0, fallbackLast.r, fallbackLast.g, fallbackLast.b,
+                )
+                val start = strokeGradient.getAttribute("start").takeIf { it.isNotBlank() }?.numbers()
+                    ?.takeIf { it.size >= 2 } ?: doubleArrayOf(0.0, 0.0)
+                val end = strokeGradient.getAttribute("end").takeIf { it.isNotBlank() }?.numbers()
+                    ?.takeIf { it.size >= 2 } ?: doubleArrayOf(100.0, 0.0)
+                val type = if (strokeGradient.getAttribute("type").trim().equals("radial", ignoreCase = true)) 2.0 else 1.0
+                val highlight = strokeGradient.getAttribute("highlight").toDoubleOrNull() ?: 0.0
+                val angle = strokeGradient.getAttribute("angle").toDoubleOrNull() ?: 0.0
+                items += obj(
+                    "ty" to str("gs"), "nm" to str("Gradient Stroke"),
+                    "o" to (strokeElement.child("opacity")?.toLottieOpacity(ip, op) ?: staticProp(100.0)),
+                    "w" to staticProp(safeStrokeWidth), "lc" to num(2), "lj" to num(2), "bm" to num(0),
+                    "t" to num(type), "g" to obj("p" to num(colorStopCount), "k" to staticProp(*stopValues)),
+                    "s" to staticProp(start[0], start[1]), "e" to staticProp(end[0], end[1]),
+                    "h" to staticProp(highlight), "a" to staticProp(angle),
+                )
+            } else {
+                val strokeItem = Creator.stroke(color, safeStrokeWidth)
+                strokeItem["o"] = strokeElement.child("opacity")?.toLottieOpacity(ip, op) ?: staticProp(100.0)
+                items += strokeItem
+            }
         }
         val group = Creator.group(label, *items.toTypedArray())
         val layer = baseLayer(index, 4, label, ip, op, ks)
