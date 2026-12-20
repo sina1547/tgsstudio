@@ -145,4 +145,38 @@ class AlightMotionXmlExporterTest {
         assertEquals("Both primitives must be exported as transformed paths", 2, Regex("<path d=").findAll(xml).count())
     }
 
+
+    @Test
+    fun preservesNestedGroupOpacityForSolidGradientAndStrokePaints() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":180,"w":512,"h":512,"nm":"Group opacity regression",
+              "layers":[{"ty":4,"ind":1,"nm":"Group opacity","ip":0,"op":180,
+                "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                "shapes":[
+                  {"ty":"gr","it":[
+                    {"ty":"rc","s":{"a":0,"k":[40,40]},"p":{"a":0,"k":[0,0]},"r":{"a":0,"k":0}},
+                    {"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100}},
+                    {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":50}}
+                  ]},
+                  {"ty":"gr","it":[
+                    {"ty":"rc","s":{"a":0,"k":[40,40]},"p":{"a":0,"k":[50,0]},"r":{"a":0,"k":0}},
+                    {"ty":"gf","t":2,"s":{"a":0,"k":[0,0]},"e":{"a":0,"k":[40,0]},"o":{"a":0,"k":80},
+                      "g":{"p":2,"k":{"a":0,"k":[0,0,1,0,1,0,0,1]} }},
+                    {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":50}}
+                  ]},
+                  {"ty":"gr","it":[
+                    {"ty":"rc","s":{"a":0,"k":[40,40]},"p":{"a":0,"k":[100,0]},"r":{"a":0,"k":0}},
+                    {"ty":"st","c":{"a":0,"k":[0,1,0,1]},"o":{"a":0,"k":60},"w":{"a":0,"k":5},"lc":2,"lj":2},
+                    {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":50}}
+                  ]}
+                ]}]}
+        """.trimIndent()
+        val document = TgsCodec.fromJson(json)
+        val xml = AlightMotionXmlExporter.export(document).toString(Charsets.UTF_8)
+        assertTrue("Solid fill alpha must include parent group opacity", xml.contains("<fillColor value=\"#7FFF0000\"/>"))
+        assertTrue("Gradient opacity must include parent group opacity", xml.contains("opacity=\"40.000000\""))
+        assertTrue("Stroke alpha must include parent group opacity", xml.contains("<color value=\"#4C00FF00\"/>"))
+    }
+
 }
