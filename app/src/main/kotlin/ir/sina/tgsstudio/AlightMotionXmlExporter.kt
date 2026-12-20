@@ -300,8 +300,8 @@ internal object AlightMotionXmlExporter {
         "st" -> {
             val opacity = combinedOpacityProperty(parentMatrix.opacityTracks, item.obj("o"), ip, op)
             "<path-stroke direction=\"centered\" join=\"round\"><color value=\"" +
-                colorHex(item.obj("c")?.get("k")) + "\"/><size value=\"" +
-                esc(valueString(item.obj("w")?.get("k"))) + "\"/>" +
+                colorHex(item.obj("c")?.get("k")) + "\"/>" +
+                propXml("size", item.obj("w"), ip, op) +
                 propXml("opacity", opacity, ip, op, 0.01) + "</path-stroke>"
         }
         "gs" -> {
