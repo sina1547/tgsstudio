@@ -80,8 +80,11 @@ internal object AlightMotionXmlExporter {
         val layers = asset.arr("layers")?.items?.filterIsInstance<JsonObj>()?.asReversed()?.joinToString("\n") {
             layerXml(it, fps, assets)
         }.orEmpty()
+        val assetStart = asset.double("ip") ?: 0.0
+        val assetEnd = asset.double("op") ?: (assetStart + fps * 3.0)
+        val durationMs = ((assetEnd - assetStart).coerceAtLeast(1.0) * 1000.0 / fps.coerceAtLeast(1.0))
         return "<scene title=\"" + esc(asset.string("nm") ?: "") + "\" width=\"" + w +
-            "\" height=\"" + h + "\" fps=\"" + fmt(fps) + "\" totalTime=\"3000\">" + layers + "</scene>"
+            "\" height=\"" + h + "\" fps=\"" + fmt(fps) + "\" totalTime=\"" + fmt(durationMs) + "\">" + layers + "</scene>"
     }
 
     private fun blendName(mode: Int): String? = when (mode) {

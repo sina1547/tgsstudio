@@ -56,4 +56,21 @@ class AlightMotionXmlExporterTest {
             assertTrue("$name must have renderable contour geometry", layer.items.any { item -> item.contours.isNotEmpty() })
         }
     }
+
+    @Test
+    fun preservesPrecompositionDurationInsteadOfForcingThreeSeconds() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":180,"w":512,"h":512,
+              "layers":[{"ty":0,"ind":1,"nm":"Short precomp","refId":"precomp_1","ip":0,"op":180,
+                "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}}],
+              "assets":[{"id":"precomp_1","nm":"Short precomp","w":256,"h":256,"ip":0,"op":45,
+                "layers":[{"ty":3,"ind":1,"nm":"Null","ip":0,"op":45,
+                  "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[128,128]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}}]}]
+            }
+        """.trimIndent()
+        val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
+        assertTrue("Nested precomp must preserve its 45-frame duration at 60fps", xml.contains("totalTime=\\\"750"))
+    }
+
 }
