@@ -70,7 +70,7 @@ class AlightMotionXmlExporterTest {
             }
         """.trimIndent()
         val xml = AlightMotionXmlExporter.export(TgsCodec.fromJson(json)).toString(Charsets.UTF_8)
-        assertTrue("Nested precomp must preserve its 45-frame duration at 60fps", xml.contains("totalTime=\\\"750"))
+        assertTrue("Nested precomp must preserve its 45-frame duration at 60fps", xml.contains("totalTime=\"750"))
     }
 
 }
