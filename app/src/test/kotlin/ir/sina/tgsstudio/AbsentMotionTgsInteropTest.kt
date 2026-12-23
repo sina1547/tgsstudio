@@ -203,4 +203,42 @@ class AbsentMotionTgsInteropTest {
             result.warnings.any { it.contains("image layer") })
     }
 
+
+    @Test
+    fun unsupportedBooleanMergePreservesSourceContoursAndReportsFidelityWarning() {
+        val json = """
+            {
+              "v":"5.7.0","fr":60,"ip":0,"op":60,"w":512,"h":512,"nm":"Merge fallback",
+              "layers":[{
+                "ty":4,"ind":1,"nm":"Intersecting outlines","ip":0,"op":60,
+                "ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+                "shapes":[{"ty":"gr","it":[
+                  {"ty":"rc","s":{"a":0,"k":[120,100]},"p":{"a":0,"k":[-20,0]},"r":{"a":0,"k":0}},
+                  {"ty":"rc","s":{"a":0,"k":[100,120]},"p":{"a":0,"k":[20,0]},"r":{"a":0,"k":0}},
+                  {"ty":"mm","mm":4},
+                  {"ty":"fl","c":{"a":0,"k":[0.2,0.6,0.9,1]},"o":{"a":0,"k":100},"r":1},
+                  {"ty":"tr","a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+                ]}]
+              }]
+            }
+        """.trimIndent()
+        val compressed = ByteArrayOutputStream().also { output ->
+            GZIPOutputStream(output).use { it.write(json.toByteArray(Charsets.UTF_8)) }
+        }.toByteArray()
+
+        val converted = AbsentMotionTgsInterop.toAbsentMotionProject(compressed, "Merge fallback")
+        val xml = converted.projectXml.toString(Charsets.UTF_8)
+        assertEquals(1, converted.importedLayers)
+        assertEquals(0, converted.skippedLayers)
+        assertTrue("Unsupported Boolean operation must be reported", converted.warnings.any { it.contains("merge-path mode 4") })
+        assertTrue("Both source contours must remain in the XML project",
+            Regex("""<path(?:\s+[^>]*)?(?:/>|>)""").findAll(xml).count() >= 2)
+
+        val reimported = AlightMotionXmlImporter.parse(xml.toByteArray(Charsets.UTF_8), "Merge fallback")
+        assertTrue("The imported layer must remain editable",
+            reimported.document.layers.any { it.name == "Intersecting outlines" })
+        assertTrue("Both source contours must survive XML re-import",
+            reimported.document.stats().shapeItems >= 2)
+    }
+
 }

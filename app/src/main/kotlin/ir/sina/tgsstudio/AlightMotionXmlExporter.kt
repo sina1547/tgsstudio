@@ -714,30 +714,33 @@ internal object AlightMotionXmlExporter {
             val activeMergeIndices = content.indices.filter {
                 content[it].string("ty") == "mm" && (content[it].int("mm") ?: 1) != 1
             }
-            require(activeMergeIndices.size <= 1) {
-                "Multiple active merge-path operators in one nested shape group cannot be represented losslessly."
-            }
             val evenOddIndex = content.indexOfFirst {
                 it.string("ty") in setOf("fl", "gf") && it.int("r") == 2
             }.takeIf { it >= 0 }
-            val mergeIndex = listOfNotNull(activeMergeIndices.firstOrNull(), evenOddIndex).minOrNull() ?: -1
-            if (mergeIndex < 0) {
-                content.joinToString("") { shapeXml(it, ip, op, matrix) }
+            // Unsupported Boolean operators must not abort the containing layer. Preserve the
+            // original editable contours in source order; the interop result reports that the
+            // Boolean operation could not be reproduced losslessly. Exclude (mm=5) remains
+            // materialized as a compound even-odd path when it is the only active operator.
+            if (activeMergeIndices.size > 1) {
+                content.filterNot { it.string("ty") == "mm" }
+                    .joinToString("") { shapeXml(it, ip, op, matrix) }
             } else {
-                val merge = content[mergeIndex]
-                val before = content.take(mergeIndex).joinToString("") { shapeXml(it, ip, op, matrix) }
-                val pathCount = countPathElements(before)
-                val tail = content.drop(mergeIndex + 1).joinToString("") { shapeXml(it, ip, op, matrix) }
-                if (merge.string("ty") in setOf("fl", "gf")) {
-                    mergeCompoundPathXml(before) + shapeXml(merge, ip, op, matrix) + tail
+                val mergeIndex = listOfNotNull(activeMergeIndices.singleOrNull(), evenOddIndex).minOrNull() ?: -1
+                if (mergeIndex < 0) {
+                    content.joinToString("") { shapeXml(it, ip, op, matrix) }
                 } else {
-                    val mode = merge.int("mm") ?: 1
-                    when {
-                        mode == 5 -> mergeCompoundPathXml(before) + tail
-                        pathCount <= 1 -> before + tail
-                        else -> throw IllegalArgumentException(
-                            "Lottie merge-path mode $mode requires a Boolean path operation that this XML bridge cannot represent losslessly."
-                        )
+                    val merge = content[mergeIndex]
+                    val before = content.take(mergeIndex).joinToString("") { shapeXml(it, ip, op, matrix) }
+                    val pathCount = countPathElements(before)
+                    val tail = content.drop(mergeIndex + 1).joinToString("") { shapeXml(it, ip, op, matrix) }
+                    if (merge.string("ty") in setOf("fl", "gf")) {
+                        mergeCompoundPathXml(before) + shapeXml(merge, ip, op, matrix) + tail
+                    } else {
+                        val mode = merge.int("mm") ?: 1
+                        when {
+                            mode == 5 -> mergeCompoundPathXml(before) + tail
+                            else -> before + tail
+                        }
                     }
                 }
             }
