@@ -7,7 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class AbsentMotionTgsInteropTest {
+class TgsMotionInteropTest {
     @Test
     fun roundTripsNativeProjectXmlThroughTelegramTgsWithoutLaunchingAnEditor() {
         val projectXml = """
@@ -23,11 +23,11 @@ class AbsentMotionTgsInteropTest {
             </scene>
         """.trimIndent().toByteArray()
 
-        val exported = AbsentMotionTgsInterop.fromAbsentMotionProject(projectXml, "Round trip")
+        val exported = TgsMotionInterop.fromTgsMotionProject(projectXml, "Round trip")
         assertTrue(exported.tgsBytes.isNotEmpty())
         assertEquals(1, exported.importedLayers)
 
-        val imported = AbsentMotionTgsInterop.toAbsentMotionProject(exported.tgsBytes, "Round trip")
+        val imported = TgsMotionInterop.toTgsMotionProject(exported.tgsBytes, "Round trip")
         val convertedXml = imported.projectXml.toString(Charsets.UTF_8)
         assertTrue(convertedXml.contains("<shape"))
         assertTrue(convertedXml.contains("Editable vector"))
@@ -63,7 +63,7 @@ class AbsentMotionTgsInteropTest {
             GZIPOutputStream(output).use { it.write(json.toByteArray(Charsets.UTF_8)) }
         }.toByteArray()
 
-        val imported = AbsentMotionTgsInterop.toAbsentMotionProject(compressed, "Dense vector regression")
+        val imported = TgsMotionInterop.toTgsMotionProject(compressed, "Dense vector regression")
         val xml = imported.projectXml.toString(Charsets.UTF_8)
         val reparsed = AlightMotionXmlImporter.parse(imported.projectXml, "Dense vector regression")
 
@@ -81,7 +81,7 @@ class AbsentMotionTgsInteropTest {
             exportedEndTimes.isNotEmpty() && exportedEndTimes.all { it <= 3000 })
 
         val exportError = runCatching {
-            AbsentMotionTgsInterop.fromAbsentMotionProject(imported.projectXml, "Dense vector regression")
+            TgsMotionInterop.fromTgsMotionProject(imported.projectXml, "Dense vector regression")
         }.exceptionOrNull()
         // Exclude (mm=5) is materialized by the XML bridge as compound path geometry.
         // It must not be reported as a surviving Lottie merge-path operator. Gradient strokes
@@ -101,7 +101,7 @@ class AbsentMotionTgsInteropTest {
         val compressed = ByteArrayOutputStream().also { output ->
             GZIPOutputStream(output).use { it.write(json.toByteArray(Charsets.UTF_8)) }
         }.toByteArray()
-        val imported = AbsentMotionTgsInterop.toAbsentMotionProject(compressed, "Boolean merge regression")
+        val imported = TgsMotionInterop.toTgsMotionProject(compressed, "Boolean merge regression")
         val xml = imported.projectXml.toString(Charsets.UTF_8)
 
         assertEquals(1, imported.importedLayers)
@@ -112,10 +112,10 @@ class AbsentMotionTgsInteropTest {
 
     @Test
     fun rejectsEmptyOrOversizedPayloadsBeforeConversion() {
-        val emptyError = runCatching { AbsentMotionTgsInterop.toAbsentMotionProject(byteArrayOf()) }.exceptionOrNull()
+        val emptyError = runCatching { TgsMotionInterop.toTgsMotionProject(byteArrayOf()) }.exceptionOrNull()
         assertTrue(emptyError is IllegalArgumentException)
 
-        val xmlError = runCatching { AbsentMotionTgsInterop.fromAbsentMotionProject(byteArrayOf()) }.exceptionOrNull()
+        val xmlError = runCatching { TgsMotionInterop.fromTgsMotionProject(byteArrayOf()) }.exceptionOrNull()
         assertTrue(xmlError is IllegalArgumentException)
     }
 
@@ -191,7 +191,7 @@ class AbsentMotionTgsInteropTest {
               }]
             }
         """.trimIndent()
-        val result = AbsentMotionTgsInterop.toAbsentMotionProject(
+        val result = TgsMotionInterop.toTgsMotionProject(
             TgsCodec.writeTgs(TgsCodec.fromJson(json)),
             "Partial import regression",
         )
@@ -226,7 +226,7 @@ class AbsentMotionTgsInteropTest {
             GZIPOutputStream(output).use { it.write(json.toByteArray(Charsets.UTF_8)) }
         }.toByteArray()
 
-        val converted = AbsentMotionTgsInterop.toAbsentMotionProject(compressed, "Merge fallback")
+        val converted = TgsMotionInterop.toTgsMotionProject(compressed, "Merge fallback")
         val xml = converted.projectXml.toString(Charsets.UTF_8)
         assertEquals(1, converted.importedLayers)
         assertEquals(0, converted.skippedLayers)

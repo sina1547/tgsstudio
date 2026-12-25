@@ -12,11 +12,11 @@ import ir.sina.tgsstudio.renderer.SceneBuilder
 import ir.sina.tgsstudio.renderer.SceneLayer
 
 /**
- * Narrow, UI-free bridge between Telegram TGS/Lottie documents and AbsentMotion's
+ * Narrow, UI-free bridge between Telegram TGS/Lottie documents and TGS Motion's
  * project XML. The host app owns the editing experience; this adapter only converts
  * document data in either direction.
  */
-object AbsentMotionTgsInterop {
+object TgsMotionInterop {
     const val MAX_TGS_BYTES = 64 * 1024 * 1024
     const val MAX_PROJECT_XML_BYTES = 32 * 1024 * 1024
 
@@ -42,9 +42,9 @@ object AbsentMotionTgsInterop {
 
     /**
      * Convert a Telegram TGS (gzip Lottie JSON) into the XML project format
-     * understood by AbsentMotion's normal project importer.
+     * understood by TGS Motion's normal project importer.
      */
-    fun toAbsentMotionProject(tgsBytes: ByteArray, fallbackName: String = "Telegram Sticker"): ImportResult {
+    fun toTgsMotionProject(tgsBytes: ByteArray, fallbackName: String = "Telegram Sticker"): ImportResult {
         require(tgsBytes.isNotEmpty() && tgsBytes.size <= MAX_TGS_BYTES) {
             "TGS file must be between 1 byte and 64 MB."
         }
@@ -130,11 +130,11 @@ object AbsentMotionTgsInterop {
     }
 
     /**
-     * Convert an AbsentMotion scene XML document into a Telegram-compatible TGS file.
+     * Convert an TGS Motion scene XML document into a Telegram-compatible TGS file.
      * The same Alight Motion XML adapter used by TGS Studio performs the conversion;
      * no TGS Studio editor UI is created or launched.
      */
-    fun fromAbsentMotionProject(projectXml: ByteArray, fallbackName: String = "AbsentMotion"): ExportResult {
+    fun fromTgsMotionProject(projectXml: ByteArray, fallbackName: String = "TGS Motion"): ExportResult {
         require(projectXml.isNotEmpty() && projectXml.size <= MAX_PROJECT_XML_BYTES) {
             "Project XML must be between 1 byte and 32 MB."
         }
