@@ -124,7 +124,7 @@ internal object AlightMotionXmlExporter {
                     val fillType = if (gradient) "gradient" else if (fill) "color" else "none"
                     val style = shapeStyle(shapes)?.let { " s=\"" + it + "\"" }.orEmpty()
                     "<shape " + common + style + " fillType=\"" + fillType +
-                        "\" mediaFillMode=\"fill\">" + transform + shapes.joinToString("") { shapeXml(it, ip, op, ShapeMatrix.Identity) } + "</shape>"
+                        "\" mediaFillMode=\"fill\">" + transform + holedBody(shapes.joinToString("") { shapeXml(it, ip, op, ShapeMatrix.Identity) }, shapes) + "</shape>"
                 }
             }
             5 -> {
@@ -278,16 +278,30 @@ internal object AlightMotionXmlExporter {
         val nestedGroupsToEmit = if (mergedGeometryXml.isNotEmpty()) {
             children.drop(mergeIndex + 1).filter { it.string("ty") == "gr" }
         } else nestedGroups
-        val nested = nestedGroupsToEmit.asReversed().joinToString("") {
+        val unpainted = if (styles.isNotEmpty() && mergedGeometryXml.isEmpty()) nestedGroups.filterNot(::hasPaint) else emptyList()
+        val nested = nestedGroupsToEmit.filterNot { group -> unpainted.any { it === group } }.asReversed().joinToString("") {
             shapeGroupXml(it, fps, ip, op, width, height, durationMs, nestedIds)
         }
         val geometryToEmit = if (mergedGeometryXml.isNotEmpty()) {
             children.drop(mergeIndex + 1).filter { it.string("ty") in setOf("sh", "rc", "el", "sr") }
         } else geometry
-        val mergedBounds = if (mergedGeometryXml.isNotEmpty()) geometryBounds(mergeInputs + geometryToEmit) else null
-        val mergedAndTrailingGeometry = if (mergedGeometryXml.isNotEmpty()) {
-            mergedGeometryXml + geometryToEmit.joinToString("") { shapeXml(it, ip, op, ShapeMatrix.Identity) }
-        } else null
+        val plainInputs = unpainted + geometryToEmit
+        val plainXml = if (mergedGeometryXml.isEmpty() && styles.isNotEmpty()) {
+            plainInputs.joinToString("") { shapeXml(it, ip, op, ShapeMatrix.Identity) }
+        } else ""
+        val evenOdd = styles.any { it.string("ty") in setOf("fl", "gf") && it.int("r") == 2 }
+        val compound = if (trim == null && countPathElements(plainXml) > 1) compoundWithHoles(plainXml, evenOdd) else null
+        val mergedAndTrailingGeometry = when {
+            mergedGeometryXml.isNotEmpty() -> mergedGeometryXml + geometryToEmit.joinToString("") { shapeXml(it, ip, op, ShapeMatrix.Identity) }
+            compound != null -> compound
+            unpainted.isNotEmpty() && plainXml.isNotEmpty() -> plainXml
+            else -> null
+        }
+        val mergedBounds = when {
+            mergedGeometryXml.isNotEmpty() -> geometryBounds(mergeInputs + geometryToEmit)
+            mergedAndTrailingGeometry != null -> geometryBounds(plainInputs)
+            else -> null
+        }
         val parts = if (styles.isNotEmpty() && (mergedAndTrailingGeometry?.isNotEmpty() == true || geometryToEmit.isNotEmpty())) {
             styles.mapIndexed { index, style ->
                 shapeStyleLayerXml(
@@ -767,6 +781,44 @@ internal object AlightMotionXmlExporter {
      */
     private fun countPathElements(xml: String): Int =
         Regex("""<path(?:\s+[^>]*)?(?:/>|>)""").findAll(xml).count()
+
+    private fun hasPaint(group: JsonObj): Boolean = group.arr("it")?.items?.filterIsInstance<JsonObj>().orEmpty().any {
+        it.string("ty") in setOf("fl", "gf", "st", "gs") || (it.string("ty") == "gr" && hasPaint(it))
+    }
+
+    private fun holedBody(body: String, shapes: List<JsonObj>): String {
+        if (shapes.any { hasKind(it, "tm") || hasKind(it, "st") }) return body
+        val pattern = Regex("""<path d="[^"]*"\s*/>""")
+        val paths = pattern.findAll(body).joinToString("") { it.value }
+        val compound = compoundWithHoles(paths, shapes.any(::isEvenOdd)) ?: return body
+        return compound + pattern.replace(body, "")
+    }
+
+    private fun isEvenOdd(item: JsonObj): Boolean =
+        (item.string("ty") in setOf("fl", "gf") && item.int("r") == 2) ||
+            item.arr("it")?.items?.filterIsInstance<JsonObj>().orEmpty().any(::isEvenOdd)
+
+    private fun compoundWithHoles(xml: String, evenOdd: Boolean): String? {
+        val pattern = Regex("""<path d="([^"]*)"\s*/>""")
+        val data = pattern.findAll(xml).map { it.groupValues[1] }.toList()
+        if (data.size < 2 || pattern.replace(xml, "").isNotBlank()) return null
+        val areas = data.map(::signedArea)
+        val holes = areas.indices.map { it > 0 && (evenOdd || areas[it] * areas[0] < 0) }
+        if (holes.none { it }) return null
+        return "<path>" + data.indices.joinToString("") { index ->
+            "<contour d=\"" + data[index] + "\"" + (if (holes[index]) " exclude=\"true\"" else "") + "/>"
+        } + "</path>"
+    }
+
+    private fun signedArea(data: String): Double {
+        val values = Regex("""-?\d+(\.\d+)?([eE]-?\d+)?""").findAll(data).map { it.value.toDouble() }.toList()
+        val points = values.chunked(2).filter { it.size == 2 }
+        return points.indices.sumOf {
+            val a = points[it]
+            val b = points[(it + 1) % points.size]
+            a[0] * b[1] - b[0] * a[1]
+        }
+    }
 
     private fun mergeCompoundPathXml(xml: String): String {
         val contours = ArrayList<String>()
