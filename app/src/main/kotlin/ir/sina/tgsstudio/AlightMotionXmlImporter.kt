@@ -217,7 +217,7 @@ internal object AlightMotionXmlImporter {
                                 // Complex shape layers are embedded as a scene whose local
                                 // frame zero corresponds to the original layer in-point.
                                 element.getAttribute("lottieSt").toDoubleOrNull()
-                                    ?.takeIf { value -> value.isFinite() }?.let { value -> it.putDouble("st", value) }
+                                    ?.takeIf { value -> value.isFinite() }.let { value -> it.putDouble("st", value ?: start) }
                                 it.putString("_amXml", element.toXml())
                             }
                         }
