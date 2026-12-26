@@ -418,6 +418,7 @@ internal object AlightMotionXmlImporter {
                         style.obj("g")!!["k"] = obj("a" to num(1), "k" to JsonArr(frames.mapTo(mutableListOf<JsonValue>()) { it }))
                     }
                 }
+                restoreGradientGeometry(style, gradient, items, ip, op)
                 if (evenOddFill) style.putInt("r", 2)
                 items += style
             } else if (fill != null || fillType == "color") {
@@ -456,12 +457,13 @@ internal object AlightMotionXmlImporter {
                         if (!time.isFinite() || values.size < 8) null else obj(
                             "t" to num(ip + time.coerceIn(0.0, 1.0) * (op - ip)),
                             "s" to JsonArr(values.mapTo(mutableListOf()) { JsonNum(it) }),
-                        )
+                        ).also { frameObj -> applyXmlKeyframeEasing(frameObj, frame) }
                     }
                     if (frames.isNotEmpty()) {
                         style.obj("g")!!["k"] = obj("a" to num(1), "k" to JsonArr(frames.mapTo(mutableListOf<JsonValue>()) { it }))
                     }
                 }
+                restoreGradientGeometry(style, strokeGradient, items, ip, op)
                 items += style
             } else {
                 val color = strokeElement.descendants(includeSelf = true)
@@ -482,6 +484,33 @@ internal object AlightMotionXmlImporter {
         return layer
     }
 
+
+    private fun restoreGradientGeometry(style: JsonObj, gradient: Element, items: List<JsonObj>, ip: Double, op: Double) {
+        if (gradient.getAttribute("type").equals("radial", true)) style.putInt("t", 2)
+        val geometry = items.filter { it.string("ty") in setOf("sh", "rc", "el", "sr") }
+        if (geometry.isEmpty()) return
+        val bounds = AlightMotionXmlExporter.geometryBounds(geometry)
+        fun point(text: String): DoubleArray? {
+            val values = text.numbers()
+            if (values.size < 2 || !values[0].isFinite() || !values[1].isFinite()) return null
+            return doubleArrayOf(bounds.left + values[0] * bounds.width, bounds.top + values[1] * bounds.height)
+        }
+        for ((tag, key) in listOf("start" to "s", "end" to "e")) {
+            val frames = gradient.child(tag)?.elements()?.filter { it.localTag() == "kf" }.orEmpty()
+                .mapNotNull { frame ->
+                    val time = frame.doubleAttr("t", Double.NaN)
+                    val value = point(frame.getAttribute("v"))
+                    if (!time.isFinite() || value == null) null
+                    else obj("t" to num(ip + time.coerceIn(0.0, 1.0) * (op - ip)), "s" to arr(value[0], value[1]))
+                        .also { applyXmlKeyframeEasing(it, frame) }
+                }
+            if (frames.isNotEmpty()) {
+                style[key] = obj("a" to num(1), "k" to JsonArr(frames.mapTo(mutableListOf<JsonValue>()) { it }))
+            } else {
+                point(gradient.getAttribute(tag))?.let { style[key] = staticProp(it[0], it[1]) }
+            }
+        }
+    }
 
     private fun applyXmlKeyframeEasing(frame: JsonObj, element: Element) {
         val easing = element.getAttribute("e").trim()

@@ -98,6 +98,9 @@ object TgsMotionInterop {
             }
         }
         fun scanLayers(layers: List<Layer>) {
+            for (layer in layers) if (layer.raw.arr("masksProperties")?.items?.isNotEmpty() == true) {
+                unsupportedMergeWarnings += "${layer.name.ifBlank { "Unnamed layer" }} has a layer mask that this editor cannot keep; exporting will remove it."
+            }
             for (layer in layers) scanShapes(layer.shapes, layer.name.ifBlank { "Unnamed layer" })
         }
         scanLayers(document.layers)

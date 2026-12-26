@@ -158,7 +158,7 @@ internal object AlightMotionXmlExporter {
         }
     }
 
-    private data class ShapeBounds(val left: Double, val top: Double, val right: Double, val bottom: Double) {
+    internal data class ShapeBounds(val left: Double, val top: Double, val right: Double, val bottom: Double) {
         val width: Double get() = (right - left).coerceAtLeast(1.0e-6)
         val height: Double get() = (bottom - top).coerceAtLeast(1.0e-6)
     }
@@ -378,7 +378,7 @@ internal object AlightMotionXmlExporter {
             propXml("offset", item.obj("o"), ip, op) +
             "</trimPath>"
 
-    private fun geometryBounds(items: List<JsonObj>): ShapeBounds {
+    internal fun geometryBounds(items: List<JsonObj>): ShapeBounds {
         val points = ArrayList<Pair<Double, Double>>()
         fun add(x: Double, y: Double, matrix: ShapeMatrix) {
             val point = matrix.point(x, y)
@@ -892,7 +892,7 @@ internal object AlightMotionXmlExporter {
             val point = if (bounds == null) x to y else
                 ((x - bounds.left) / bounds.width) to ((y - bounds.top) / bounds.height)
             val t = (((frame.double("t") ?: ip) - ip) / span).coerceIn(0.0, 1.0)
-            "<kf t=\"" + fmt(t) + "\" v=\"" + fmt(point.first) + "," + fmt(point.second) + "\"/>"
+            "<kf t=\"" + fmt(t) + "\" v=\"" + fmt(point.first) + "," + fmt(point.second) + "\"" + easingAttribute(frame) + "/>"
         }
         return if (body.isEmpty()) "" else "<" + tag + ">" + body + "</" + tag + ">"
     }
