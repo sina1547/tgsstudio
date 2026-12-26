@@ -115,8 +115,8 @@ internal object AlightMotionXmlExporter {
                     // Re-anchor the embedded scene at the clipped visible in-point. Transform,
                     // path and style tracks are sampled there so a layer that began before the
                     // root composition still has the correct pose at the first visible frame.
-                    "<embedScene " + common + " lottieSt=\"" + fmt(ip) + "\" fillType=\"intrinsic\">" +
-                        complexShapeSceneTransformXml(layer.obj("ks"), ip, op) +
+                    "<embedScene " + common + " lottieSt=\"" + fmt(ip) + "\" lottiePivot=\"centred\" fillType=\"intrinsic\">" +
+                        transform +
                         shapeSceneXml(shapes, fps, ip, op, sceneWidth, sceneHeight, duration) + "</embedScene>"
                 } else {
                     val gradient = shapes.any { hasKind(it, "gf") }
@@ -150,7 +150,10 @@ internal object AlightMotionXmlExporter {
                     val sourceStartFrame = (ip.coerceAtLeast(0.0) - (layer.double("st") ?: 0.0)) /
                         (layer.double("sr")?.takeIf { it != 0.0 } ?: 1.0)
                     val sourceTimeScale = layer.double("sr")?.takeIf { it != 0.0 } ?: 1.0
-                    "<embedScene " + common + " lottieTransform=\"true\" fillType=\"intrinsic\">" + transform +
+                    val centreX = (asset.int("w") ?: sceneWidth) / 2.0
+                    val centreY = (asset.int("h") ?: sceneHeight) / 2.0
+                    "<embedScene " + common + " lottieTransform=\"true\" lottiePivot=\"centred\" fillType=\"intrinsic\">" +
+                        transformXml(layer.obj("ks"), ip, op, pivotOffset = -centreX to -centreY) +
                         sceneAssetXml(asset, fps, assets, sourceStartFrame, sourceTimeScale) + "</embedScene>"
                 }
             }
@@ -584,28 +587,16 @@ internal object AlightMotionXmlExporter {
      * to the original Lottie layer matrix. Animated transform components retain the legacy
      * centre-anchor path until their combined motion can be represented without approximation.
      */
-    private fun complexShapeSceneTransformXml(ks: JsonObj?, ip: Double, op: Double): String {
-        if (ks == null) return transformXml(null, ip, op)
-        val staticComponents = listOf("a", "s", "r", "sk", "sa").all { key ->
-            ks.obj(key)?.int("a") != 1
-        }
-        val anchor = (ks.obj("a")?.get("k") as? JsonArr)?.toDoubles().orEmpty()
-        if (!staticComponents || anchor.size < 2) return transformXml(ks, ip, op)
-        val matrix = Transforms.of(ks, ip)
-        val offset = -matrix.mapVectorX(anchor[0], anchor[1]) to
-            -matrix.mapVectorY(anchor[0], anchor[1])
-        return transformXml(ks, ip, op, offset)
-    }
-
     private fun transformXml(
         ks: JsonObj?,
         ip: Double,
         op: Double,
         locationOffset: Pair<Double, Double>? = null,
+        pivotOffset: Pair<Double, Double>? = null,
     ): String {
         if (ks == null) return "<transform><location value=\"0,0,0\"/></transform>"
         val out = StringBuilder("<transform>")
-        out.append(propXml("pivot", ks.obj("a"), ip, op))
+        out.append(propXml("pivot", ks.obj("a") ?: pivotOffset?.let { JsonObj(linkedMapOf<String, JsonValue>("k" to JsonArr(mutableListOf<JsonValue>(JsonNum(0), JsonNum(0))))) }, ip, op, offset = pivotOffset))
         out.append(propXml("location", ks.obj("p"), ip, op, offset = locationOffset))
         out.append(propXml("scale", ks.obj("s"), ip, op, 0.01))
         out.append(propXml("rotation", ks.obj("r"), ip, op))

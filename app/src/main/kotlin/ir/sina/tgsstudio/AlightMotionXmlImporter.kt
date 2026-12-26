@@ -196,8 +196,10 @@ internal object AlightMotionXmlImporter {
                 val precompPivotCenter = if (tag == "embedscene" &&
                     !element.getAttribute("lottieTransform").equals("true", ignoreCase = true)
                 ) nestedWidth / 2.0 to nestedHeight / 2.0 else null
-                val transform = transformElement?.toTransform(start, end, canvasWidth, canvasHeight, precompPivotCenter)
+                val centredPivot = element.getAttribute("lottiePivot").equals("centred", ignoreCase = true)
+                val transform = transformElement?.toTransform(start, end, canvasWidth, canvasHeight, precompPivotCenter.takeUnless { centredPivot })
                     ?: defaultTransform(canvasWidth, canvasHeight, precompPivotCenter)
+                if (centredPivot) transform.obj("a")?.let { transform["a"] = offsetVector(it, nestedWidth / 2.0, nestedHeight / 2.0) }
                 val layer = when {
                     tag in setOf("embedscene", "group") -> {
                         if (nestedScene == null) {
