@@ -225,6 +225,9 @@ internal object AlightMotionXmlImporter {
                         }
                     }
                     tag in shapeTags || tag == "drawing" -> makeShape(element, index + 1, label, start, end, transform)
+                        ?: baseLayer(index + 1, 3, label, start, end, transform).takeIf {
+                            tag == "shape" && element.getAttribute("s").isBlank() && element.getElementsByTagName("path").length == 0
+                        }
                     tag == "text" -> makeText(element, index + 1, label, start, end, transform, fonts, fontWarnings)
                     tag in setOf("color", "solid", "solidcolor") -> makeSolid(element, index + 1, label, start, end, transform, canvasWidth, canvasHeight)
                     tag == "nullobj" ->
