@@ -31,7 +31,7 @@ internal object AlightMotionXmlExporter {
             remapPrecompLayerTimeline(it, document.inPoint, 1.0, document.outPoint)
         }
         val body = layersXml(visibleLayers, document.frameRate, assets, document.width, document.height, totalTimeMs)
-        return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<scene " + header + ">\n" + singlePathPerShape(body) + "\n</scene>")
+        return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<scene " + header + ">\n" + body + "\n</scene>")
             .toByteArray(Charsets.UTF_8)
     }
 
@@ -558,32 +558,6 @@ internal object AlightMotionXmlExporter {
             is JsonArr -> value.items.forEach { remapKeyframeTimes(it, offset, scale) }
             else -> Unit
         }
-    }
-
-    internal fun singlePathPerShape(xml: String): String {
-        val shape = Regex("""<shape [^>]*?(?<!/)>.*?</shape>""", RegexOption.DOT_MATCHES_ALL)
-        val path = Regex("""<path(?:\s[^>]*?)?/>|<path(?:\s[^>]*)?>.*?</path>""", RegexOption.DOT_MATCHES_ALL)
-        return shape.replace(xml) { match ->
-            val paths = path.findAll(match.value).toList()
-            if (paths.size < 2) return@replace match.value
-            val merged = "<path>" + paths.joinToString("") { asContours(it.value) } + "</path>"
-            var index = 0
-            path.replace(match.value) { if (index++ == 0) merged else "" }
-        }
-    }
-
-    private fun asContours(path: String): String {
-        val head = path.substringBefore('>')
-        val data = Regex("""\sd="([^"]*)"""").find(head)?.groupValues?.get(1)
-        val body = if (head.endsWith("/")) "" else path.substringAfter('>').removeSuffix("</path>")
-        val own = body.substringBefore("<contour")
-        val rest = body.substring(own.length)
-        val first = when {
-            own.contains("<knot") -> "<contour" + head.removePrefix("<path") + ">" + own + "</contour>"
-            data != null -> "<contour d=\"" + data + "\"/>"
-            else -> ""
-        }
-        return first + rest
     }
 
     private fun blendName(mode: Int): String? = when (mode) {

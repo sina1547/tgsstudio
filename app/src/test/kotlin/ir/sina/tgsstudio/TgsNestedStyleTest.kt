@@ -21,8 +21,7 @@ class TgsNestedStyleTest {
             """{"id":"c","layers":[$child]}""",
         ).projectXml.decodeToString()
         assertTrue(xml.contains("""type="radial""""))
-        assertEquals(2, Regex("<contour").findAll(xml).count())
-        assertEquals(1, Regex("<path>").findAll(xml).count())
+        assertEquals(2, Regex("<path d=").findAll(xml).count())
     }
 
     @Test fun emptyShapeLayerStaysAsAParent() {
