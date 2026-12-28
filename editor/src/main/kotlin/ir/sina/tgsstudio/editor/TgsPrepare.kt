@@ -60,15 +60,13 @@ object TgsPrepare {
         val telegramOutPoint = minOf(sourceOp, sourceIp + fps * 3.0)
         val sourceBounds = SceneBoundsScanner.scan(doc, sourceIp, telegramOutPoint)
         val canvasFit = minOf(512.0 / width.coerceAtLeast(1), 512.0 / height.coerceAtLeast(1))
-        val margin = 8.0
+        // Avoid an artificial inset: fit the complete visible geometry to the full 512×512 canvas.
         val projectedBoundsOutside = sourceBounds?.let { bounds ->
             val left = 256.0 + (bounds.left - width / 2.0) * canvasFit
             val top = 256.0 + (bounds.top - height / 2.0) * canvasFit
             val right = 256.0 + (bounds.right - width / 2.0) * canvasFit
             val bottom = 256.0 + (bounds.bottom - height / 2.0) * canvasFit
-            // Keep already-valid artwork in its original composition coordinates. The safety
-            // margin is applied only when geometry actually crosses the Telegram canvas edge;
-            // treating content merely within 8 px of an edge as overflow recenters valid art.
+            // Keep already-valid artwork in its original composition coordinates.
             left < 0.0 || top < 0.0 || right > 512.0 || bottom > 512.0
         } == true
         val needsWrapper = width != 512 || height != 512 ||
@@ -96,8 +94,8 @@ object TgsPrepare {
 
         val boundsFit = sourceBounds?.let { bounds ->
             minOf(
-                (512.0 - margin * 2.0) / bounds.width.coerceAtLeast(1.0),
-                (512.0 - margin * 2.0) / bounds.height.coerceAtLeast(1.0),
+                512.0 / bounds.width.coerceAtLeast(1.0),
+                512.0 / bounds.height.coerceAtLeast(1.0),
             )
         } ?: canvasFit
         val fit = if (projectedBoundsOutside) minOf(canvasFit, boundsFit) else canvasFit
