@@ -54,6 +54,7 @@ object TgsMotionInterop {
             "TGS file must be between 1 byte and 64 MB."
         }
         val document = TgsCodec.read(tgsBytes)
+        val trimWarnings = TrimNormalizer.apply(document.root)
         if (document.name.isNullOrBlank()) document.name = fallbackName.ifBlank { "Telegram Sticker" }
         // Image layers are not editable vector layers in the host XML format. Keep the
         // remaining document importable and report the unsupported media instead of
@@ -102,6 +103,7 @@ object TgsMotionInterop {
                 scanShapes(item.children, owner)
             }
         }
+        unsupportedMergeWarnings += trimWarnings
         fun scanLayers(layers: List<Layer>) {
             for (layer in layers) if (layer.raw.arr("masksProperties")?.items?.isNotEmpty() == true) {
                 unsupportedMergeWarnings += "${layer.name.ifBlank { "Unnamed layer" }} has a layer mask that this editor cannot keep; exporting will remove it."
@@ -154,7 +156,10 @@ object TgsMotionInterop {
         val (prepared, _) = TgsPrepare.telegramExport(converted.document)
         // Encode once, then validate the exact bytes that will be returned to the host app.
         solidGradientStrokes(prepared.root)
+        inlinePrecompositions(prepared.root)
         val tgs = compact(prepared)
+        val located = unsupportedByLayer(prepared.root)
+        require(located.isEmpty()) { "Telegram TGS export blocked: " + located.take(8).joinToString("; ") + "." }
         val issues = Validator.validate(prepared, asExported = false, encodedSize = tgs.size)
         val errors = issues.filter { it.severity == Severity.ERROR && it.code != "canvas_bounds" }
         val reasons = errors.groupBy { it.code }.map { (code, grouped) ->
@@ -182,6 +187,94 @@ object TgsMotionInterop {
             fontWarnings = converted.fontWarnings,
         )
     }
+    internal fun unsupportedByLayer(root: JsonObj): List<String> {
+        val compositions = listOfNotNull(root.arr("layers")) +
+            root.arr("assets")?.items?.filterIsInstance<JsonObj>().orEmpty().mapNotNull { it.arr("layers") }
+        val found = ArrayList<String>()
+        for (layer in compositions.flatMap { it.items.filterIsInstance<JsonObj>() }) {
+            val reasons = LinkedHashSet<String>()
+            when (layer.int("ty")) {
+                1 -> reasons += "solid layers are not supported"
+                2 -> reasons += "image layers are not supported"
+                5 -> reasons += "text layers are not supported"
+            }
+            if (layer.arr("masksProperties")?.items?.isNotEmpty() == true) reasons += "layer masks are not supported"
+            if (((layer.fields["sr"] as? JsonNum)?.value?.toDouble() ?: 1.0) != 1.0) reasons += "time stretching is not supported"
+            if (layer.has("tm")) reasons += "time remapping is not supported"
+            if ((layer.int("ddd") ?: 0) != 0) reasons += "3D layers are not supported"
+            fun shapes(array: JsonArr?) {
+                for (item in array?.items?.filterIsInstance<JsonObj>().orEmpty()) {
+                    when (item.string("ty")) {
+                        "rp" -> reasons += "repeaters are not supported"
+                        "sr" -> reasons += "star shapes are not supported"
+                        "gr" -> shapes(item.arr("it"))
+                    }
+                }
+            }
+            shapes(layer.arr("shapes"))
+            val frame = (layer.fields["ip"] as? JsonNum)?.value?.toDouble()?.toInt() ?: 0
+            val name = layer.string("nm") ?: "Layer ${layer.int("ind") ?: "?"}"
+            reasons.forEach { found += "layer \"$name\", frame $frame: $it" }
+        }
+        return found
+    }
+
+    private fun inlinePrecompositions(root: JsonObj) {
+        val assets = root.arr("assets")?.items?.filterIsInstance<JsonObj>().orEmpty()
+        val byId = assets.mapNotNull { asset -> asset.string("id")?.let { it to asset } }.toMap()
+        val visited = HashSet<String>()
+        fun flatten(layers: JsonArr) {
+            val entries = layers.items.filterIsInstance<JsonObj>()
+            val matted = entries.any { it.has("tt") || it.has("td") }
+            for (layer in entries) {
+                if (layer.int("ty") != 0) continue
+                val id = layer.string("refId") ?: continue
+                val inner = byId[id]?.arr("layers") ?: continue
+                if (visited.add(id)) flatten(inner)
+                if (!matted) inline(layer, inner.items.filterIsInstance<JsonObj>())
+            }
+        }
+        root.arr("layers")?.let(::flatten)
+        val used = HashSet<String>()
+        fun mark(value: JsonValue) {
+            if (value is JsonArr) value.items.forEach(::mark)
+            if (value !is JsonObj) return
+            value.string("refId")?.let { if (used.add(it)) byId[it]?.let(::mark) }
+            value.fields.values.forEach(::mark)
+        }
+        root.arr("layers")?.let(::mark)
+        root.arr("assets")?.items?.removeAll { it is JsonObj && it.string("id") !in used }
+        root.fields.remove("comps")
+    }
+
+    private fun inline(layer: JsonObj, children: List<JsonObj>) {
+        fun time(value: JsonObj, key: String) = (value.fields[key] as? JsonNum)?.value?.toDouble() ?: 0.0
+        val fits = children.isNotEmpty() && time(layer, "st") == 0.0 && !layer.has("tm") && !layer.has("masksProperties") &&
+            children.all { child ->
+                child.int("ty") == 4 && !child.has("parent") && !child.has("tt") && !child.has("td") &&
+                    !child.has("masksProperties") && (child.int("bm") ?: 0) == 0 && time(child, "st") == 0.0 &&
+                    time(child, "ip") <= time(layer, "ip") && time(child, "op") >= time(layer, "op") &&
+                    child.obj("ks")?.obj("p")?.has("s") != true
+            }
+        if (!fits) return
+        val groups = children.map { child ->
+            val source = child.obj("ks") ?: JsonObj()
+            val transform = JsonObj()
+            transform.putString("ty", "tr")
+            listOf("p", "a", "s", "r", "o").forEach { key -> source.fields[key]?.let { transform[key] = it } }
+            val items = JsonArr()
+            items.items.addAll(child.arr("shapes")?.items.orEmpty())
+            items.items.add(transform)
+            val group = JsonObj()
+            group.putString("ty", "gr")
+            group["it"] = items
+            group
+        }
+        layer.putInt("ty", 4)
+        listOf("refId", "w", "h").forEach { layer.fields.remove(it) }
+        layer["shapes"] = JsonArr(groups.toMutableList<JsonValue>())
+    }
+
     private fun solidGradientStrokes(value: JsonValue) {
         if (value is JsonArr) value.items.forEach(::solidGradientStrokes)
         if (value !is JsonObj) return

@@ -135,6 +135,7 @@ internal object AlightMotionXmlImporter {
 
         fun buildSceneLayers(container: Element, canvasWidth: Int, canvasHeight: Int, endMs: Double, countAsImported: Boolean = true): JsonArr {
             val result = JsonArr()
+            val centres = HashMap<Int, Pair<Double, Double>>()
             fun collectLayerElements(parent: Element): List<Element> = parent.elements().flatMap { child ->
                 val tag = child.localTag()
                 when {
@@ -200,6 +201,7 @@ internal object AlightMotionXmlImporter {
                 val transform = transformElement?.toTransform(start, end, canvasWidth, canvasHeight, precompPivotCenter.takeUnless { centredPivot })
                     ?: defaultTransform(canvasWidth, canvasHeight, precompPivotCenter)
                 if (centredPivot) transform.obj("a")?.let { transform["a"] = offsetVector(it, nestedWidth / 2.0, nestedHeight / 2.0) }
+                if (centredPivot) centres[index + 1] = nestedWidth / 2.0 to nestedHeight / 2.0
                 val layer = when {
                     tag in setOf("embedscene", "group") -> {
                         if (nestedScene == null) {
@@ -295,6 +297,11 @@ internal object AlightMotionXmlImporter {
                     if (countAsImported) imported++
                 }
             }
+            for (child in result.items.filterIsInstance<JsonObj>()) {
+                val centre = centres[child.int("parent") ?: continue] ?: continue
+                val transform = child.obj("ks") ?: continue
+                transform.obj("p")?.let { transform["p"] = offsetVector(it, centre.first, centre.second) }
+            }
             return result
         }
 
@@ -333,6 +340,22 @@ internal object AlightMotionXmlImporter {
             return obj("a" to num(1), "k" to JsonArr(frames.mapTo(mutableListOf<JsonValue>()) { it }))
         }
         return obj("ty" to str("tm"), "s" to percent("start", 0.0), "e" to percent("end", 1.0), "o" to staticProp(0.0), "m" to num(1))
+    }
+
+    private fun trimFromTrimPath(trim: Element, ip: Double, op: Double): JsonObj {
+        fun value(name: String, fallback: Double): JsonObj {
+            val node = trim.elements().firstOrNull { it.localTag() == name }
+            val frames = node?.elements()?.filter { it.localTag() == "kf" }.orEmpty().map { frame ->
+                obj(
+                    "t" to num(ip + frame.doubleAttr("t", 0.0).coerceIn(0.0, 1.0) * (op - ip)),
+                    "s" to arr(frame.getAttribute("v").toDoubleOrNull() ?: fallback),
+                ).also { applyXmlKeyframeEasing(it, frame) }
+            }
+            if (frames.isEmpty()) return staticProp(node?.getAttribute("value")?.toDoubleOrNull() ?: fallback)
+            return obj("a" to num(1), "k" to JsonArr(frames.mapTo(mutableListOf<JsonValue>()) { it }))
+        }
+        val mode = trim.getAttribute("mode").toIntOrNull() ?: 1
+        return obj("ty" to str("tm"), "s" to value("start", 0.0), "e" to value("end", 100.0), "o" to value("offset", 0.0), "m" to num(mode))
     }
 
     private fun makeShape(e: Element, index: Int, label: String, ip: Double, op: Double, ks: JsonObj): JsonObj? {
@@ -388,6 +411,7 @@ internal object AlightMotionXmlImporter {
 
         val items = mutableListOf<JsonObj>()
         if (pathItems.isNotEmpty()) items += pathItems else geometry?.let { items += it }
+        e.elements().firstOrNull { it.localTag() == "trimpath" }?.let { items += trimFromTrimPath(it, ip, op) }
         e.elements().firstOrNull { it.localTag() == "effect" && isDrawProgress(it) && it.getAttribute("hidden") != "true" }
             ?.let { items += trimFromDrawProgress(it, ip, op) }
         items.forEachIndexed { i, item -> if (item.string("nm") == "Path") item.putString("nm", "Path ${i + 1}") }

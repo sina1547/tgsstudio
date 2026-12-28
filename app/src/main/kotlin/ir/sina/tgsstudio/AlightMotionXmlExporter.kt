@@ -315,7 +315,7 @@ internal object AlightMotionXmlExporter {
             }.joinToString("")
         } else ""
         if (nested.isEmpty() && parts.isEmpty()) return ""
-        return "<embedScene " + common + " fillType=\"intrinsic\">" + groupTransform +
+        return "<embedScene lottiePivot=\"centred\" " + common + " fillType=\"intrinsic\">" + groupTransform +
             "<scene width=\"" + width + "\" height=\"" + height + "\" fps=\"" + integerValue(fps) +
             "\" totalTime=\"" + durationMs + "\" bgcolor=\"#00000000\">" + nested + parts + "</scene></embedScene>"
     }
