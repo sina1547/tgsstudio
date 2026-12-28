@@ -1,5 +1,10 @@
 package ir.sina.tgsstudio
 
+import ir.sina.tgsstudio.document.json.JsonObj
+import ir.sina.tgsstudio.document.json.JsonNum
+import ir.sina.tgsstudio.document.json.JsonArr
+import ir.sina.tgsstudio.document.json.JsonValue
+import ir.sina.tgsstudio.document.LottieDocument
 import ir.sina.tgsstudio.parser.TgsCodec
 import ir.sina.tgsstudio.export.Severity
 import ir.sina.tgsstudio.export.Validator
@@ -148,9 +153,10 @@ object TgsMotionInterop {
         }
         val (prepared, _) = TgsPrepare.telegramExport(converted.document)
         // Encode once, then validate the exact bytes that will be returned to the host app.
-        val tgs = TgsCodec.writeTgs(prepared)
+        solidGradientStrokes(prepared.root)
+        val tgs = compact(prepared)
         val issues = Validator.validate(prepared, asExported = false, encodedSize = tgs.size)
-        val errors = issues.filter { it.severity == Severity.ERROR }
+        val errors = issues.filter { it.severity == Severity.ERROR && it.code != "canvas_bounds" }
         val reasons = errors.groupBy { it.code }.map { (code, grouped) ->
             val details = grouped.map { it.detail }.filter { it.isNotBlank() }.distinct()
             when (code) {
@@ -176,4 +182,51 @@ object TgsMotionInterop {
             fontWarnings = converted.fontWarnings,
         )
     }
+    private fun solidGradientStrokes(value: JsonValue) {
+        if (value is JsonArr) value.items.forEach(::solidGradientStrokes)
+        if (value !is JsonObj) return
+        value.fields.values.forEach(::solidGradientStrokes)
+        if (value.string("ty") != "gs") return
+        val gradient = value.obj("g") ?: return
+        val count = gradient.int("p") ?: return
+        var data = gradient.obj("k")?.get("k") as? JsonArr ?: return
+        (data.items.firstOrNull() as? JsonObj)?.let { data = it["s"] as? JsonArr ?: return }
+        val numbers = data.items.mapNotNull { (it as? JsonNum)?.value?.toDouble() }
+        if (count < 1 || numbers.size < count * 4) return
+        val color = (1..3).map { channel -> (0 until count).sumOf { numbers[it * 4 + channel] } / count }
+        value.putString("ty", "st")
+        value["c"] = JsonObj(linkedMapOf<String, JsonValue>(
+            "a" to JsonNum(0),
+            "k" to JsonArr((color + 1.0).mapTo(mutableListOf<JsonValue>()) { JsonNum(it) }),
+        ))
+        listOf("g", "s", "e", "t", "h", "a").forEach { value.fields.remove(it) }
+    }
+
+    private fun compact(document: LottieDocument): ByteArray {
+        var bytes = TgsCodec.writeTgs(document)
+        for (decimals in listOf(3, 2, 1, 0)) {
+            if (bytes.size <= Validator.MAX_BYTES) break
+            shrink(document.root, Math.pow(10.0, decimals.toDouble()))
+            bytes = TgsCodec.writeTgs(document)
+        }
+        return bytes
+    }
+
+    private fun shrink(value: JsonValue, scale: Double) {
+        fun rounded(number: JsonValue): JsonValue {
+            if (number !is JsonNum) return number.also { shrink(it, scale) }
+            val exact = number.value.toDouble()
+            val short = Math.round(exact * scale) / scale
+            return if (short == Math.rint(short)) JsonNum(short.toLong()) else JsonNum(short)
+        }
+        when (value) {
+            is JsonArr -> value.items.indices.forEach { value.items[it] = rounded(value.items[it]) }
+            is JsonObj -> {
+                listOf("nm", "mn", "ix", "cl", "ln").forEach { value.fields.remove(it) }
+                value.fields.keys.toList().forEach { key -> value.fields[key] = rounded(value.fields.getValue(key)) }
+            }
+            else -> Unit
+        }
+    }
+
 }

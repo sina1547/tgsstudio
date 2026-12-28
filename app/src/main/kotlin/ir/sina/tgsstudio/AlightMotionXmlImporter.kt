@@ -98,7 +98,7 @@ internal object AlightMotionXmlImporter {
                     // Effects belong to the nearest layer; do not count nested scene layers
                     // here because each one is visited independently by buildSceneLayers.
                     if (child.localTag() in layerTags) return@forEach
-                    if (child.localTag() == "effect") count++
+                    if (child.localTag() == "effect" && !(layer.localTag() == "shape" && isDrawProgress(child))) count++
                     visit(child)
                 }
             }
@@ -319,6 +319,22 @@ internal object AlightMotionXmlImporter {
         runCatching { setFeature(name, value) }
     }
 
+    private fun isDrawProgress(effect: Element): Boolean = effect.getAttribute("id").endsWith("drawingprogress", true)
+
+    private fun trimFromDrawProgress(effect: Element, ip: Double, op: Double): JsonObj {
+        fun percent(name: String, fallback: Double): JsonObj {
+            val property = effect.elements().firstOrNull { it.getAttribute("name") == name }
+            val frames = property?.elements()?.filter { it.localTag() == "kf" }.orEmpty().map { frame ->
+                val value = (frame.getAttribute("v").toDoubleOrNull() ?: fallback) * 100.0
+                obj("t" to num(ip + frame.doubleAttr("t", 0.0).coerceIn(0.0, 1.0) * (op - ip)), "s" to arr(value))
+                    .also { applyXmlKeyframeEasing(it, frame) }
+            }
+            if (frames.isEmpty()) return staticProp((property?.getAttribute("value")?.toDoubleOrNull() ?: fallback) * 100.0)
+            return obj("a" to num(1), "k" to JsonArr(frames.mapTo(mutableListOf<JsonValue>()) { it }))
+        }
+        return obj("ty" to str("tm"), "s" to percent("start", 0.0), "e" to percent("end", 1.0), "o" to staticProp(0.0), "m" to num(1))
+    }
+
     private fun makeShape(e: Element, index: Int, label: String, ip: Double, op: Double, ks: JsonObj): JsonObj? {
         val shape = e.getAttribute("s").ifBlank {
             e.getAttribute("type").ifBlank { e.getAttribute("shape") }
@@ -372,6 +388,8 @@ internal object AlightMotionXmlImporter {
 
         val items = mutableListOf<JsonObj>()
         if (pathItems.isNotEmpty()) items += pathItems else geometry?.let { items += it }
+        e.elements().firstOrNull { it.localTag() == "effect" && isDrawProgress(it) && it.getAttribute("hidden") != "true" }
+            ?.let { items += trimFromDrawProgress(it, ip, op) }
         items.forEachIndexed { i, item -> if (item.string("nm") == "Path") item.putString("nm", "Path ${i + 1}") }
         // In native Alight Motion XML, a stroke's <color> is nested below
         // <path-stroke>. It must never be mistaken for the shape's fill color.

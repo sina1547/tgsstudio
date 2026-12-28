@@ -35,7 +35,7 @@ class TgsMotionInteropTest {
     }
 
     @Test
-    fun preservesDenseParentedVectorImportAndReportsTelegramForbiddenGradientStrokes() {
+    fun preservesDenseParentedVectorImportAndExportsGradientStrokesAsSolid() {
         val parents = listOf(
             """{"ty":3,"ind":1,"nm":"Root controller","ip":0,"op":300,"ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}}""",
             """{"ty":3,"ind":2,"parent":1,"nm":"Middle controller","ip":0,"op":300,"ks":{"a":{"a":0,"k":[0,0]},"p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}}""",
@@ -80,17 +80,10 @@ class TgsMotionInteropTest {
         assertTrue("No exported child layer may extend past its parent scene: $exportedEndTimes",
             exportedEndTimes.isNotEmpty() && exportedEndTimes.all { it <= 3000 })
 
-        val exportError = runCatching {
-            TgsMotionInterop.fromTgsMotionProject(imported.projectXml, "Dense vector regression")
-        }.exceptionOrNull()
-        // Exclude (mm=5) is materialized by the XML bridge as compound path geometry.
-        // It must not be reported as a surviving Lottie merge-path operator. Gradient strokes
-        // remain a Telegram-forbidden feature and must still block export.
-        assertTrue("Telegram export must reject the preserved prohibited gradient stroke: $exportError",
-            exportError is IllegalArgumentException &&
-                exportError.message.orEmpty().contains("Telegram does not support") &&
-                exportError.message.orEmpty().contains("gradient strokes") &&
-                !exportError.message.orEmpty().contains("merge paths"))
+        val exported = TgsMotionInterop.fromTgsMotionProject(imported.projectXml, "Dense vector regression")
+        val output = TgsCodec.toJson(TgsCodec.read(exported.tgsBytes))
+        assertTrue("Gradient strokes must be written as solid strokes", !output.contains("\"ty\":\"gs\""))
+        assertTrue(output.contains("\"ty\":\"st\""))
     }
 
     @Test

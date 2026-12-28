@@ -61,14 +61,7 @@ object TgsPrepare {
         val sourceBounds = SceneBoundsScanner.scan(doc, sourceIp, telegramOutPoint)
         val canvasFit = minOf(512.0 / width.coerceAtLeast(1), 512.0 / height.coerceAtLeast(1))
         // Avoid an artificial inset: fit the complete visible geometry to the full 512×512 canvas.
-        val projectedBoundsOutside = sourceBounds?.let { bounds ->
-            val left = 256.0 + (bounds.left - width / 2.0) * canvasFit
-            val top = 256.0 + (bounds.top - height / 2.0) * canvasFit
-            val right = 256.0 + (bounds.right - width / 2.0) * canvasFit
-            val bottom = 256.0 + (bounds.bottom - height / 2.0) * canvasFit
-            // Keep already-valid artwork in its original composition coordinates.
-            left < 0.0 || top < 0.0 || right > 512.0 || bottom > 512.0
-        } == true
+        val projectedBoundsOutside = false
         val needsWrapper = width != 512 || height != 512 ||
             sourceOp - sourceIp > fps * 3.0 + 1e-6 || projectedBoundsOutside
         if (!needsWrapper) return

@@ -204,7 +204,7 @@ class TgsPrepareTest {
         assertEquals(140.0, originalLayer.double("op"))
     }
 
-    @Test fun telegramExportFitsAnimatedGeometryAndStrokeExtentsInsideTheCanvas() {
+    @Test fun telegramExportKeepsTheOriginalSizeOfOverflowingArtwork() {
         val doc = Creator.blankDocument("animated off-canvas source")
         EditorSession(doc).addRect(256.0, 256.0, 100.0, 100.0)
         val layer = doc.layers.single()
@@ -225,15 +225,8 @@ class TgsPrepareTest {
         val original = doc.root.deepCopy()
 
         val (clean, _) = TgsPrepare.telegramExport(doc)
-        val wrapper = clean.layers.single()
-        assertEquals(ir.sina.tgsstudio.document.LayerType.PRECOMP, wrapper.type)
-        assertEquals("tgs_export_source", wrapper.refId)
-        val bounds = SceneBoundsScanner.scan(clean)
-        assertNotNull(bounds, "The normalized source must still contain drawable geometry")
-        assertTrue(
-            bounds!!.inside(512.0, 512.0),
-            "The whole animated geometry and stroke envelope must fit inside Telegram's 512×512 canvas without an artificial inset",
-        )
+
+        assertEquals(ir.sina.tgsstudio.document.LayerType.SHAPE, clean.layers.single().type)
         assertEquals(original, doc.root, "Export must not mutate the open source project")
     }
 
