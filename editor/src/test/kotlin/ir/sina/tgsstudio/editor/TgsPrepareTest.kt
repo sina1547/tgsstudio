@@ -231,8 +231,8 @@ class TgsPrepareTest {
         val bounds = SceneBoundsScanner.scan(clean)
         assertNotNull(bounds, "The normalized source must still contain drawable geometry")
         assertTrue(
-            bounds!!.inside(512.0, 512.0, 7.9),
-            "The whole animated geometry and stroke envelope must fit inside Telegram's 512×512 canvas",
+            bounds!!.inside(512.0, 512.0),
+            "The whole animated geometry and stroke envelope must fit inside Telegram's 512×512 canvas without an artificial inset",
         )
         assertEquals(original, doc.root, "Export must not mutate the open source project")
     }
