@@ -157,6 +157,7 @@ object TgsMotionInterop {
         // Encode once, then validate the exact bytes that will be returned to the host app.
         solidGradientStrokes(prepared.root)
         inlinePrecompositions(prepared.root)
+        telegramShape(prepared.root)
         val tgs = compact(prepared)
         val located = unsupportedByLayer(prepared.root)
         require(located.isEmpty()) { "Telegram TGS export blocked: " + located.take(8).joinToString("; ") + "." }
@@ -217,6 +218,32 @@ object TgsMotionInterop {
             reasons.forEach { found += "layer \"$name\", frame $frame: $it" }
         }
         return found
+    }
+
+    private fun telegramShape(root: JsonObj) {
+        val assets = root.arr("assets")?.items?.filterIsInstance<JsonObj>().orEmpty()
+        val byId = assets.mapNotNull { asset -> asset.string("id")?.let { it to asset } }.toMap()
+        val compositions = listOfNotNull(root.arr("layers")) + assets.mapNotNull { it.arr("layers") }
+        for (layer in compositions.flatMap { it.items.filterIsInstance<JsonObj>() }) {
+            layer.fields.remove("sinaMatteSourceInd")
+            if (layer.int("ty") != 0) continue
+            val asset = byId[layer.string("refId")]
+            for (side in listOf("w", "h")) {
+                if (!layer.has(side)) layer.putInt(side, asset?.int(side) ?: root.int(side) ?: 512)
+            }
+        }
+        wholeFrames(root)
+    }
+
+    private fun wholeFrames(value: JsonValue) {
+        if (value is JsonArr) value.items.forEach(::wholeFrames)
+        if (value !is JsonObj) return
+        for (key in listOf("t", "ip", "op", "st")) {
+            val number = (value.fields[key] as? JsonNum)?.value?.toDouble() ?: continue
+            val frame = Math.rint(number)
+            if (kotlin.math.abs(number - frame) <= 0.05) value.fields[key] = JsonNum(frame.toLong())
+        }
+        value.fields.values.forEach(::wholeFrames)
     }
 
     private fun inlinePrecompositions(root: JsonObj) {
