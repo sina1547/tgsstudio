@@ -99,7 +99,8 @@ internal object AlightMotionXmlExporter {
         val id = (layer.int("ind") ?: 1).toString()
         val name = layer.string("nm") ?: "Layer " + id
         val originalBlend = layer.int("sinaBlend") ?: layer.int("bm") ?: 0
-        val blendAttribute = (matteBlend ?: blendName(originalBlend))?.let { " blending=\"" + it + "\"" }.orEmpty() +
+        val matteScope = if (matteBlend != null) " trackMatte=\"true\"" else ""
+        val blendAttribute = matteScope + (matteBlend ?: blendName(originalBlend))?.let { " blending=\"" + it + "\"" }.orEmpty() +
             if (matteBlend != null && originalBlend != 0) " sinaBlend=\"" + originalBlend + "\"" else ""
         val parentAttribute = layer.int("parent")?.let { " parent=\"" + it + "\" lottieParentTransform=\"true\"" }.orEmpty()
         val hiddenAttribute = if (layer.bool("hd") == true || forceHidden) " hidden=\"true\"" else ""
