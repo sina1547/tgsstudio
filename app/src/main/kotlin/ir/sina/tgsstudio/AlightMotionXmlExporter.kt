@@ -598,7 +598,7 @@ internal object AlightMotionXmlExporter {
         if (ks == null) return "<transform><location value=\"0,0,0\"/></transform>"
         val out = StringBuilder("<transform>")
         out.append(propXml("pivot", ks.obj("a") ?: pivotOffset?.let { JsonObj(linkedMapOf<String, JsonValue>("k" to JsonArr(mutableListOf<JsonValue>(JsonNum(0), JsonNum(0))))) }, ip, op, offset = pivotOffset))
-        out.append(propXml("location", ks.obj("p"), ip, op, offset = locationOffset))
+        out.append(propXml("location", ks.obj("p") ?: JsonObj(linkedMapOf<String, JsonValue>("k" to JsonArr(mutableListOf<JsonValue>(JsonNum(0), JsonNum(0), JsonNum(0))))), ip, op, offset = locationOffset))
         out.append(propXml("scale", ks.obj("s"), ip, op, 0.01))
         out.append(propXml("rotation", ks.obj("r"), ip, op))
         out.append(propXml("opacity", ks.obj("o"), ip, op, 0.01))
