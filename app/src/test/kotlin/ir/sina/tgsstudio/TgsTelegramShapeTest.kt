@@ -20,7 +20,7 @@ class TgsTelegramShapeTest {
         val nested = (listOfNotNull(exported.arr("layers")) + exported.arr("assets")!!.items.filterIsInstance<JsonObj>().mapNotNull { it.arr("layers") })
             .flatMap { it.items.filterIsInstance<JsonObj>() }
             .filter { it.int("ty") == 0 }
-        assertTrue(nested.all { it.int("w") == 512 && it.int("h") == 512 })
+        assertTrue(nested.all { it.int("w")!! >= 512 && it.int("h")!! >= 512 })
         assertFalse(Regex("\"(t|ip|op|st)\":\\d+\\.\\d").containsMatchIn(json))
         assertFalse(json.contains("sinaMatteSourceInd"))
     }

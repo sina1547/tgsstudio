@@ -76,3 +76,67 @@ internal object TrimNormalizer {
         return first
     }
 }
+
+internal object SeparatedPosition {
+    fun apply(root: JsonObj) {
+        val compositions = listOfNotNull(root.arr("layers")) +
+            root.arr("assets")?.items?.filterIsInstance<JsonObj>().orEmpty().mapNotNull { it.arr("layers") }
+        for (layer in compositions.flatMap { it.items.filterIsInstance<JsonObj>() }) {
+            val transform = layer.obj("ks") ?: continue
+            val position = transform.obj("p") ?: continue
+            if (position.bool("s") != true) continue
+            transform["p"] = join(position.obj("x"), position.obj("y"))
+        }
+    }
+
+    private fun number(value: JsonValue?): Double =
+        (((value as? JsonArr)?.items?.firstOrNull() ?: value) as? JsonNum)?.value?.toDouble() ?: 0.0
+
+    private fun frames(axis: JsonObj?): List<JsonObj> =
+        if (axis?.int("a") == 1) axis.arr("k")?.items?.filterIsInstance<JsonObj>().orEmpty() else emptyList()
+
+    private fun sample(axis: JsonObj?, time: Double): Double {
+        val keys = frames(axis)
+        if (keys.isEmpty()) return number(axis?.fields?.get("k"))
+        fun at(key: JsonObj) = number(key.fields["t"])
+        if (time <= at(keys.first())) return number(keys.first().fields["s"])
+        val index = keys.indexOfLast { at(it) <= time }
+        val from = keys[index]
+        if (index == keys.lastIndex) return number(from.fields["s"] ?: keys[index - 1].fields["e"])
+        val start = number(from.fields["s"])
+        if (from.int("h") == 1) return start
+        val to = keys[index + 1]
+        val end = number(from.fields["e"] ?: to.fields["s"])
+        val progress = (time - at(from)) / (at(to) - at(from))
+        return start + (end - start) * ease(from, progress)
+    }
+
+    private fun ease(key: JsonObj, progress: Double): Double {
+        val out = key.obj("o") ?: return progress
+        val into = key.obj("i") ?: return progress
+        fun curve(a: Double, b: Double, t: Double) = 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t
+        val x1 = number(out.fields["x"])
+        val x2 = number(into.fields["x"])
+        var low = 0.0
+        var high = 1.0
+        repeat(30) {
+            val middle = (low + high) / 2
+            if (curve(x1, x2, middle) < progress) low = middle else high = middle
+        }
+        return curve(number(out.fields["y"]), number(into.fields["y"]), low)
+    }
+
+    private fun pair(x: Double, y: Double) = JsonArr(mutableListOf<JsonValue>(JsonNum(x), JsonNum(y), JsonNum(0)))
+
+    private fun join(x: JsonObj?, y: JsonObj?): JsonObj {
+        val times = (frames(x) + frames(y)).map { number(it.fields["t"]) }
+        if (times.isEmpty()) return JsonObj(linkedMapOf<String, JsonValue>("a" to JsonNum(0), "k" to pair(sample(x, 0.0), sample(y, 0.0))))
+        val first = times.min()
+        val last = times.max()
+        val steps = generateSequence(first) { it + 1.0 }.takeWhile { it < last }.toList() + last
+        val keys = steps.map { time ->
+            JsonObj(linkedMapOf<String, JsonValue>("t" to JsonNum(time), "s" to pair(sample(x, time), sample(y, time))))
+        }
+        return JsonObj(linkedMapOf<String, JsonValue>("a" to JsonNum(1), "k" to JsonArr(keys.toMutableList<JsonValue>())))
+    }
+}

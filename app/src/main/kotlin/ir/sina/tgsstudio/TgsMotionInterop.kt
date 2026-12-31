@@ -54,6 +54,7 @@ object TgsMotionInterop {
             "TGS file must be between 1 byte and 64 MB."
         }
         val document = TgsCodec.read(tgsBytes)
+        SeparatedPosition.apply(document.root)
         val trimWarnings = TrimNormalizer.apply(document.root)
         if (document.name.isNullOrBlank()) document.name = fallbackName.ifBlank { "Telegram Sticker" }
         // Image layers are not editable vector layers in the host XML format. Keep the
@@ -232,7 +233,55 @@ object TgsMotionInterop {
                 if (!layer.has(side)) layer.putInt(side, asset?.int(side) ?: root.int(side) ?: 512)
             }
         }
+        unclip(root, byId)
         wholeFrames(root)
+    }
+
+    private fun unclip(root: JsonObj, byId: Map<String, JsonObj>) {
+        val margin = 1024.0
+        for (asset in byId.values) {
+            for (layer in asset.arr("layers")?.items?.filterIsInstance<JsonObj>().orEmpty()) {
+                if (layer.has("parent")) continue
+                val transform = layer.obj("ks") ?: JsonObj().also { layer["ks"] = it }
+                shiftPoint(transform, "p", margin)
+            }
+        }
+        val compositions = listOfNotNull(root.arr("layers")) + byId.values.mapNotNull { it.arr("layers") }
+        for (layer in compositions.flatMap { it.items.filterIsInstance<JsonObj>() }) {
+            if (layer.int("ty") != 0 || layer.string("refId") !in byId) continue
+            val transform = layer.obj("ks") ?: JsonObj().also { layer["ks"] = it }
+            shiftPoint(transform, "a", margin)
+            for (side in listOf("w", "h")) layer.putInt(side, (layer.int(side) ?: 512) + 2 * margin.toInt())
+        }
+        for (composition in compositions) {
+            val layers = composition.items.filterIsInstance<JsonObj>()
+            val nested = layers.filter { it.int("ty") == 0 && it.string("refId") in byId }.mapNotNull { it.int("ind") }.toSet()
+            for (child in layers.filter { it.int("parent") in nested }) {
+                val transform = child.obj("ks") ?: JsonObj().also { child["ks"] = it }
+                shiftPoint(transform, "p", margin)
+            }
+        }
+    }
+
+    private fun shiftPoint(transform: JsonObj, key: String, margin: Double) {
+        fun shifted(array: JsonArr): JsonArr = JsonArr(
+            array.items.mapIndexedTo(mutableListOf<JsonValue>()) { index, value ->
+                if (index < 2 && value is JsonNum) JsonNum(value.value.toDouble() + margin) else value
+            },
+        )
+        val property = transform.obj(key) ?: JsonObj().also {
+            it["a"] = JsonNum(0)
+            it["k"] = JsonArr(mutableListOf<JsonValue>(JsonNum(0), JsonNum(0), JsonNum(0)))
+            transform[key] = it
+        }
+        val value = property.fields["k"] as? JsonArr ?: return
+        if (value.items.firstOrNull() is JsonObj) {
+            for (frame in value.items.filterIsInstance<JsonObj>()) {
+                for (name in listOf("s", "e")) (frame.fields[name] as? JsonArr)?.let { frame[name] = shifted(it) }
+            }
+        } else {
+            property["k"] = shifted(value)
+        }
     }
 
     private fun wholeFrames(value: JsonValue) {
