@@ -60,8 +60,20 @@ internal object AlightMotionXmlExporter {
         } else null
         layer to matteBlend
     }.asReversed().joinToString("\n") { (layer, matteBlend) ->
+        wholeAnimation = layer.int("ind")?.let { ind -> layers.any { it.int("parent") == ind } } == true
         layerXml(layer, fps, assets, width, height, durationMs, matteBlend)
     }
+
+    private var wholeAnimation = false
+
+    private fun keyTimes(prop: JsonObj?): List<Double> =
+        (prop?.fields?.get("k") as? JsonArr)?.items?.filterIsInstance<JsonObj>()?.mapNotNull { it.double("t") }.orEmpty()
+
+    private fun windowStart(prop: JsonObj?, ip: Double): Double =
+        if (wholeAnimation) minOf(ip, keyTimes(prop).minOrNull() ?: ip) else ip
+
+    private fun windowEnd(prop: JsonObj?, op: Double): Double =
+        if (wholeAnimation) maxOf(op, keyTimes(prop).maxOrNull() ?: op) else op
 
     private fun layerXml(
         layer: JsonObj,
@@ -609,13 +621,13 @@ internal object AlightMotionXmlExporter {
     private fun colorPropXml(tag: String, prop: JsonObj?, ip: Double, op: Double): String {
         if (prop == null) return ""
         val value = prop["k"]
-        val frames = AnimationKeyframeWindow.forLayer(prop, ip, op)
+        val frames = AnimationKeyframeWindow.forLayer(prop, windowStart(prop, ip), windowEnd(prop, op))
         if (frames.isNotEmpty()) {
             val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
             val body = frames.joinToString("") { frame ->
                 val t = ((frame.double("t") ?: ip) - ip) / span
                 val endValue = frame["e"]?.let { " endValue=\"" + esc(colorHex(it)) + "\"" }.orEmpty()
-                "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" +
+                "<kf t=\"" + fmt(t) + "\" v=\"" +
                     esc(colorHex(frame["s"])) + "\"" + endValue + easingAttribute(frame) + "/>"
             }
             return "<" + tag + ">" + body + "</" + tag + ">"
@@ -645,13 +657,13 @@ internal object AlightMotionXmlExporter {
             return adjusted.joinToString(",") { fmt(it * factor) }
         }
         val value = prop["k"]
-        val frames = AnimationKeyframeWindow.forLayer(prop, ip, op, preserveSpatial = tag == "location")
+        val frames = AnimationKeyframeWindow.forLayer(prop, windowStart(prop, ip), windowEnd(prop, op), preserveSpatial = tag == "location")
         if (frames.isNotEmpty()) {
             val span = (op - ip).takeIf { it > 0.0 } ?: 1.0
             val body = frames.joinToString("") { frame ->
                 val t = ((frame.double("t") ?: ip) - ip) / span
                 val endValue = frame["e"]?.let { " endValue=\"" + esc(encode(it)) + "\"" }.orEmpty()
-                "<kf t=\"" + fmt(t.coerceIn(0.0, 1.0)) + "\" v=\"" + esc(encode(frame["s"])) + "\"" + endValue + easingAttribute(frame) + spatialAttributes(frame, factor) + "/>"
+                "<kf t=\"" + fmt(t) + "\" v=\"" + esc(encode(frame["s"])) + "\"" + endValue + easingAttribute(frame) + spatialAttributes(frame, factor) + "/>"
             }
             return "<" + tag + ">" + body + "</" + tag + ">"
         }

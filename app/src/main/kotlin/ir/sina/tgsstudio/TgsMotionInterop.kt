@@ -233,20 +233,113 @@ object TgsMotionInterop {
                 if (!layer.has(side)) layer.putInt(side, asset?.int(side) ?: root.int(side) ?: 512)
             }
         }
+        flattenCompositions(root, byId)
         unclip(root, byId)
         wholeFrames(root)
     }
 
+    private fun flattenCompositions(root: JsonObj, byId: Map<String, JsonObj>) {
+        fun number(value: JsonValue?, fallback: Double) = (value as? JsonNum)?.value?.toDouble() ?: fallback
+        fun copy(value: JsonValue): JsonValue = when (value) {
+            is JsonObj -> JsonObj(LinkedHashMap<String, JsonValue>().also { map -> value.fields.forEach { (key, item) -> map[key] = copy(item) } })
+            is JsonArr -> JsonArr(value.items.mapTo(mutableListOf()) { copy(it) })
+            else -> value
+        }
+        fun delay(value: JsonValue, offset: Double) {
+            if (value is JsonArr) value.items.forEach { delay(it, offset) }
+            if (value !is JsonObj) return
+            if (!value.has("ty")) (value.fields["t"] as? JsonNum)?.let { value.fields["t"] = JsonNum(it.value.toDouble() + offset) }
+            value.fields.values.forEach { delay(it, offset) }
+        }
+        fun constant(layer: JsonObj): Double? {
+            val opacity = layer.obj("ks")?.obj("o") ?: return 100.0
+            if (opacity.int("a") == 1) return null
+            val value = (opacity.fields["k"] as? JsonArr)?.items?.firstOrNull() ?: opacity.fields["k"]
+            return number(value, 100.0)
+        }
+        fun transparent(layer: JsonObj) = (constant(layer) ?: 0.0) < 99.9
+        fun canFade(children: List<JsonObj>, layer: JsonObj): Boolean =
+            !transparent(layer) || children.all { it.int("ty") == 4 || it.int("ty") == 3 || !transparent(it) }
+        fun fade(child: JsonObj, layer: JsonObj) {
+            if (!transparent(layer)) return
+            val outer = layer.obj("ks")?.obj("o") ?: return
+            if (child.int("ty") == 0) {
+                (child.obj("ks") ?: JsonObj().also { child["ks"] = it })["o"] = copy(outer)
+                return
+            }
+            val shapes = child.arr("shapes") ?: return
+            fun pair(x: Int, y: Int) = JsonObj(linkedMapOf<String, JsonValue>("a" to JsonNum(0), "k" to JsonArr(mutableListOf<JsonValue>(JsonNum(x), JsonNum(y)))))
+            val transform = JsonObj(linkedMapOf<String, JsonValue>(
+                "ty" to JsonNum(0), "p" to pair(0, 0), "a" to pair(0, 0), "s" to pair(100, 100),
+                "r" to JsonObj(linkedMapOf<String, JsonValue>("a" to JsonNum(0), "k" to JsonNum(0))), "o" to copy(outer),
+            ))
+            transform.putString("ty", "tr")
+            val items = JsonArr((shapes.items + transform).toMutableList())
+            val group = JsonObj(linkedMapOf<String, JsonValue>("ty" to JsonNum(0), "it" to items))
+            group.putString("ty", "gr")
+            child["shapes"] = JsonArr(mutableListOf<JsonValue>(group))
+        }
+        fun flatten(layers: JsonArr, depth: Int) {
+            var index = 0
+            while (index < layers.items.size) {
+                val layer = layers.items[index] as? JsonObj
+                val inner = layer?.takeIf { it.int("ty") == 0 }?.let { byId[it.string("refId")] }?.arr("layers")
+                if (layer == null || inner == null || depth > 16 || layer.has("tt") || layer.has("td") || layer.has("tm")) {
+                    index++
+                    continue
+                }
+                val offset = number(layer.fields["st"], 0.0)
+                val from = number(layer.fields["ip"], 0.0)
+                val to = number(layer.fields["op"], 0.0)
+                var next = layers.items.filterIsInstance<JsonObj>().maxOf { it.int("ind") ?: 0 } + 1
+                val holder = next++
+                val children = inner.items.filterIsInstance<JsonObj>().map { copy(it) as JsonObj }
+                if (!canFade(children, layer)) {
+                    index++
+                    continue
+                }
+                val numbers = children.associate { (it.int("ind") ?: -1) to next++ }
+                for (child in children) {
+                    child.putInt("ind", numbers.getValue(child.int("ind") ?: -1))
+                    child.putInt("parent", child.int("parent")?.let { numbers[it] } ?: holder)
+                    delay(child, offset)
+                    fade(child, layer)
+                    val start = maxOf(from, number(child.fields["ip"], 0.0) + offset)
+                    val end = maxOf(start, minOf(to, number(child.fields["op"], 0.0) + offset))
+                    child.fields["ip"] = JsonNum(start)
+                    child.fields["op"] = JsonNum(end)
+                    child.fields["st"] = JsonNum(number(child.fields["st"], 0.0) + offset)
+                }
+                for (other in layers.items.filterIsInstance<JsonObj>()) {
+                    if (other.int("parent") == layer.int("ind")) other.putInt("parent", holder)
+                }
+                layer.putInt("ty", 3)
+                layer.putInt("ind", holder)
+                listOf("refId", "w", "h").forEach { layer.fields.remove(it) }
+                layers.items.addAll(index + 1, children)
+                index++
+            }
+        }
+        val rootLayers = root.arr("layers") ?: return
+        flatten(rootLayers, 0)
+        val used = rootLayers.items.filterIsInstance<JsonObj>().mapNotNull { it.string("refId") }.toMutableSet()
+        repeat(16) {
+            used += used.toList().flatMap { id -> byId[id]?.arr("layers")?.items?.filterIsInstance<JsonObj>()?.mapNotNull { it.string("refId") }.orEmpty() }
+        }
+        root.arr("assets")?.items?.removeAll { it is JsonObj && it.string("id") !in used }
+    }
+
     private fun unclip(root: JsonObj, byId: Map<String, JsonObj>) {
         val margin = 1024.0
-        for (asset in byId.values) {
+        val kept = root.arr("assets")?.items?.filterIsInstance<JsonObj>().orEmpty()
+        for (asset in kept) {
             for (layer in asset.arr("layers")?.items?.filterIsInstance<JsonObj>().orEmpty()) {
                 if (layer.has("parent")) continue
                 val transform = layer.obj("ks") ?: JsonObj().also { layer["ks"] = it }
                 shiftPoint(transform, "p", margin)
             }
         }
-        val compositions = listOfNotNull(root.arr("layers")) + byId.values.mapNotNull { it.arr("layers") }
+        val compositions = listOfNotNull(root.arr("layers")) + kept.mapNotNull { it.arr("layers") }
         for (layer in compositions.flatMap { it.items.filterIsInstance<JsonObj>() }) {
             if (layer.int("ty") != 0 || layer.string("refId") !in byId) continue
             val transform = layer.obj("ks") ?: JsonObj().also { layer["ks"] = it }
@@ -374,7 +467,7 @@ object TgsMotionInterop {
     private fun compact(document: LottieDocument): ByteArray {
         var bytes = TgsCodec.writeTgs(document)
         for (decimals in listOf(3, 2, 1, 0)) {
-            if (bytes.size <= Validator.MAX_BYTES) break
+            if (bytes.size <= Validator.MAX_BYTES - 2048) break
             shrink(document.root, Math.pow(10.0, decimals.toDouble()))
             bytes = TgsCodec.writeTgs(document)
         }

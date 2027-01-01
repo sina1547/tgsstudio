@@ -22,15 +22,15 @@ class TgsClipAndSeparatedTest {
         assertTrue(Regex("""<location value="120(\.0+)?,340""").containsMatchIn(xml))
     }
 
-    @Test fun nestedCompositionsAreNotClippedAtTheCanvasEdge() {
+    @Test fun plainNestedCompositionsAreFlattenedSoNothingIsClipped() {
         val child = """{"ty":4,"ind":1,"ip":0,"op":60,"st":0,"ks":{},"shapes":$rectangle}"""
         val (_, json) = export(
             """{"ty":0,"ind":1,"refId":"c","w":512,"h":512,"ip":0,"op":60,"st":5,"ks":{"p":{"a":0,"k":[256,256]},"a":{"a":0,"k":[0,0]}}}""",
             """{"id":"c","layers":[$child]}""",
         )
-        val nested = TgsCodec.fromJson(json).root.arr("layers")!!.items.filterIsInstance<JsonObj>().filter { it.int("ty") == 0 }
+        val layers = TgsCodec.fromJson(json).root.arr("layers")!!.items.filterIsInstance<JsonObj>()
 
-        assertFalse(nested.isEmpty())
-        assertTrue(nested.all { it.int("w")!! > 512 && it.int("h")!! > 512 })
+        assertFalse(layers.any { it.int("ty") == 0 })
+        assertTrue(layers.any { it.int("ty") == 4 && it.int("parent") != null })
     }
 }

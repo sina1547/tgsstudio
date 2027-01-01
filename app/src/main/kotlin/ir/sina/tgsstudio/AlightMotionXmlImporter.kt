@@ -580,7 +580,7 @@ internal object AlightMotionXmlImporter {
             val t = frame.doubleAttr("t", Double.NaN)
             val color = parseColor(frame.getAttribute("v"))
             if (!t.isFinite() || color == null) null else obj(
-                "t" to num(ip + t.coerceIn(0.0, 1.0) * (op - ip)),
+                "t" to num(ip + t * (op - ip)),
                 "s" to arr(color.r, color.g, color.b, color.a),
             ).also { frameObj ->
                 parseColor(frame.getAttribute("endValue"))?.let { end ->
@@ -601,7 +601,7 @@ internal object AlightMotionXmlImporter {
             val t = frame.doubleAttr("t", Double.NaN)
             val value = frame.getAttribute("v").toDoubleOrNull()?.takeIf { it.isFinite() }
             if (!t.isFinite() || value == null) null else obj(
-                "t" to num(ip + t.coerceIn(0.0, 1.0) * (op - ip)),
+                "t" to num(ip + t * (op - ip)),
                 "s" to arr(value),
             ).also { frameObj ->
                 frame.getAttribute("endValue").toDoubleOrNull()?.takeIf { it.isFinite() }?.let { frameObj["e"] = arr(it) }
@@ -915,7 +915,7 @@ internal object AlightMotionXmlImporter {
             val frames = JsonArr()
             keyframes.forEachIndexed { i, kf ->
                 val values = kf.getAttribute("v").numbers().map { it * multiplier }.toDoubleArray()
-                val frame = obj("t" to num(ip + kf.doubleAttr("t", 0.0).coerceIn(0.0, 1.0) * (op - ip)), "s" to arr(*values))
+                val frame = obj("t" to num(ip + kf.doubleAttr("t", 0.0) * (op - ip)), "s" to arr(*values))
                 val explicitEnd = kf.getAttribute("endValue").takeIf { it.isNotBlank() }?.numbers()?.map { it * multiplier }?.toDoubleArray()
                 val next = explicitEnd ?: keyframes.getOrNull(i + 1)?.getAttribute("v")?.numbers()?.map { it * multiplier }?.toDoubleArray()
                 if (next != null) frame["e"] = arr(*next)
