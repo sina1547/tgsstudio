@@ -388,6 +388,39 @@ object TgsMotionInterop {
         value.fields.values.forEach(::wholeFrames)
     }
 
+    fun onlyLayers(projectXml: ByteArray, ids: Set<String>): ByteArray {
+        val factory = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+        factory.isExpandEntityReferences = false
+        val document = factory.newDocumentBuilder().parse(java.io.ByteArrayInputStream(projectXml))
+        val root = document.documentElement
+        val elements = (0 until root.childNodes.length).mapNotNull { root.childNodes.item(it) as? org.w3c.dom.Element }
+        val layers = elements.filter { it.hasAttribute("startTime") && it.hasAttribute("id") }
+        val byId = layers.associateBy { it.getAttribute("id") }
+        require(ids.any { it in byId }) { "Select at least one top-level layer." }
+        val parents = HashSet<String>()
+        for (id in ids) {
+            var parent = byId[id]?.getAttribute("parent").orEmpty()
+            while (parent.isNotEmpty() && parent !in ids && parents.add(parent)) parent = byId[parent]?.getAttribute("parent").orEmpty()
+        }
+        for (layer in layers) {
+            when (layer.getAttribute("id")) {
+                in ids -> Unit
+                in parents -> {
+                    val transform = (0 until layer.childNodes.length).mapNotNull { layer.childNodes.item(it) as? org.w3c.dom.Element }
+                        .firstOrNull { it.tagName == "transform" }
+                    while (layer.firstChild != null) layer.removeChild(layer.firstChild)
+                    transform?.let { layer.appendChild(it) }
+                    document.renameNode(layer, null, "nullobj")
+                }
+                else -> root.removeChild(layer)
+            }
+        }
+        val out = java.io.ByteArrayOutputStream()
+        javax.xml.transform.TransformerFactory.newInstance().newTransformer()
+            .transform(javax.xml.transform.dom.DOMSource(document), javax.xml.transform.stream.StreamResult(out))
+        return out.toByteArray()
+    }
+
     private fun inlinePrecompositions(root: JsonObj) {
         val assets = root.arr("assets")?.items?.filterIsInstance<JsonObj>().orEmpty()
         val byId = assets.mapNotNull { asset -> asset.string("id")?.let { it to asset } }.toMap()
